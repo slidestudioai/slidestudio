@@ -380,7 +380,8 @@ def kb_home() -> dict:
     # Sozlamalar (til, AI rejimi, Google) — oldin faqat /settings buyrug'i bilan ochilardi, ko'rinadigan tugma yo'q edi
     return {"inline_keyboard": [[_btn("🆕 Yangi slayd", "new")], [editor],
                                 [_btn("💳 Balans", "bal"), _btn("⚙️ Sozlamalar", "set")],
-                                [_btn("ℹ️ Bot haqida", "about")]]}           # v83: imkoniyatlar, 3 kun saqlash, yo'riqnoma
+                                # v83: referal (do'st taklif qilish — har do'st uchun bonus varaq) va qo'llanma
+                                [_btn("🎁 Do'st taklif qilish", "inv"), _btn("ℹ️ Bot haqida", "about")]]}
 
 
 def _menu_button() -> dict:
@@ -4000,14 +4001,48 @@ async def _run_import(chat_id: int, user: dict, file_id: str, fname: str, pre: O
         gc.collect()
 
 
-async def _show_my(cid: int) -> None:
+async def _editor_deck(user: Optional[dict]) -> Optional[dict]:
+    """v83: the account's deck from the editor (site / Mini App cloud copy, 3 days) — the SAME account as the bot
+    (Google if linked, otherwise this Telegram account). None if there is none."""
+    if not user or not isinstance(user.get("id"), int):
+        return None
+    try:
+        uid, _email = await _ensure_uid(user)
+        from backend.services import drafts as _drafts
+        return await asyncio.to_thread(_drafts.peek, uid)
+    except Exception as e:
+        _warn("editor-deck", str(e)[:120])
+        return None
+
+
+def _editor_btn(text: str) -> dict:
+    return {"text": text, "web_app": {"url": _app_url()}} if _https() else {"text": text, "url": _app_url()}
+
+
+async def _show_my(cid: int, user: Optional[dict] = None) -> None:
     rows = await asyncio.to_thread(_deck_list_sync, cid)
-    if not rows:
+    ed = await _editor_deck(user)
+    newest_bot = 0
+    for r in rows or []:
+        try:
+            newest_bot = max(newest_bot, int(datetime.fromisoformat(str(r.get("updated_at") or r.get("created_at")).replace("Z", "+00:00")).timestamp() * 1000))
+        except Exception:
+            pass
+    if not rows and not ed:
         await _send(cid, "📂 Saqlangan slaydlar yo'q.", {"inline_keyboard": [[_btn("🎨 Yangi slayd", "new")]]})
         return
-    kb = [[_btn(f"📂 {decks.clean(r.get('title') or 'Slayd', 40)}", f"open:{r['id']}")] for r in rows]
+    kb = []
+    text = "📂 <b>Slaydlarim</b>"
+    if ed and ed["saved_ms"] >= newest_bot:
+        # v83: bot va Mini App — bitta akkaunt, bitta oxirgi taqdimot: muharrirda tahrirlangani eng tepada
+        kb.append([_editor_btn(f"✏️ {decks.clean(ed['title'] or 'Taqdimot', 34)} — muharrirda")])
+        text += (f"\n✏️ <b>Muharrirdagi oxirgi taqdimot</b>: «{esc(decks.clean(ed['title'] or 'Taqdimot', 60))}» "
+                 f"({esc(_sup_when(ed['updated_at'].isoformat()))}) — bot va Mini App'da bir xil, 3 kun saqlanadi.")
+    kb += [[_btn(f"📂 {decks.clean(r.get('title') or 'Slayd', 40)}", f"open:{r['id']}")] for r in (rows or [])]
     kb.append([_btn("🗑 Hammasini tozalash", "clr")])
-    await _send(cid, f"📂 <b>Slaydlarim</b> (oxirgi {len(rows)} ta, faqat matn saqlanadi)\nOchish uchun tanlang:", {"inline_keyboard": kb})
+    if rows:
+        text += f"\n\nBotda yasalganlar (oxirgi {len(rows)} ta, faqat matn saqlanadi):"
+    await _send(cid, text + "\nOchish uchun tanlang:", {"inline_keyboard": kb})
 
 
 async def _ask_clear(cid: int) -> None:
@@ -4015,8 +4050,15 @@ async def _ask_clear(cid: int) -> None:
                 {"inline_keyboard": [[_btn("🗑 Ha, tozalash", "clr_yes"), _btn("↩️ Bekor", "clr_no")]]})
 
 
-async def _do_clear(cid: int) -> None:
+async def _do_clear(cid: int, user: Optional[dict] = None) -> None:
     n = await asyncio.to_thread(_deck_clear_sync, cid)
+    if user and isinstance(user.get("id"), int):     # v83: one deck for bot and Mini App — the editor copy goes too
+        try:
+            uid, _email = await _ensure_uid(user)
+            from backend.services import drafts as _drafts
+            await asyncio.to_thread(_drafts.remove, uid)
+        except Exception as e:
+            _warn("clear-editor", str(e)[:120])
     st = _state(cid)
     st.update(deck=None, deck_id=None, imgs={}, awaiting=None, topic=None, sending=False, ui=None)
     gc.collect()
@@ -4305,7 +4347,7 @@ async def _menu_action(cid: int, user: dict, action: str) -> None:
         await _send(cid, NEW_TEXT, kb_design(st))
     elif action == "my":
         st["ui"] = None
-        await _show_my(cid)
+        await _show_my(cid, user)
     elif action == "bal":
         await _show_balance(cid, user)
     elif action == "site":
@@ -4396,11 +4438,11 @@ async def _handle_callback(cb: dict) -> None:
         else:
             _spawn(_run_import(cid, user, "", f["name"], f["data"]))
     elif data == "my":
-        await _show_my(cid)
+        await _show_my(cid, user)
     elif data == "clr":
         await _ask_clear(cid)
     elif data == "clr_yes":
-        await _do_clear(cid)
+        await _do_clear(cid, user)
         await tg("editMessageReplyMarkup", chat_id=cid, message_id=mid, reply_markup={"inline_keyboard": []})
     elif data == "clr_no":
         await tg("editMessageReplyMarkup", chat_id=cid, message_id=mid, reply_markup={"inline_keyboard": []})
@@ -4861,7 +4903,7 @@ async def handle_update(data: dict) -> None:
         elif cmd == "/new":
             await _menu_action(chat_id, user, "new")
         elif cmd in ("/my", "/slides"):
-            await _show_my(chat_id)
+            await _show_my(chat_id, user)
         elif cmd in ("/clear", "/tozalash"):
             await _ask_clear(chat_id)
         elif cmd == "/mode":

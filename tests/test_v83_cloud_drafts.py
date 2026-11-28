@@ -8,6 +8,12 @@ from backend.services import drafts
 DECK = {"v": 2, "title": "Kosmos", "activeIndex": 0, "slides": [{"json": "{\"objects\":[]}", "thumb": ""}]}
 
 
+@pytest.fixture(autouse=True)
+def _no_gap(monkeypatch):
+    monkeypatch.setattr(drafts, "SAVE_GAP_SEC", 0.0)
+    drafts._last_save.clear()
+
+
 @pytest.fixture()
 def user(sb):
     sb.add_user("t1", "u-1", "one@x.uz")
@@ -81,3 +87,44 @@ def test_missing_table_gives_clear_error(user, client):
     user.fail_tables.add("cloud_drafts")
     r = _save(client, "t1")
     assert r.status_code == 502
+
+
+# ---------------------------------------------------------------- bot «📂 Slaydlarim» sees the editor deck
+def test_bot_my_slides_shows_the_editor_deck_of_the_same_account(user, client, monkeypatch):
+    import asyncio
+    from backend import telegram_bot as tb
+    _save(client, "t1", dict(DECK, title="Mini App taqdimoti"), saved_at=int(datetime.now(timezone.utc).timestamp() * 1000))
+    sent = []
+
+    async def fake_send(cid, text, kb=None):
+        sent.append((text, kb))
+
+    async def fake_uid(u):
+        return ("u-1", "one@x.uz")                       # the bot account = the same account the Mini App used
+    monkeypatch.setattr(tb, "_send", fake_send)
+    monkeypatch.setattr(tb, "_ensure_uid", fake_uid)
+    monkeypatch.setattr(tb, "SITE_URL", "https://slidestudio.example")
+    asyncio.run(tb._show_my(5551, {"id": 5551}))
+    text, kb = sent[-1]
+    assert "Mini App taqdimoti" in text and "3" in text
+    first = kb["inline_keyboard"][0][0]
+    assert "Mini App taqdimoti" in first["text"] and "web_app" in first          # opens the Mini App with that deck
+    # clearing in the bot clears the editor copy too (one deck for both)
+    tb._chats.pop(5551, None)
+    asyncio.run(tb._do_clear(5551, {"id": 5551}))
+    assert client.post("/api/draft/load", json={"token": "t1"}).json()["deck"] is None
+
+
+
+def test_save_flood_is_refused(user, client, monkeypatch):
+    monkeypatch.setattr(drafts, "SAVE_GAP_SEC", 5.0)
+    assert _save(client, "t1").status_code == 200
+    assert _save(client, "t1", saved_at=2000).status_code == 429                 # too often
+    assert _save(client, "t2").status_code == 200                                 # other accounts are not affected
+
+
+def test_too_big_body_is_refused_before_reading(user, client, monkeypatch):
+    monkeypatch.setattr(drafts, "MAX_DRAFT_BYTES", 1000)
+    r = client.post("/api/draft/save", content=b"x" * 200000,
+                    headers={"Authorization": "Bearer t1", "Content-Type": "application/json"})
+    assert r.status_code == 413

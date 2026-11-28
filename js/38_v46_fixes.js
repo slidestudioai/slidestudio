@@ -119,8 +119,8 @@
     '<p><b>Qanday ishlaydi?</b><br>• Mavzuni yozing — AI slaydlarni yozadi, rasm/GIF tanlaydi.<br>• Slaydni qo\'lda tahrirlang yoki AI\'ga yozing: <i>«3-slaydni qisqartir»</i>.<br>• PPTX, PDF yoki HTML qilib yuklab oling.<br>• Rasm, GIF, video yoki faylni sichqoncha bilan sudrab tashlang. Ctrl+Z / Ctrl+Y — bekor qilish / qaytarish. «Rasmni tozalash» — hammasini birinchi holatga qaytaradi.</p>' +
     '<p><b>Akkaunt va balans.</b> Google bilan kirasiz. Telegram botni ulasangiz (Sozlamalar → «Telegram botni ulash») sayt va bot <b>bitta balans</b>dan foydalanadi: qaysi birida to\'lov qilsangiz, ikkalasida ham ko\'payadi. 1 Telegram = 1 Google akkaunt; uzish ham mumkin.</p>' +
     '<p><b>Telegram botda:</b> mavzuni yozing — PPTX·PDF·HTML keladi; rasm yoki fayl yuborsangiz «✏️ Redaktorda ochish» tugmasi chiqadi; to\'liq muharrir esa botdagi <b>🚀 Muharrir</b> tugmasi orqali (Mini App) — sayt bilan aynan bir xil.</p>' +
-    '<p><b>Narx.</b> 1 slayd = 1 varaq (Chuqur AI — 3 baravar). Har kuni bepul varaqlar beriladi.</p>' +
-    '<p><b>Maxfiylik.</b> Slayd va rasmlar serverda saqlanmaydi, brauzer xotirasiga ham yozilmaydi: sahifa yangilansa yangi, toza varaqdan boshlanadi — ishingizni yuklab olib saqlang.</p>' +
+    '<p><b>Narx.</b> 1 slayd = 1 varaq (Chuqur AI — 2 baravar, pullik balans bilan). Har kuni bepul varaqlar beriladi.</p>' +
+    '<p><b>Saqlash.</b> Oxirgi taqdimotingiz akkauntingizda 3 kun saqlanadi; doimiy nusxa uchun PPTX / PDF qilib yuklab oling.</p>' +
     '</div>';
   // v83: «ℹ️ Loyiha haqida» / «ℹ️ Yordam / Imkoniyatlar» — the SAME guide as the bot's «ℹ️ Bot haqida»
   // (js/data/smalltalk.json → guide): features, the 3-day storage rule, how to use, Fast / Deep AI. In the site language.
