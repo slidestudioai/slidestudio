@@ -69,7 +69,7 @@ try:
         mode_for_model,
         PAGES_PER_PACK,
         plan_active, is_unlimited, is_ad_free,
-        pack_pages, pack_units, free_daily_units, rt, daily_units_for,
+        pack_pages, pack_units, free_daily_units, rt, daily_units_for, deep_page_units, fast_page_units,
         page_units,
     )
 except ImportError as _mon_err:
@@ -1678,9 +1678,20 @@ async def analyze_images(payload: Dict[str, Any]):
         results.append({"number": number, "description": image_desc})
     return {"images": results}
 
+def _model_label(x: dict) -> str:
+    """v83: the Deep label follows the real price set in the admin panel (it said «3×» while Deep cost 2×)."""
+    if x.get("public_id") == "deep":
+        try:
+            m = round(deep_page_units() / fast_page_units(), 2)
+            return f"Chuqur AI ({m:g}× varaq)"
+        except Exception:
+            pass
+    return x["label"]
+
+
 @app.get("/api/config/models")
 def models_list():
-    return {"models": [{"value": x["public_id"], "label": x["label"], "desc": x["desc"]} for x in AVAILABLE_MODELS],
+    return {"models": [{"value": x["public_id"], "label": _model_label(x), "desc": x["desc"]} for x in AVAILABLE_MODELS],
             "default": _internal_to_public(config.get("model_name", "deepseek-chat"))}
 
 def ledger_log(user_id: str, kind: str, amount: int, usage: dict = None, searches: int = 0, details: dict = None):

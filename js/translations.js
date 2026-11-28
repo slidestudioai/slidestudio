@@ -164,6 +164,7 @@ window.SS_I18N = {
     /* ---------- AI panel ---------- */
     "Tez AI": ["Быстрый AI", "Fast AI"],
     "Chuqur AI (3× varaq)": ["Глубокий AI (3× листа)", "Deep AI (3× pages)"],
+    "Chuqur AI (2× varaq)": ["Глубокий AI (2× листа)", "Deep AI (2× pages)"],
     "Chuqur AI": ["Глубокий AI", "Deep AI"],
     "Model tanlash": ["Выбор модели", "Choose model"],
     "Yangi suhbat (tarixni tozalash)": ["Новый чат (очистить историю)", "New chat (clear history)"],
@@ -832,6 +833,7 @@ window.SS_I18N = {
     "Murojaatingiz": ["Ваше обращение", "Your request"],
     "🔒 Chuqur AI yopiq": ["🔒 Глубокий AI закрыт", "🔒 Deep AI is locked"],
     "Loyiha haqida": ["О проекте", "About the project"],
+    "Taqdimotingiz o‘zi saqlanadi (akkauntda 3 kun). Doimiy nusxa uchun PPTX / PDF qilib yuklab oling.": ["Презентация сохраняется сама (в аккаунте 3 дня). Для постоянной копии скачайте PPTX / PDF.", "Your presentation saves itself (3 days in your account). Download PPTX / PDF for a permanent copy."],
     "Yordam / Imkoniyatlar": ["Помощь / Возможности", "Help / Features"],
     "⏳ Taqdimotingiz ochilmoqda…": ["⏳ Открываем вашу презентацию…", "⏳ Opening your presentation…"],
     "✅ Oxirgi taqdimotingiz ochildi": ["✅ Ваша последняя презентация открыта", "✅ Your latest presentation is open"],

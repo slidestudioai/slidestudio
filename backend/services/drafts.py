@@ -41,6 +41,10 @@ NO_TABLE = "cloud_drafts jadvali yo'q — SUPABASE_SCHEMA.sql (21-bo'lim) ni Sup
 
 _deps: Dict[str, Callable[..., Any]] = {}
 _state = {"purged": 0.0, "warned": False}
+# v83 (abuse): one account may save at most once per SAVE_GAP_SEC (the editor saves ~10 s after the last change);
+# a flood of 6 MB saves would otherwise load the server and the DB.
+SAVE_GAP_SEC = 2.0
+_last_save: Dict[str, float] = {}
 
 
 class DraftError(Exception):
@@ -105,6 +109,13 @@ def purge_expired(force: bool = False) -> int:
 def save(uid: str, deck: Any, saved_ms: Any = None) -> Dict[str, Any]:
     if not _cloud_user(uid):
         raise DraftError("Avval tizimga kiring", 401)
+    now_s = time.time()
+    if now_s - _last_save.get(str(uid), 0.0) < SAVE_GAP_SEC:
+        raise DraftError("too_often", 429)
+    _last_save[str(uid)] = now_s
+    if len(_last_save) > 20000:
+        for k in [k for k, t in list(_last_save.items()) if now_s - t > 60]:
+            _last_save.pop(k, None)
     if not isinstance(deck, dict) or not isinstance(deck.get("slides"), list) or not deck["slides"]:
         raise DraftError("Slaydlar yo'q", 400)
     data = json.dumps(deck, ensure_ascii=False, separators=(",", ":"))
@@ -158,6 +169,23 @@ def load(uid: str) -> Dict[str, Any]:
     return {"deck": deck, "saved_at": int(r.get("saved_ms") or 0), "ttl_days": DRAFT_TTL_DAYS}
 
 
+def peek(uid: str) -> Optional[Dict[str, Any]]:
+    """v83: title + time of the account's editor deck WITHOUT the deck itself (for the bot's «📂 Slaydlarim»)."""
+    sb = _sb()
+    if not sb or not _cloud_user(uid):
+        return None
+    try:
+        rows = sb.table(TABLE).select("title,saved_ms,updated_at").eq("user_id", str(uid)).limit(1).execute().data or []
+    except Exception:
+        return None
+    if not rows:
+        return None
+    upd = _parse(rows[0].get("updated_at"))
+    if upd is None or _now() - upd > timedelta(days=DRAFT_TTL_DAYS):
+        return None
+    return {"title": rows[0].get("title") or "", "saved_ms": int(rows[0].get("saved_ms") or 0), "updated_at": upd}
+
+
 def remove(uid: str) -> Dict[str, Any]:
     sb = _sb()
     if not sb or not _cloud_user(uid):
@@ -202,6 +230,11 @@ def register_drafts(app: FastAPI, ctx: Dict[str, Any]) -> None:
 
     @app.post("/api/draft/save")
     async def draft_save(request: Request):
+        try:                                          # too big: refused before the body is read into memory
+            if int(request.headers.get("content-length") or 0) > MAX_DRAFT_BYTES + 64 * 1024:
+                return JSONResponse({"error": "too_large"}, status_code=413)
+        except ValueError:
+            pass
         body = await _body(request)
         uid = await _uid(request, body)
         if not uid:

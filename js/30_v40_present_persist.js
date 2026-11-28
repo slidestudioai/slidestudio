@@ -411,7 +411,9 @@
       var body = JSON.stringify({ deck: job.rec, saved_at: job.rec.savedAt });
       // keepalive: a small deck saved while the tab is closing still reaches the server (limit 64 KB)
       var r = await fetch('/api/draft/save', { method: 'POST', headers: await cloudAuth(), keepalive: body.length < 60000, body: body });
-      if (r.status === 413) {
+      if (r.status === 429) {
+        if (!cloud.pending) cloud.pending = job;                 // saved too often — try again in a moment
+      } else if (r.status === 413) {
         cloud.tooBig = true;
         toast('Taqdimot juda katta (ko‘p rasm/video) — faqat shu qurilmada saqlandi.', 'info');
       } else if (r.ok) {

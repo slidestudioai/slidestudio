@@ -708,7 +708,7 @@
     // v38: slaydlar Supabase'da SAQLANMAYDI (faqat akkaunt va balans). Moslik uchun bo'sh funksiyalar.
     async function loadProjectFromSupabase() { return false; }
     async function saveProjectToSupabase() {
-      showToast("Slaydlar bulutda saqlanmaydi — HTML/PPTX/PDF qilib yuklab oling.", 'info');
+      showToast("Taqdimotingiz o‘zi saqlanadi (akkauntda 3 kun). Doimiy nusxa uchun PPTX / PDF qilib yuklab oling.", 'info');
       try { openExportModal(); } catch (e) {}
     }
     window.saveProjectToSupabase = saveProjectToSupabase;
