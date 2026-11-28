@@ -380,7 +380,8 @@ def kb_home() -> dict:
     # Sozlamalar (til, AI rejimi, Google) — oldin faqat /settings buyrug'i bilan ochilardi, ko'rinadigan tugma yo'q edi
     return {"inline_keyboard": [[_btn("🆕 Yangi slayd", "new")], [editor],
                                 [_btn("💳 Balans", "bal"), _btn("⚙️ Sozlamalar", "set")],
-                                [_btn("ℹ️ Bot haqida", "about")]]}           # v83: imkoniyatlar, 3 kun saqlash, yo'riqnoma
+                                # v83: referal (do'st taklif qilish — har do'st uchun bonus varaq) va qo'llanma
+                                [_btn("🎁 Do'st taklif qilish", "inv"), _btn("ℹ️ Bot haqida", "about")]]}
 
 
 def _menu_button() -> dict:
