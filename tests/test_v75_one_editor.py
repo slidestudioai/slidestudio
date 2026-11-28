@@ -51,9 +51,9 @@ def test_start_greets_short_and_sets_menu_button(sb, monkeypatch):
     assert greet["reply_markup"]["inline_keyboard"][1][0]["text"] == "🚀 Editor"
     menu = [p for m, p in http.calls if m == "setChatMenuButton"]
     assert menu and menu[-1]["menu_button"]["text"] == "✨ Editor" and "lang=en" in menu[-1]["menu_button"]["web_app"]["url"]
-    # eski katta klaviatura yopiladi (yordamchi xabar o'chiriladi)
-    assert any(m == "sendMessage" and p.get("reply_markup") == {"remove_keyboard": True} for m, p in first)
-    assert any(m == "deleteMessage" for m, p in first)
+    # v83: no «⌛» helper message any more (it flashed for a second on the first message after a pause)
+    assert not any(m == "sendMessage" and p.get("text") == "⌛" for m, p in first)
+    assert not any(m == "deleteMessage" for m, p in first)
 
 
 def test_old_keyboard_buttons_still_work(sb, monkeypatch):
@@ -255,3 +255,30 @@ def test_home_menu_has_the_referral_button(sb, monkeypatch):
     assert "inv" in datas
     asyncio.run(tb.handle_update(_cb("inv")))
     assert shown == [5551]
+
+
+
+def test_first_message_after_a_pause_answers_at_once_and_adds_the_balance_in_place(sb, monkeypatch):
+    """v83: the welcome is not held back by a slow account read; the balance line is edited into the same message."""
+    monkeypatch.setattr(tb, "SITE_URL", "https://slidestudio.example")
+    http = _bot(monkeypatch)
+    monkeypatch.setattr(tb, "WELCOME_WAIT_SEC", 0.01)
+
+    async def slow_info(user):
+        await asyncio.sleep(0.1)
+        return {"free": 10, "paid": 0, "fast": 10, "deep": 5, "daily": 10, "wait": "", "linked": False, "email": "",
+                "suspended": False, "plan": "free", "until": "", "unlimited": False, "ad_free": False, "deep_ok": False}
+    monkeypatch.setattr(tb, "_balance_info", slow_info)
+    monkeypatch.setattr(tb, "_spawn", lambda c: asyncio.get_event_loop().create_task(c))
+    tb._chats.pop(5551, None)
+
+    async def run():
+        await tb.handle_update(_msg("salom"))
+        first = [(m, p) for m, p in http.calls if m == "sendMessage"]
+        await asyncio.sleep(0.3)
+        return first
+    first = asyncio.run(run())
+    assert len(first) == 1 and "Akkauntingiz tayyor" not in first[0][1]["text"]       # sent at once
+    edits = [p for m, p in http.calls if m == "editMessageText"]
+    assert edits and ("Akkauntingiz tayyor" in edits[-1]["text"] or "account" in edits[-1]["text"].lower()
+                      or "Аккаунт" in edits[-1]["text"])

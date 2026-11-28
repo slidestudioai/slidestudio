@@ -4792,35 +4792,49 @@ async def _choose_lang(cid: int, mid: Optional[int], user: dict, code: str) -> N
 
 
 async def _drop_old_keyboard(chat_id: int) -> None:
-    """v75: avvalgi versiyalardagi katta pastki klaviaturani yopadi (yordamchi xabar darhol o'chiriladi) va
-    shu chatning chapdagi «Muharrir» tugmasini yangi nom/tilga o'tkazadi."""
+    """Shu chatning chapdagi «✨ Muharrir» tugmasini yangi nom / tilga o'tkazadi (orqa fonda, javobni kuttirmaydi).
+    v83: the «⌛» helper message (sent and deleted to close the very old v74 reply keyboard) is gone: the state lives in
+    RAM, so after every server sleep / restart the first message of a returning user flashed «⌛» for a second."""
     st = _state(chat_id)
     if st.get("kb_dropped"):
         return
     st["kb_dropped"] = True
-    if _https():                                  # chapdagi doimiy tugma ham yangilanadi (✨ Muharrir, shu tilda)
+    if _https():
         await tg("setChatMenuButton", chat_id=chat_id, menu_button=_menu_button())
-    m = await tg("sendMessage", chat_id=chat_id, text="⌛", reply_markup={"remove_keyboard": True})
-    if isinstance(m, dict) and m.get("message_id"):
-        await tg("deleteMessage", chat_id=chat_id, message_id=m["message_id"])
+
+
+WELCOME_WAIT_SEC = 0.4          # the balance line is included if it is ready this fast; otherwise added in place
 
 
 async def _send_welcome(chat_id: int, user: dict) -> None:
     """v78: mustaqil Telegram akkaunti shu yerda ochiladi (yo'q bo'lsa) — boshlang'ich bepul balans bilan.
-    Hech qanday «sayt akkauntini ulang» / «brauzerda oching» xabari yo'q."""
+    v83: the text comes AT ONCE (first message after a long pause too). If the account / balance is not read within
+    WELCOME_WAIT_SEC, the welcome is sent without it and the balance line is added to the SAME message a moment later."""
     _state(chat_id)["ui"] = None
-
-    async def _info():
-        try:
-            return await asyncio.wait_for(_balance_info(user), timeout=6)
-        except Exception:
-            return None
-    # v83: the 3 keyboard-cleanup Telegram calls and the account/balance DB reads run AT THE SAME TIME
-    # (before: one after another — the very first answer of the bot waited for all of them)
-    _drop, info = await asyncio.gather(_drop_old_keyboard(chat_id), _info(), return_exceptions=True)
-    if isinstance(info, BaseException):
+    name = user.get("first_name") or ""
+    _spawn(_drop_old_keyboard(chat_id))
+    task = asyncio.ensure_future(_balance_info(user))
+    info = None
+    try:
+        info = await asyncio.wait_for(asyncio.shield(task), timeout=WELCOME_WAIT_SEC)
+    except Exception:
         info = None
-    await _send(chat_id, _welcome_text(user.get("first_name") or "", info), kb_home())
+    sent = await _send(chat_id, _welcome_text(name, info), kb_home())
+    if info is not None:
+        return
+    mid = sent.get("message_id") if isinstance(sent, dict) else None
+
+    async def _late():
+        try:
+            late = await asyncio.wait_for(task, timeout=6)
+        except Exception:
+            return
+        if late and mid:
+            await _edit(chat_id, mid, _welcome_text(name, late), kb_home())
+    if mid:
+        _spawn(_late())
+    else:
+        task.cancel()
 
 
 async def handle_update(data: dict) -> None:

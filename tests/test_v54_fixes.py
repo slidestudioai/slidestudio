@@ -156,7 +156,10 @@ def test_welcome_is_short_and_not_blocked_by_slow_db(monkeypatch):
         return await real_wait_for(aw, timeout=min(timeout, 0.05))
     monkeypatch.setattr(tg.asyncio, "wait_for", fast_wait_for)
     asyncio.run(tg._send_welcome(1, {"id": 1, "first_name": "Ali"}))
-    assert len(sent) == 1 and not spawned
+    # v83: sent at once without the balance; the balance line is added to the same message later (background)
+    assert len(sent) == 1
+    for c in spawned:
+        c.close()
     text, kb = sent[0]
     assert "Salom" in text and "Mavzuni yozing" in text and "Google" not in text and "Akkauntingiz tayyor" not in text
     assert [b.get("callback_data") or b["text"] for row in kb["inline_keyboard"] for b in row] == ["new", "🚀 Muharrir", "bal", "set", "inv", "about"]
