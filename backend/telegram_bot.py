@@ -4642,31 +4642,18 @@ async def _send_guide(cid: int) -> None:
 
 
 async def _smalltalk_reply(cid: int, user: dict, st: dict, talk: dict) -> None:
-    """v83: salomga — 1-marta asosiy salom (balans + menyu), 2-marta jonli javob, 3+ — hazil aralash yo'naltirish
-    (oxirgi 5 daqiqada). Har safar boshqacha matn; xabarlar o'chirilmaydi. Rahmat / xayr / «nima qila olasan» ham.
-    Hech qanday AI chaqirilmaydi. «🆕 Yangi slayd» ochiq bo'lsa — sessiya buzilmaydi (salom MAVZU emas)."""
-    now = time.time()
-    lang = _cur_lang(cid)
-    name = str(user.get("first_name") or "").strip()[:40]
+    """v83.1: salom / rahmat / xayr / «nima qila olasan» — har safar BITTA standart javob (bot kabi, AI tokenisiz).
+    Salomga doim asosiy salom (balans + menyu) — sayt ham xuddi shu matnni beradi (js/59_smalltalk.js)."""
     in_new = st.get("ui") in ("new", "edit") and not _new_expired(st)
+    if talk["intent"] == "greet" and not in_new:
+        await _send_welcome(cid, user)
+        return
+    lang = _cur_lang(cid)
+    text = _smalltalk.reply("greet" if talk["intent"] == "greet" else talk["intent"], lang)
     kb = None if in_new else {"inline_keyboard": [[_btn("🆕 Yangi slayd", "new")]]}
-    if talk["intent"] == "greet":
-        greets = [t for t in (st.get("greets") or []) if now - t < 300] + [now]
-        st["greets"] = greets[-20:]
-        level = _smalltalk.greet_level(len(greets))
-        if level == "greet1" and not in_new:
-            await _send_welcome(cid, user)
-            return
-        key = level
-    else:
-        st.pop("greets", None)
-        key = talk["intent"]
-    text = _smalltalk.reply(key, lang, esc(name), avoid=st.get("talk_last"))
-    st["talk_last"] = text
-    # v83: «yozmoqda…» and a short, natural pause (longer text — a little longer), like a person / the AI answering
-    try:
+    try:                                         # «yozmoqda…» and a short natural pause
         await tg("sendChatAction", chat_id=cid, action="typing")
-        await asyncio.sleep(min(1.4, 0.45 + len(text) / 400) * SMALLTALK_PAUSE)
+        await asyncio.sleep(min(1.0, 0.35 + len(text) / 600) * SMALLTALK_PAUSE)
     except Exception:
         pass
     await _send(cid, text, kb)
@@ -4691,13 +4678,11 @@ async def _handle_text(chat_id: int, user: dict, text: str) -> None:
     if talk and ui == "new" and not _new_expired(st):
         # v83 (egasining qoidasi): «🆕 Yangi slayd» bosilgan — salom filtri ISHLAMAYDI. Har qanday matn, hatto «salom»,
         # MAVZU: taqdimot yaratiladi (holat slayd tayyor bo'lgach tozalanadi).
-        st.pop("greets", None)
         _spawn(_run_generate(chat_id, user, " ".join(text.split())[:1500], DEFAULT_SLIDES))
         return
     if talk:                                   # v83: salom / rahmat / xayr / «nima qila olasan» — AI tokenisiz
         await _smalltalk_reply(chat_id, user, st, talk)
         return
-    st.pop("greets", None)                     # «ketma-ket» salomlar sanog'i boshqa xabardan keyin boshidan
     clean_text = " ".join(text.split())[:1500]
     expired = _new_expired(st)
     if ui not in ("new", "edit") or expired:

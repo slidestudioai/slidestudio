@@ -1,5 +1,5 @@
 // v83: (1) hello / thanks / «what can you do» are answered on the page itself — no AI call, no balance, no sign-in;
-//      repeated greetings get a different, livelier answer each time; a real topic still goes to the AI.
+//      the same standard answer every time (like the bot), typed out like the AI; a real topic still goes to the AI.
 //      (2) Deep AI is locked for a free user: the select shows 🔒, switches back to Fast and explains why.
 const { test, expect } = require('@playwright/test');
 const { openEditor } = require('./helpers');
@@ -24,15 +24,17 @@ test('small talk is answered without the AI, topics still go to the AI', async (
   };
 
   await ask('salom');
-  await ask('slm');
+  await ask('Assalomu alaykum, qalaysiz?');
   await ask('privt');
   await ask('sen nima qila olasan?');
   const t = await botTexts();
   const last4 = t.slice(-4);
-  expect(last4[0]).toMatch(/Salom|Привет|Hello/);
-  expect(new Set(last4.slice(0, 3)).size).toBe(3);                      // never the same answer
-  expect(last4.join('')).not.toContain('💭');
+  // v83.1: the site answers THIS message, in the person's language (the bot keeps one standard text)
+  expect(last4[0]).toMatch(/^Salom! 👋\n/);
+  expect(last4[1]).toMatch(/^Va alaykum assalom! Yaxshi, rahmat!/);
+  expect(last4[2]).toMatch(/^Привет! 👋/);
   expect(last4[3]).toContain('PPTX');
+  expect(last4.join('')).not.toContain('💭');
   expect(await page.evaluate(() => window.__sent.length)).toBe(0);        // nothing went to the server / AI
   expect(await page.inputValue('#aiSidebarInput')).toBe('');
   // a guest who writes a real topic is asked to sign in as before (it is NOT answered locally)

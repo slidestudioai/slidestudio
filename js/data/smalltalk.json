@@ -1,5 +1,5 @@
 {
- "_about": "v83: salom / rahmat / xayr / «nima qila olasan» — AI tokenisiz, bot (backend/services/smalltalk.py) va sayt (js/59_smalltalk.js) bir xil ishlatadi. Matn kichik harfga o'tadi, tinish belgilari va emoji olib tashlanadi, ketma-ket bir xil harflar bitta bo'ladi (saloooom -> salom, hello -> helo). Ro'yxatga yozilgan so'zlar ham xuddi shunday qisqartiriladi, shuning uchun bu yerda oddiy yozilaveradi. Yangi so'z qo'shsangiz — kerakli til ro'yxatiga yozing.",
+ "_about": "v83: salom / rahmat / xayr / «nima qila olasan» — AI tokenisiz, bot (backend/services/smalltalk.py) va sayt (js/59_smalltalk.js) bir xil ishlatadi. Matn kichik harfga o'tadi, tinish belgilari va emoji olib tashlanadi, ketma-ket bir xil harflar bitta bo'ladi (saloooom -> salom, hello -> helo). Ro'yxatga yozilgan so'zlar ham xuddi shunday qisqartiriladi, shuning uchun bu yerda oddiy yozilaveradi. Yangi so'z qo'shsangiz — kerakli til ro'yxatiga yozing. v83.1: har holatga BITTA standart javob (bot kabi) — bir xil savolga har safar bir xil javob.",
  "topic_stems": [
   "haqida",
   "mavzu",
@@ -473,74 +473,26 @@
   "cool"
  ],
  "replies": {
-  "greet1": {
-   "uz": [
-    "👋 Salom{name}! Men Slide Studio AI'man. Mavzuni yozing — bir necha soniyada taqdimot tayyorlayman ⚡"
-   ],
-   "ru": [
-    "👋 Привет{name}! Я Slide Studio AI. Напишите тему — ИИ создаст презентацию за секунды ⚡"
-   ],
-   "en": [
-    "👋 Hello{name}! I'm Slide Studio AI. Send a topic — I'll create your presentation in seconds ⚡"
-   ]
-  },
-  "greet2": {
-   "uz": [
-    "Vaalaykum assalom! Men shu yerdaman, tayyorman 😊 Qaysi mavzuda slayd yasaymiz?",
-    "Salom-salom! ⚡ Qani, prezentatsiya mavzusini yozing, boshlab yuboramiz!",
-    "Eshitaman{name}! Bugun qanday taqdimot tayyorlaymiz?"
-   ],
-   "ru": [
-    "И снова привет! Я на связи 😊 На какую тему сделаем презентацию?",
-    "Привет-привет! ⚡ Напишите тему, и я сразу начну создавать слайды!"
-   ],
-   "en": [
-    "Hello again! I'm right here and ready 😊 What topic should we create slides on?",
-    "Hey there! ⚡ Send me a topic and let's build your presentation!"
-   ]
-  },
-  "greet3": {
-   "uz": [
-    "Salomlashishni zo‘r o‘zlashtirdik 😄 Endi ishga o‘tamizmi? Mavzuni yozing, masalan: «Sun'iy intellekt kelajagi»",
-    "Men 24/7 uyg‘oqman, uxlab qolganim yo‘q 🤖 Shunchaki slayd mavzusini yozsangiz bas!",
-    "Rekord o‘rnatyapmiz shekilli 😂 Qani, bitta zo‘r mavzu tashlang, slayd yasab beray!"
-   ],
-   "ru": [
-    "Приветствовать друг друга мы уже научились 😄 Переходим к делу? Напишите тему презентации!",
-    "Я не сплю, я на посту 24/7 🤖 Просто отправьте тему слайдов!"
-   ],
-   "en": [
-    "We've mastered saying hello 😄 Ready to get started? Send me a presentation topic!",
-    "I'm wide awake 24/7 🤖 Just type a topic and I'll generate your slides!"
-   ]
-  },
   "thanks": {
    "uz": [
-    "Arzimaydi! 😊 Yana slayd kerak bo‘lsa, mavzuni yozing.",
-    "Xizmatingizdaman! 🙌 Keyingi taqdimot mavzusi qanday?",
-    "Doim marhamat! ⚡ Yangi g‘oya bo‘lsa — yozing, darhol boshlayman."
+    "Arzimaydi! 😊 Yana slayd kerak bo‘lsa, mavzuni yozing."
    ],
    "ru": [
-    "Пожалуйста! 😊 Нужна ещё презентация — напишите тему.",
-    "Всегда рад помочь! 🙌 Какая следующая тема?"
+    "Пожалуйста! 😊 Нужна ещё презентация — напишите тему."
    ],
    "en": [
-    "You're welcome! 😊 Need more slides? Just send a topic.",
-    "Happy to help! 🙌 What's the next topic?"
+    "You're welcome! 😊 Need more slides? Just send a topic."
    ]
   },
   "bye": {
    "uz": [
-    "Xayr! 👋 Kerak bo‘lsa shu yerdaman — istalgan payt qaytib keling.",
-    "Ko‘rishguncha! 😊 Taqdimotingiz saqlanib turadi."
+    "Xayr! 👋 Kerak bo‘lsa shu yerdaman — istalgan payt qaytib keling."
    ],
    "ru": [
-    "Пока! 👋 Я всегда здесь — возвращайтесь в любое время.",
-    "До встречи! 😊 Ваша презентация сохранится."
+    "Пока! 👋 Я всегда здесь — возвращайтесь в любое время."
    ],
    "en": [
-    "Bye! 👋 I'm always here — come back any time.",
-    "See you! 😊 Your presentation stays saved."
+    "Bye! 👋 I'm always here — come back any time."
    ]
   },
   "about": {
@@ -552,6 +504,17 @@
    ],
    "en": [
     "🤖 I'm Slide Studio AI. I can:\n• A ready presentation on any topic in a few seconds\n• Uzbek, Russian and English\n• Edit slides in the web editor and the Telegram Mini App\n• Download as PPTX (PowerPoint) and PDF\n• Add photos, tables, charts and multimedia\nSend a topic, for example: «The future of AI, 8 slides»"
+   ]
+  },
+  "greet": {
+   "uz": [
+    "👋 Salom!{account}\nMavzuni yozing — AI taqdimot tayyorlaydi 👇"
+   ],
+   "ru": [
+    "👋 Привет!{account}\nНапишите тему — AI подготовит презентацию 👇"
+   ],
+   "en": [
+    "👋 Hello!{account}\nWrite a topic — AI will prepare the presentation 👇"
    ]
   }
  },
@@ -618,6 +581,194 @@
     "Download as PPTX or PDF"
    ],
    "modes": "⚡ Fast AI works with free pages. 🧠 Deep AI opens on the unlimited plan or when your paid balance is above {deep_min} pages."
+  }
+ },
+ "account_line": {
+  "uz": {
+   "pages": "\n✅ Akkauntingiz tayyor · 💎 Varaqlar: {n}",
+   "unlimited": "\n✅ Akkauntingiz tayyor · ♾ Varaqlar: cheksiz"
+  },
+  "ru": {
+   "pages": "\n✅ Аккаунт готов · 💎 Листов: {n}",
+   "unlimited": "\n✅ Аккаунт готов · ♾ Листы: безлимит"
+  },
+  "en": {
+   "pages": "\n✅ Your account is ready · 💎 Pages: {n}",
+   "unlimited": "\n✅ Your account is ready · ♾ Pages: unlimited"
+  }
+ },
+ "site": {
+  "_about": "v83.1: faqat SAYT uchun (bot standart javob beradi). Javob odamning o'z gapiga mos: kirish qismi (opener) — salomning turiga qarab, davomi (body) — muharrirda ish bormi-yo'qmi. Tili — odam yozgan til.",
+  "openers": [
+   {
+    "kind": "formal",
+    "match": [
+     "assalom",
+     "asalom",
+     "asalm",
+     "aslomu",
+     "assalam",
+     "alaykum",
+     "aleykum",
+     "ассалом",
+     "асалом",
+     "салам",
+     "salam",
+     "salaam"
+    ],
+    "uz": "Va alaykum assalom! 😊",
+    "ru": "Ва алейкум ассалам! 😊",
+    "en": "Wa alaikum assalam! 😊"
+   },
+   {
+    "kind": "how",
+    "match": [
+     "qalay",
+     "qales",
+     "qandaysiz",
+     "qandaysan",
+     "yaxshimi",
+     "tinchmi",
+     "ishlar",
+     "nima gap",
+     "nma gap",
+     "qattasan",
+     "как дела",
+     "как ты",
+     "как вы",
+     "че как",
+     "kak dela",
+     "how are",
+     "how r",
+     "whats up",
+     "what's up",
+     "wasup",
+     "sup",
+     "қалай",
+     "яхшими",
+     "нима гап"
+    ],
+    "uz": "Yaxshi, rahmat! Sizda ishlar qalay? 😊",
+    "ru": "Всё отлично, спасибо! А у вас как дела? 😊",
+    "en": "I'm doing great, thanks! How are you? 😊"
+   },
+   {
+    "kind": "morning",
+    "match": [
+     "tong",
+     "утро",
+     "morning",
+     "тонг",
+     "gm"
+    ],
+    "uz": "Xayrli tong! ☀️",
+    "ru": "Доброе утро! ☀️",
+    "en": "Good morning! ☀️"
+   },
+   {
+    "kind": "day",
+    "match": [
+     "xayrli kun",
+     "hayrli kun",
+     "добрый день",
+     "good afternoon",
+     "good day",
+     "хайрли кун"
+    ],
+    "uz": "Xayrli kun! 🌤",
+    "ru": "Добрый день! 🌤",
+    "en": "Good afternoon! 🌤"
+   },
+   {
+    "kind": "evening",
+    "match": [
+     "kech",
+     "oqshom",
+     "вечер",
+     "evening",
+     "ge"
+    ],
+    "uz": "Xayrli kech! 🌙",
+    "ru": "Добрый вечер! 🌙",
+    "en": "Good evening! 🌙"
+   },
+   {
+    "kind": "tired",
+    "match": [
+     "hormang",
+     "xormang"
+    ],
+    "uz": "Bor bo‘ling! 😊",
+    "ru": "Спасибо! 😊",
+    "en": "Thank you! 😊"
+   },
+   {
+    "kind": "there",
+    "match": [
+     "kim bor",
+     "kimdir",
+     "bormisiz",
+     "bormisan",
+     "alo",
+     "тут",
+     "живой",
+     "есть кто",
+     "anyone",
+     "are you there",
+     "u there"
+    ],
+    "uz": "Shu yerdaman! 🙋",
+    "ru": "Я здесь! 🙋",
+    "en": "I'm here! 🙋"
+   },
+   {
+    "kind": "hi",
+    "match": [],
+    "uz": "Salom! 👋",
+    "ru": "Привет! 👋",
+    "en": "Hi there! 👋"
+   }
+  ],
+  "body": {
+   "new": {
+    "uz": "Qaysi mavzuda taqdimot tayyorlaymiz? Mavzuni yozing, masalan: «Sun'iy intellekt kelajagi, 8 ta slayd» — qolganini o‘zim qilaman.",
+    "ru": "На какую тему сделаем презентацию? Напишите тему, например: «Будущее ИИ, 8 слайдов» — остальное я сделаю сам.",
+    "en": "What topic should we make a presentation about? Send a topic, for example: «The future of AI, 8 slides» — I'll do the rest."
+   },
+   "deck": {
+    "uz": "Taqdimotingiz ustida davom etamizmi? Masalan, yozing: «3-slaydga rasm qo‘sh» yoki «hamma sarlavhalarni qisqartir».",
+    "ru": "Продолжим работу над презентацией? Например, напишите: «добавь фото на 3-й слайд» или «сократи все заголовки».",
+    "en": "Shall we keep working on your presentation? For example: «add a photo to slide 3» or «shorten all the titles»."
+   },
+   "again": {
+    "uz": "Men shu yerdaman va tayyorman — faqat nima qilishni yozing 🙂",
+    "ru": "Я здесь и готов — просто напишите, что сделать 🙂",
+    "en": "I'm here and ready — just tell me what to do 🙂"
+   }
+  },
+  "thanks": {
+   "new": {
+    "uz": "Arzimaydi! 😊 Yana taqdimot kerak bo‘lsa — mavzuni yozing, darhol boshlayman.",
+    "ru": "Пожалуйста! 😊 Нужна ещё презентация — напишите тему, сразу начну.",
+    "en": "You're welcome! 😊 Need another presentation? Send a topic and I'll start right away."
+   },
+   "deck": {
+    "uz": "Arzimaydi! 😊 Taqdimotda yana nimanidir o‘zgartiraylikmi? Masalan: «ranglarni yorqinroq qil».",
+    "ru": "Пожалуйста! 😊 Что-нибудь ещё изменить в презентации? Например: «сделай цвета ярче».",
+    "en": "You're welcome! 😊 Anything else to change in the presentation? For example: «make the colours brighter»."
+   }
+  },
+  "bye": {
+   "new": {
+    "uz": "Xayr! 👋 Istalgan payt qaytib keling — men shu yerdaman.",
+    "ru": "Пока! 👋 Возвращайтесь в любое время — я здесь.",
+    "en": "Bye! 👋 Come back any time — I'm here."
+   },
+   "deck": {
+    "uz": "Xayr! 👋 Taqdimotingiz 3 kun saqlanadi — qaytganingizda shu yerda bo‘ladi. Kerak bo‘lsa PPTX yoki PDF qilib yuklab oling.",
+    "ru": "Пока! 👋 Ваша презентация хранится 3 дня — вернётесь, она будет здесь. При желании скачайте её в PPTX или PDF.",
+    "en": "Bye! 👋 Your presentation is kept for 3 days — it will be here when you come back. You can also download it as PPTX or PDF."
+   }
   }
  }
 }

@@ -188,31 +188,27 @@ def test_misspelled_greetings_are_recognised(text):
     assert tb.is_greeting(text)
 
 
-def test_repeated_greetings_get_different_lively_answers(sb, monkeypatch):
+def test_repeated_greetings_get_the_same_standard_answer(sb, monkeypatch):
+    """v83.1 (owner's choice): like a bot — the same greeting always gets the same main welcome (balance + menu)."""
     monkeypatch.setattr(tb, "SITE_URL", "https://slidestudio.example")
     http = _bot(monkeypatch)
     tb._chats.pop(5551, None)
     asked = []
     monkeypatch.setattr(tb, "_run_new", lambda *a: asked.append(a))
-
-    def last_text():
-        return [p for m, p in http.calls if m == "sendMessage"][-1]
-    asyncio.run(tb.handle_update(_msg("salom")))
-    first = last_text()
-    assert first["reply_markup"]["inline_keyboard"][0][0]["callback_data"] == "new"
-    assert len(first["reply_markup"]["inline_keyboard"]) == 4                  # the main menu (5 buttons in 4 rows)
-    texts = []
-    for t in ("salom", "slm", "привет", "hello"):
+    sent = []
+    for t in ("salom", "salom", "slm", "salom"):
         asyncio.run(tb.handle_update(_msg(t)))
-        p = last_text()
-        texts.append(p["text"])
-        assert p["reply_markup"] == {"inline_keyboard": [[{"text": p["reply_markup"]["inline_keyboard"][0][0]["text"], "callback_data": "new"}]]}
-    assert all(a != b for a, b in zip(texts, texts[1:]))                      # never the same text twice in a row
+        p = [p for m, p in http.calls if m == "sendMessage" and "inline_keyboard" in (p.get("reply_markup") or {})][-1]
+        sent.append((p["text"], json.dumps(p["reply_markup"], sort_keys=True)))
+    assert len(set(sent)) == 1                                                  # identical every time
+    assert "Mavzuni yozing" in sent[0][0] or "Write a topic" in sent[0][0] or "Напишите тему" in sent[0][0]
     assert asked == []                                                         # no AI, nothing charged
-    # a real message resets the count: the next greeting is the main welcome again
-    tb._state(5551)["greets"] = []
-    asyncio.run(tb.handle_update(_msg("rahmat")))
-    assert "inline_keyboard" in last_text()["reply_markup"]
+    # thanks: one fixed answer too
+    texts = []
+    for _ in range(2):
+        asyncio.run(tb.handle_update(_msg("rahmat")))
+        texts.append([p for m, p in http.calls if m == "sendMessage"][-1]["text"])
+    assert texts[0] == texts[1]
 
 
 def test_what_can_you_do_is_answered_without_ai(sb, monkeypatch):

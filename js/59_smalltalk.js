@@ -35,7 +35,7 @@
           });
         });
       });
-      D = { phrases: phrases, single: single, maxLen: maxLen, replies: raw.replies, guide: raw.guide || {},
+      D = { phrases: phrases, single: single, maxLen: maxLen, replies: raw.replies, guide: raw.guide || {}, account: raw.account_line || {}, site: raw.site || null,
             filler: new Set(raw.filler.map(norm)), topic: raw.topic_stems.map(norm), block: new Set(raw.fuzzy_block.map(norm)) };
       return D;
     }).catch(function (e) { loading = null; console.warn('[smalltalk]', e); return null; });
@@ -94,30 +94,59 @@
     return first ? { intent: first[0], lang: first[1] } : null;
   }
 
-  var greets = [], last = '';
   function uiLang() { try { return (window.SSI18n && SSI18n.lang) || 'uz'; } catch (e) { return 'uz'; } }
-  function userName() { return ''; }          // the site knows only the email — no name in the greeting
+  // v83.1: ONE standard answer per intent (like the bot) — the same question always gets the same answer, in the
+  // site language (the bot answers in its own language the same way). The greeting is the bot's welcome text:
+  // «👋 Salom! / ✅ Akkauntingiz tayyor · 💎 Varaqlar: N / Mavzuni yozing — AI taqdimot tayyorlaydi 👇».
+  function accountLine(lang) {
+    try {
+      var logged = typeof supabaseToken !== 'undefined' && supabaseToken && supabaseToken !== 'dev-token' && currentUserEmail;
+      var tpl = (D.account || {})[lang] || (D.account || {}).uz;
+      if (!logged || !tpl || !window.Monitoring || !Monitoring.getState) return '';
+      var st = Monitoring.getState() || {};
+      if (st.unlimited) return tpl.unlimited;
+      var pages = Math.floor((Monitoring.totalCredits ? Monitoring.totalCredits() : 0) * 100) / 100;
+      return tpl.pages.replace('{n}', String(pages));
+    } catch (e) { return ''; }
+  }
   function pick(key, lang) {
     var o = D.replies[key] || {}, items = o[lang] || o.uz || [''];
-    var pool = items.filter(function (x) { return x !== last; });
-    if (!pool.length) pool = items;
-    var name = userName();
-    var r = pool[Math.floor(Math.random() * pool.length)].replace('{name}', name ? ', ' + name : '');
-    last = r;
-    return r;
+    return items[0].replace('{name}', '').replace('{account}', key === 'greet' ? accountLine(lang) : '');
+  }
+
+  // v83.1: on the SITE the answer is written for THIS message, like the AI would (the bot keeps one standard text):
+  //  - the opener answers what the person actually said: «Assalomu alaykum» -> «Va alaykum assalom!»,
+  //    «qalaysiz?» -> «Yaxshi, rahmat! Sizda ishlar qalay?», «Xayrli tong» -> «Xayrli tong! ☀️» (several can join);
+  //  - the rest depends on the editor: empty -> «which topic?», a deck is open -> «shall we keep working on it?»;
+  //  - in the language the person wrote in; a second hello within 2 minutes gets a shorter «I'm here and ready».
+  var lastTalk = { intent: '', at: 0 };
+  function hasDeck() { try { return !(window.ssIsPristineDeck && window.ssIsPristineDeck()); } catch (e) { return false; } }
+  function siteAnswer(c, text) {
+    var S = D.site, lang = c.lang || uiLang();
+    if (!S) return null;
+    var ctx = hasDeck() ? 'deck' : 'new', now = Date.now(), key = norm(text);
+    var again = lastTalk.intent === key && now - lastTalk.at < 120000;          // the SAME words again
+    lastTalk = { intent: key, at: now };
+    var L = function (o) { return (o && (o[lang] || o.uz)) || ''; };
+    if (c.intent === 'thanks' || c.intent === 'bye') return L((S[c.intent] || {})[ctx]);
+    if (c.intent !== 'greet') return null;
+    var t = ' ' + norm(text) + ' ', parts = [], kinds = {};
+    S.openers.forEach(function (op) {
+      if (parts.length >= 2 || !op.match.length) return;
+      var hit = op.match.some(function (m) { m = norm(m); return m && t.indexOf(' ' + m) >= 0; });
+      if (hit && !kinds[op.kind]) { kinds[op.kind] = 1; parts.push(L(op)); }
+    });
+    if (!parts.length) parts.push(L(S.openers[S.openers.length - 1]));
+    // «Va alaykum assalom! Yaxshi, rahmat! …» — only the last opener keeps its emoji
+    parts = parts.map(function (p, i) { return i < parts.length - 1 ? p.replace(/\s*[\u2600-\u27BF\uD83C-\uDBFF\uDC00-\uDFFF\uFE0F]+\s*$/u, '') : p; });
+    var body = (again && !kinds.how) ? S.body.again : S.body[ctx];
+    return parts.join(' ') + '\n' + L(body);
   }
   /** -> reply text, or '' when the message should go to the AI */
   function answer(text) {
     var c = classify(text);
-    if (!c) { greets = []; return ''; }
-    var lang = c.lang || uiLang(), key = c.intent;
-    if (key === 'greet') {
-      var now = Date.now();
-      greets = greets.filter(function (t) { return now - t < 300000; });
-      greets.push(now);
-      key = greets.length <= 1 ? 'greet1' : (greets.length === 2 ? 'greet2' : 'greet3');
-    } else greets = [];
-    return pick(key, lang);
+    if (!c) { lastTalk = { intent: '', at: 0 }; return ''; }
+    return siteAnswer(c, text) || pick(c.intent, c.lang || uiLang());
   }
 
   // the two AI fields: right sidebar chat and the bottom field. A small-talk message is answered here (no AI call,
