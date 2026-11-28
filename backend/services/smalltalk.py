@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import os
-import random
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -126,17 +125,13 @@ def classify(text: str) -> Optional[Dict[str, str]]:
     return {"intent": first[0], "lang": first[1]}
 
 
-def reply(key: str, lang: str, name: str = "", avoid: Optional[str] = None) -> str:
-    """A random reply for key (greet1/greet2/greet3/thanks/bye/about) in lang; never the same as `avoid` if possible."""
+def reply(key: str, lang: str, name: str = "", avoid: Optional[str] = None, account: str = "") -> str:
+    """v83.1: ONE standard answer per intent and language (like a bot) — the same question always gets the same answer.
+    `avoid` is kept for old callers and is ignored."""
     d = _load()
     opts = d["replies"].get(key, {})
     items = opts.get(lang) or opts.get("uz") or [""]
-    pool = [x for x in items if x != avoid] or items
-    return random.choice(pool).replace("{name}", (", " + name) if name else "")
-
-
-def greet_level(count: int) -> str:
-    return "greet1" if count <= 1 else ("greet2" if count == 2 else "greet3")
+    return items[0].replace("{name}", (", " + name) if name else "").replace("{account}", account or "")
 
 
 def guide_text(lang: str, deep_min: Any = 10, html: bool = True) -> str:
