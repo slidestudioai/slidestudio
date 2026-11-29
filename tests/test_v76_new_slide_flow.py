@@ -85,10 +85,11 @@ def test_telegram_account_new_button_opens_session(bot, monkeypatch):
 def test_linked_text_without_new_asks_and_remembers(bot, monkeypatch):
     _linked(monkeypatch, True)
     st = _fresh(7603)
+    st["deck"] = {"title": "Eski", "slides": []}          # v83: the bot asks only when a deck is open
     asyncio.run(tb._handle_text(7603, {"id": 7603}, "  Kosmos   haqida slayd "))
     assert bot["spawned"] == []
     assert st["pending"]["text"] == "Kosmos haqida slayd"
-    assert _buttons(bot["sent"][-1][2]) == ["newgo", "new"]
+    assert _buttons(bot["sent"][-1][2]) == ["newgo", "editgo", "new"]
 
 
 def test_ask_offers_edit_when_deck_exists(bot, monkeypatch):
@@ -114,7 +115,7 @@ def test_newgo_one_click_starts_clean_session(bot, monkeypatch):
 def test_expired_new_session_asks_again(bot, monkeypatch):
     _linked(monkeypatch, True)
     st = _fresh(7606)
-    st.update(ui="new", ui_ts=time.time() - tb.NEW_TTL - 5)
+    st.update(ui="new", ui_ts=time.time() - tb.NEW_TTL - 5, deck={"title": "Eski", "slides": []})
     asyncio.run(tb._handle_text(7606, {"id": 7606}, "Kosmos"))
     assert bot["spawned"] == [] and st["ui"] is None
     assert tb.EXPIRED_TEXT in bot["sent"][-1][1]

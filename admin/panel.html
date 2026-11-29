@@ -128,7 +128,21 @@ async function home(m){
   <h2>Daromad</h2><div class="grid">${st('Paket (30 kun)',num(s.purchases_30d))}${st('Jami buyurtma',num(s.orders_total))}</div>
   <h2>Reklama</h2><div class="grid">${st('Faol reklama',num(s.ads_active))}${st('Ko\'rsatildi',num(s.ad_impressions))}${st('Bosildi',num(s.ad_clicks),'CTR '+s.ad_ctr+'%')}</div>
   <h2>Yordam</h2><div class="grid"><div class="card stat sp-th" onclick="go('support')"><span>O'qilmagan xabarlar</span><b>${num(s.support_unread)}</b></div></div>
-  <h2>Server</h2><div class="grid">${st('Onlayn (WS)',num(s.ws_live))}${st('Sessiyalar',num(s.sessions))}${st('Holat',sys.paused?'⏸ to\'xtatilgan':'🟢 ishlayapti')}</div>`;
+  <h2>Server</h2><div class="grid">${st('Onlayn (WS)',num(s.ws_live))}${st('Sessiyalar',num(s.sessions))}${st('Holat',sys.paused?'⏸ to\'xtatilgan':'🟢 ishlayapti')}</div>
+  <h2>Bot voronkasi (7 kun) — odamlar qayerda to'xtayapti</h2><div id="funnel"><div class="card"><div class="empty">…</div></div></div>`;
+  loadFunnel();
+}
+/* v83: /start -> mavzu -> slayd tayyor. Alohida yuklanadi — xato bo'lsa ham «Bosh» buzilmaydi. */
+async function loadFunnel(){
+  const box=$('#funnel');if(!box)return;
+  let f;try{f=await api('funnel',{days:7});}catch(e){box.innerHTML='<div class="card"><div class="empty">Yuklanmadi</div></div>';return;}
+  const T=f.total||{},pct=(a,b)=>b?Math.round(a*100/b)+'%':'—';
+  const topics=(T.topic_direct||0)+(T.topic||0);
+  const card=(k,v,x)=>`<div class="card stat"><span>${k}</span><b>${num(v)}</b>${x?`<span>${x}</span>`:''}</div>`;
+  const rows=(f.by_day||[]).map(d=>`<div class="kv"><span>${esc(d.day)}</span><span>/start ${num(d.start)} · mavzu ${num((d.topic_direct||0)+(d.topic||0))} · ✅ ${num(d.deck_ok)} · 💳 ${num(d.no_pages)} · ⚠️ ${num(d.deck_fail)} · 📱 ${num(d.miniapp)}</span></div>`).join('');
+  box.innerHTML=(f.table_ok===false?'<div class="card" style="border-color:var(--warn)">⚠️ <b>funnel_daily</b> jadvali yo\'q — SUPABASE_SCHEMA.sql (22-bo\'lim) ni ishga tushiring. Hozir faqat server qayta ishga tushgunicha bo\'lgan raqamlar ko\'rinadi.</div>':'')+
+   `<div class="grid">${card('/start bosdi',T.start)}${card('Mavzu yozdi',topics,pct(topics,T.start)+' /start dan')}${card('✅ Slayd tayyor',T.deck_ok,pct(T.deck_ok,T.start)+' /start dan')}${card('💳 Varaq yetmadi',T.no_pages)}${card('⚠️ Xato (AI / fayl)',T.deck_fail)}${card('«Yangi slayd» so\'raldi',T.ask_new,'taqdimoti ochiq bo\'lganda')}${card('📱 Mini App ochildi',T.miniapp)}</div>`+
+   (rows?`<div class="card" style="margin-top:10px">${rows}</div>`:'');
 }
 
 /* ---------------- FOYDALANUVCHILAR ---------------- */

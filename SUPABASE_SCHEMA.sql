@@ -1024,3 +1024,29 @@ create table if not exists public.cloud_drafts (
 );
 create index if not exists cloud_drafts_updated_idx on public.cloud_drafts (updated_at);
 alter table public.cloud_drafts enable row level security;
+
+
+-- ============================================================================
+-- 22) v83: bot / Mini App voronkasi — /start, mavzu, slayd tayyor, varaq yetmadi, xato (kuniga).
+--     backend/services/funnel.py, admin panel → Bosh → «Bot voronkasi».
+-- ============================================================================
+create table if not exists public.funnel_daily (
+  day   date not null,
+  event text not null,
+  n     int  not null default 0,
+  primary key (day, event)
+);
+alter table public.funnel_daily enable row level security;
+
+create or replace function public.funnel_bump(p_day date, p_event text, p_n int)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  insert into public.funnel_daily (day, event, n) values (p_day, p_event, greatest(0, p_n))
+  on conflict (day, event) do update set n = public.funnel_daily.n + greatest(0, excluded.n);
+$$;
+revoke all on function public.funnel_bump(date, text, int) from public, anon, authenticated;
+grant execute on function public.funnel_bump(date, text, int) to service_role;
+

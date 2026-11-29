@@ -641,6 +641,15 @@ def _new_session(st: dict) -> None:
     _is_busy(st)                                   # qotib qolgan «busy» bo'lsa — shu yerda tozalanadi
 
 
+def _funnel(event: str) -> None:
+    """v83: one step of the bot funnel (admin panel → «Bot voronkasi»). Never slows the bot down."""
+    try:
+        from backend.services import funnel as _fn
+        _fn.bump(event)
+    except Exception:
+        pass
+
+
 def _new_expired(st: dict) -> bool:
     return st.get("ui") == "new" and time.time() - float(st.get("ui_ts") or 0) > NEW_TTL
 
@@ -3378,8 +3387,10 @@ async def _run_generate(chat_id: int, user: dict, topic: str, n: int) -> None:
             deep_note = "\n\n" + _deep_lock_text()
         afford = int(_deps["total_credits"](usage) // _page_units(mode, usage))
         if afford < 1:
+            _funnel("no_pages")
             await _edit(chat_id, msg_id, *_no_credit_reply(mode, usage))
             return
+        _funnel("topic")
         note = ""
         if n > afford:
             note = f"\n\nℹ️ Balansingizda {afford} varaq bor — shuncha slayd yaratiladi."
@@ -3423,6 +3434,7 @@ async def _run_generate(chat_id: int, user: dict, topic: str, n: int) -> None:
         left = _pages_left(usage2, mode)
         spent = charged / _page_units(mode)
         st["ui"] = None                                   # slayd tayyor — «Yangi slayd» rejimi tugadi
+        _funnel("deck_ok")
         card = _card_text(deck, "✅", f"💳 Sarflandi: <b>{_fmt_pages(spent)}</b> varaq · Qoldi: <b>{_fmt_pages(left)}</b>{note}")
         if AUTO_SEND_FMT:
             # v78: tayyor fayl DARHOL yuboriladi, keyin karta («✏️ Muharrirda tahrirlash» va boshqa tugmalar) — fayl tepada
@@ -3436,11 +3448,14 @@ async def _run_generate(chat_id: int, user: dict, topic: str, n: int) -> None:
             _spawn(_prewarm_files(chat_id))                 # PPTX ni fonda oldindan tayyorlab qo'yamiz
         await _maybe_ad(chat_id, uid, email)
     except asyncio.TimeoutError:
+        _funnel("deck_fail")
         await _edit(chat_id, msg_id, "⌛ AI juda uzoq o'ylandi. Hech narsa yechilmadi — qayta urinib ko'ring (yoki ⚡ Tez AI rejimini tanlang: /mode).")
     except RuntimeError as e:
+        _funnel("deck_fail")
         txt = "⚙️ AI xizmati hozircha sozlanmagan." if "ai_not_configured" in str(e) else "⚙️ Akkauntni ochib bo'lmadi. Birozdan keyin urinib ko'ring."
         await _edit(chat_id, msg_id, txt)
     except Exception as e:
+        _funnel("deck_fail")
         _warn("gen", f"generatsiya xatosi: {type(e).__name__}: {str(e)[:160]}")
         await _edit(chat_id, msg_id, "⚠️ Xatolik yuz berdi. Hech narsa yechilmadi — birozdan keyin qayta urinib ko'ring.")
     finally:
@@ -4337,12 +4352,14 @@ async def _ask_new(cid: int, st: dict, text: str, expired: bool = False) -> None
     «🆕 Shu matn bilan yangi slayd» — bitta bosishda yangi toza sessiya va generatsiya."""
     st["ui"] = None
     st["pending"] = {"text": text, "ts": time.time()} if text else None
+    _funnel("ask_new")
     await _send(cid, (EXPIRED_TEXT + "\n" if expired else "") + ASK_NEW_TEXT, kb_ask_new(bool(text), bool(st.get("deck"))))
 
 
 async def _menu_action(cid: int, user: dict, action: str) -> None:
     st = _state(cid)
     if action == "new":
+        _funnel("new_btn")
         _new_session(st)
         await _send(cid, NEW_TEXT, kb_design(st))
     elif action == "my":
@@ -4727,6 +4744,14 @@ async def _handle_text(chat_id: int, user: dict, text: str) -> None:
         return
     clean_text = " ".join(text.split())[:1500]
     expired = _new_expired(st)
+    if (ui not in ("new", "edit") or expired) and not st.get("deck"):
+        # v83: the welcome says «Mavzuni yozing — AI taqdimot tayyorlaydi», but a topic typed right after /start was
+        # REFUSED («avval «Yangi slayd» ni bosing») — most new users stopped there and never made a deck.
+        # Nothing is open to mix with, so the text simply starts a new deck.
+        _funnel("topic_direct")
+        st["ui"], st["ui_ts"] = "new", time.time()
+        _spawn(_run_new(chat_id, user, clean_text))
+        return
     if ui not in ("new", "edit") or expired:
         # v76: «🆕 Yangi slayd» bosilmagan (yoki sessiya eskirgan) — slayd tasodifan yasalmaydi va eski slaydga
         # yopishmaydi. Matn eslab qolinadi: «🆕 Shu matn bilan yangi slayd» — bitta bosish bilan boshlanadi.
@@ -4792,35 +4817,49 @@ async def _choose_lang(cid: int, mid: Optional[int], user: dict, code: str) -> N
 
 
 async def _drop_old_keyboard(chat_id: int) -> None:
-    """v75: avvalgi versiyalardagi katta pastki klaviaturani yopadi (yordamchi xabar darhol o'chiriladi) va
-    shu chatning chapdagi «Muharrir» tugmasini yangi nom/tilga o'tkazadi."""
+    """Shu chatning chapdagi «✨ Muharrir» tugmasini yangi nom / tilga o'tkazadi (orqa fonda, javobni kuttirmaydi).
+    v83: the «⌛» helper message (sent and deleted to close the very old v74 reply keyboard) is gone: the state lives in
+    RAM, so after every server sleep / restart the first message of a returning user flashed «⌛» for a second."""
     st = _state(chat_id)
     if st.get("kb_dropped"):
         return
     st["kb_dropped"] = True
-    if _https():                                  # chapdagi doimiy tugma ham yangilanadi (✨ Muharrir, shu tilda)
+    if _https():
         await tg("setChatMenuButton", chat_id=chat_id, menu_button=_menu_button())
-    m = await tg("sendMessage", chat_id=chat_id, text="⌛", reply_markup={"remove_keyboard": True})
-    if isinstance(m, dict) and m.get("message_id"):
-        await tg("deleteMessage", chat_id=chat_id, message_id=m["message_id"])
+
+
+WELCOME_WAIT_SEC = 0.4          # the balance line is included if it is ready this fast; otherwise added in place
 
 
 async def _send_welcome(chat_id: int, user: dict) -> None:
     """v78: mustaqil Telegram akkaunti shu yerda ochiladi (yo'q bo'lsa) — boshlang'ich bepul balans bilan.
-    Hech qanday «sayt akkauntini ulang» / «brauzerda oching» xabari yo'q."""
+    v83: the text comes AT ONCE (first message after a long pause too). If the account / balance is not read within
+    WELCOME_WAIT_SEC, the welcome is sent without it and the balance line is added to the SAME message a moment later."""
     _state(chat_id)["ui"] = None
-
-    async def _info():
-        try:
-            return await asyncio.wait_for(_balance_info(user), timeout=6)
-        except Exception:
-            return None
-    # v83: the 3 keyboard-cleanup Telegram calls and the account/balance DB reads run AT THE SAME TIME
-    # (before: one after another — the very first answer of the bot waited for all of them)
-    _drop, info = await asyncio.gather(_drop_old_keyboard(chat_id), _info(), return_exceptions=True)
-    if isinstance(info, BaseException):
+    name = user.get("first_name") or ""
+    _spawn(_drop_old_keyboard(chat_id))
+    task = asyncio.ensure_future(_balance_info(user))
+    info = None
+    try:
+        info = await asyncio.wait_for(asyncio.shield(task), timeout=WELCOME_WAIT_SEC)
+    except Exception:
         info = None
-    await _send(chat_id, _welcome_text(user.get("first_name") or "", info), kb_home())
+    sent = await _send(chat_id, _welcome_text(name, info), kb_home())
+    if info is not None:
+        return
+    mid = sent.get("message_id") if isinstance(sent, dict) else None
+
+    async def _late():
+        try:
+            late = await asyncio.wait_for(task, timeout=6)
+        except Exception:
+            return
+        if late and mid:
+            await _edit(chat_id, mid, _welcome_text(name, late), kb_home())
+    if mid:
+        _spawn(_late())
+    else:
+        task.cancel()
 
 
 async def handle_update(data: dict) -> None:
@@ -4884,6 +4923,7 @@ async def handle_update(data: dict) -> None:
         arg = parts[1].strip() if len(parts) > 1 else ""
         st = _state(chat_id)
         if cmd == "/start":
+            _funnel("start")
             st["ui"] = None
             if not await _saved_lang(int(user["id"])):          # v78: til so'ralmaydi — Telegram tilidan (/lang bilan o'zgaradi)
                 lang = i18n.guess(user.get("language_code"))
@@ -5156,6 +5196,8 @@ def verify_init_data(init_data: str, max_age: int = 86400) -> Optional[dict]:
 def _login_sync(user: dict) -> dict:
     """Mini App kirishi. Telegram sayt akkauntiga ulangan bo'lsa — SHU akkaunt sessiyasi (balans bir xil)."""
     res = _login_sync_inner(user)
+    if not res.get("error"):
+        _funnel("miniapp")
     fn = _deps.get("touch")
     if fn and not res.get("error"):
         try:

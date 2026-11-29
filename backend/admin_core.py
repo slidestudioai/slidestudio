@@ -1299,6 +1299,10 @@ def _dispatch(op: str, body: Dict[str, Any], actor: str):
                 r["email"] = em.get(str(r.get("user_id")), "")
         return {"rows": rows}
     # ---- yordam (support) yozishmalari
+    if op == "funnel":                     # v83: where new users stop (bot / Mini App), per day
+        from backend.services import funnel
+        funnel.flush()
+        return funnel.stats(int(body.get("days") or 7))
     if op in ("support_list", "support_thread", "support_reply", "support_unread", "support_delete"):
         from backend import support
         try:

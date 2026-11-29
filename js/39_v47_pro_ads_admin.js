@@ -117,6 +117,7 @@
       if (window.ssTgLink && !tgw) html += '<button type="button" class="ssset-btn" id="ssTg" data-tg-link>✈️ Telegram botni ulash</button>';
       if (tgw && window.ssGoogleLink) html += '<button type="button" class="ssset-btn" id="ssGg" data-google-link>🔗 Google akkauntni ulash</button>';   // v61: Mini App
       html += '<button type="button" class="ssset-btn" id="ssSupport">💬 Yordam (Support)<span class="ss-sup-badge" style="display:none">0</span></button>';            // v70: adminga shaxsiy xabar (js/55_support.js)
+      html += '<button type="button" class="ssset-btn" id="ssHelp">ℹ️ Yordam / Imkoniyatlar</button>';            // v83: qo'llanma (imkoniyatlar, 3 kun saqlash, yo'riqnoma)
       html += '<button type="button" class="ssset-btn" id="ssTools">🛠 Asboblar va tozalash</button>';
       html += '<button type="button" class="ssset-btn adm" id="ssAdmin" style="display:none">🛡 Admin panel</button>';
       if (!tgw) html += '<button type="button" class="ssset-btn" id="ssOut">Chiqish</button>';
@@ -125,6 +126,7 @@
         '<small>Kirsangiz AI, balans va loyihalarni saqlash ishlaydi.</small>' +
         (tgw ? '' : '<button type="button" class="ssset-btn pri" id="ssIn">Google bilan kirish</button>') +
         '<button type="button" class="ssset-btn" id="ssSupport">💬 Yordam (Support)<span class="ss-sup-badge" style="display:none">0</span></button>' +
+        '<button type="button" class="ssset-btn" id="ssHelp">ℹ️ Yordam / Imkoniyatlar</button>' +
         '<button type="button" class="ssset-btn" id="ssTools">🛠 Asboblar</button>';
     }
     html += '</div>';
@@ -150,6 +152,7 @@
       } catch (e) {}
       try { if (oldOpen) oldOpen(); } catch (e) { toast('Asboblar oynasini ochib bo\u2018lmadi', 'error'); console.warn('[v47] oldOpen', e); }
     });
+    on('ssHelp', function () { closeSettings(); if (window.ssShowAbout) window.ssShowAbout(); });   // v83
     on('ssSupport', function () { closeSettings(); if (window.ssOpenSupport) window.ssOpenSupport(); else toast('Yordam oynasini ochib bo\u2018lmadi', 'error'); });
     try {                                          // o'qilmagan admin javoblari soni
       if (li && window.ssSupportCheck) window.ssSupportCheck().then(function (n) {

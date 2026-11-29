@@ -131,3 +131,17 @@ def test_db_error_does_not_skip_the_check_for_ever():
     row = {"created_at": None}
     assert abuse.check_new_account(_Boom(), "u-net-err", row, "1.2.3.4", "s") is False
     assert "u-net-err" not in abuse._checked                                  # will be checked again next time
+
+
+def test_telegram_accounts_are_not_limited_by_shared_mobile_ip(sb):
+    """v83: Mini App users on one mobile (CGNAT) IP must still get free pages."""
+    from datetime import datetime, timezone
+    from backend.services import abuse
+    abuse._checked.clear()
+    abuse._state.update(ok=True, checked=0.0)
+    now = datetime.now(timezone.utc).isoformat()
+    h = abuse.ip_hash("5.5.5.5", "s")
+    sb.tables["user_usage"] = [{"user_id": f"o{i}", "email": f"o{i}@x.uz", "signup_ip_hash": h, "created_at": now} for i in range(5)]
+    row = {"user_id": "tgnew", "email": "tg777@t.me", "created_at": now, "paid_credits": 0}
+    sb.tables["user_usage"].append(dict(row))
+    assert abuse.check_new_account(sb, "tgnew", row, "5.5.5.5", "s") is False

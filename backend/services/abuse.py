@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import re
 import threading
 import time
 from collections import OrderedDict
@@ -58,6 +59,11 @@ def check_new_account(sb: Any, uid: str, row: Dict[str, Any], ip: str, secret: s
     if not sb or not uid or not ip or ip == "?" or lim <= 0:
         return False
     if str(uid).startswith(("dev-", "anon-", "guest-")):
+        return False
+    # v83: Telegram accounts (tg<ID>@t.me) are not limited by IP: a Telegram account needs a phone number (hard to
+    # farm), and the Mini App runs on mobile networks where MANY people share one IP (CGNAT) — new users there got
+    # 0 free pages and could not make a single slide.
+    if re.match(r"(?i)^tg\d+@t\.me$", str(row.get("email") or "")):
         return False
     if not _state["ok"] and time.time() - _state["checked"] < 3600:
         return False
