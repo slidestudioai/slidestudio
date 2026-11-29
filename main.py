@@ -3423,6 +3423,12 @@ except Exception as _cm_err:
 
 # Yordam (Support): foydalanuvchi saytda (⚙️ Sozlamalar → 💬 Yordam) yoki botda (⚙️ Sozlamalar → 💬 Adminga yozish)
 # adminga yozadi; admin sayt admin panelida yoki botdagi admin menyuda (💬 Yordam) o'qiydi va javob beradi.
+try:                                   # v83: bot / Mini App funnel (admin panel → «Bot voronkasi»)
+    from backend.services import funnel as _funnel_mod
+    _funnel_mod.configure(lambda: supabase)
+except Exception as _fn_err:
+    print(f"[FUNNEL] yuklanmadi: {_fn_err}")
+
 try:                                   # v83: the editor's last deck in the cloud (one per account, 3 days)
     from backend.services.drafts import register_drafts
     register_drafts(app, {"get_supabase": lambda: supabase, "auth_user": lambda tok: auth_user_cached(tok)})

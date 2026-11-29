@@ -282,3 +282,43 @@ def test_first_message_after_a_pause_answers_at_once_and_adds_the_balance_in_pla
     edits = [p for m, p in http.calls if m == "editMessageText"]
     assert edits and ("Akkauntingiz tayyor" in edits[-1]["text"] or "account" in edits[-1]["text"].lower()
                       or "Аккаунт" in edits[-1]["text"])
+
+
+def test_topic_right_after_start_makes_a_deck_without_pressing_new(sb, monkeypatch):
+    """v83: the welcome says «Mavzuni yozing» — a topic typed right after /start must start a deck (it was refused)."""
+    monkeypatch.setattr(tb, "SITE_URL", "https://slidestudio.example")
+    http = _bot(monkeypatch)
+    tb._chats.pop(5551, None)
+    started = []
+
+    async def fake_new(cid, user, text):
+        started.append(text)
+    monkeypatch.setattr(tb, "_run_new", fake_new)
+    monkeypatch.setattr(tb, "_spawn", lambda c: asyncio.get_event_loop().create_task(c))
+
+    async def run(t):
+        await tb.handle_update(_msg(t))
+        await asyncio.sleep(0.01)
+    asyncio.run(run("/start"))
+    asyncio.run(run("Kosmos haqida taqdimot"))
+    assert started == ["Kosmos haqida taqdimot"]
+    assert not any("avval" in str(p.get("text")) for m, p in http.calls if m == "sendMessage")
+    # with a deck already open the bot still asks (new deck or edit the last one) — nothing is mixed
+    tb._state(5551)["deck"] = {"title": "Eski", "slides": [{}]}
+    tb._state(5551)["ui"] = None
+    asyncio.run(run("Yana bir mavzu"))
+    assert started == ["Kosmos haqida taqdimot"]
+
+
+def test_funnel_counts_bot_steps(sb, monkeypatch):
+    from backend.services import funnel
+    funnel._pending.clear()
+    monkeypatch.setattr(funnel, "FLUSH_SEC", 10 ** 9)
+    http = _bot(monkeypatch)
+    tb._chats.pop(5551, None)
+    asyncio.run(tb.handle_update(_msg("/start")))
+    asyncio.run(tb.handle_update(_cb("new")))
+    st = funnel.stats(7)["total"]
+    assert st["start"] >= 1 and st["new_btn"] >= 1
+    assert funnel.flush() >= 1 and not funnel._pending
+    assert sum(r["n"] for r in sb.tables["funnel_daily"] if r["event"] == "start") >= 1

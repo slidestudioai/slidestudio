@@ -26,10 +26,11 @@ def _run(monkeypatch, st_extra, text):
     return calls
 
 
-def test_free_text_without_new_button_asks_first(monkeypatch):
-    # v76: «Yangi slayd» bosilmagan — slayd yasalmaydi, avval tugma so'raladi
+def test_free_text_without_new_button_starts_a_deck_when_nothing_is_open(monkeypatch):
+    # v83: nothing is open — the topic simply starts a deck (before: «avval «Yangi slayd» ni bosing», most new users
+    # stopped there). With a deck open the bot still asks (test_main_menu_does_not_see_old_deck).
     calls = _run(monkeypatch, {}, "Sun'iy intellekt haqida 5 ta slayd")
-    assert len(calls) == 1 and calls[0][0] == "ask"
+    assert calls == [("new", "Sun'iy intellekt haqida 5 ta slayd")]
 
 
 def test_new_mode_goes_to_new(monkeypatch):
