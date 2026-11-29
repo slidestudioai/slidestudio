@@ -1031,7 +1031,18 @@
     }
     function createHoverTooltip() {
       const tooltip = document.getElementById('imageHoverTooltip');
+      // v83: on phones a TAP also fires «mouse:move», but «mouse:out» never comes — the «#1-rasm | 400×400 | slide 1»
+      // label stayed stuck in the top-left corner. It is a mouse hover hint: never shown for touch, and it hides
+      // by itself after 3 s, on scroll and when the selection changes.
+      let hideT = 0;
+      const hide = () => { clearTimeout(hideT); tooltip.style.display = 'none'; };
+      const noHover = () => { try { return window.matchMedia('(hover: none)').matches; } catch (e) { return false; } };
+      ['scroll', 'touchstart', 'resize'].forEach((ev) => window.addEventListener(ev, hide, { passive: true, capture: true }));
+      canvas.on('selection:cleared', hide);
+      canvas.on('mouse:down', hide);
       canvas.on('mouse:move', (opt) => {
+        const e = opt.e || {};
+        if (noHover() || e.pointerType === 'touch' || String(e.type || '').indexOf('touch') === 0) { hide(); return; }
         const target = opt.target;
         const isMedia = target && (
           target.type === 'image' || target.type === 'gifImage' || target.type === 'videoImage' || target.type === 'embedVideo' ||
@@ -1050,11 +1061,12 @@
           tooltip.style.display = 'block';
           tooltip.style.left = (opt.e.clientX + 14) + 'px';
           tooltip.style.top = (opt.e.clientY + 14) + 'px';
+          clearTimeout(hideT); hideT = setTimeout(hide, 3000);
         } else {
-          tooltip.style.display = 'none';
+          hide();
         }
       });
-      canvas.on('mouse:out', () => { tooltip.style.display = 'none'; });
+      canvas.on('mouse:out', hide);
     }
     // v36: matnni qidiruv kartasi atrofida bo'lib ko'rsatish: [qidiruvdan oldingi matn] [qidiruv kartasi] [qidiruvdan keyingi matn]
     function renderBotSegments(botEl, buf) {
