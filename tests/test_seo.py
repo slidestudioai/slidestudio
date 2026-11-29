@@ -68,7 +68,10 @@ def test_favicons_linked_and_served(client, monkeypatch):
                 '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">',
                 '<link rel="icon" type="image/svg+xml" href="/favicon.svg">',
                 '<link rel="manifest" href="/manifest.json">'):
-        assert tag in head, tag
+        # v83: a «?v=N» cache-buster after the file name is fine (the icons were replaced)
+        import re as _re
+        pat = _re.escape(tag).replace(r'\.png"', r'\.png(\?v=\d+)?"').replace(r'\.ico"', r'\.ico(\?v=\d+)?"').replace(r'\.svg"', r'\.svg(\?v=\d+)?"')
+        assert _re.search(pat, head), tag
     # Google needs a square icon of at least 48x48 (a multiple of 48)
     for path, size in (("/favicon-96x96.png", 96), ("/favicon-48x48.png", 48), ("/apple-touch-icon.png", 180),
                        ("/icon-192.png", 192), ("/icon-512.png", 512)):
