@@ -63,12 +63,25 @@ test('Deep AI is locked for a free user (🔒, back to Fast, explanation)', asyn
   expect(await page.inputValue('#aiModelSelect')).toBe('deep');
 });
 
-test('«ℹ️ Yordam / Imkoniyatlar» in the header opens the guide (same text as the bot)', async ({ page }) => {
+test('the guide has 5 features, 4 steps and the 3-day rule; there is no help button in the header', async ({ page }) => {
   await openEditor(page);
-  await expect(page.locator('#ssHelpBtn')).toBeVisible();
-  await page.click('#ssHelpBtn');
+  await expect(page.locator('#ssHelpBtn')).toHaveCount(0);              // owner: not in the header, only in settings
+  await page.evaluate(() => window.ssShowAbout());
   const pop = page.locator('.swal2-popup');
   await expect(pop).toContainText('3');
   await expect(pop).toContainText('PPTX');
   await expect(pop.locator('.ss-guide li')).toHaveCount(9);             // 5 features + 4 steps
+});
+
+test('«ℹ️ Yordam / Imkoniyatlar» is in the settings panel (guest and signed in)', async ({ page }) => {
+  await openEditor(page);
+  for (const signedIn of [false, true]) {
+    if (signedIn) await page.evaluate(() => { supabaseToken = 'devtok'; currentUserEmail = 'a@e2e.uz'; });
+    await page.evaluate(() => window.openSettingsV47());
+    await expect(page.locator('#ssHelp')).toBeVisible();
+    await page.click('#ssHelp');
+    await expect(page.locator('.swal2-popup .ss-guide')).toBeVisible();
+    await expect(page.locator('#ssHelp')).toHaveCount(0);                  // the settings panel closed
+    await page.evaluate(() => Swal.close());
+  }
 });
