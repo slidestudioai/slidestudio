@@ -85,6 +85,19 @@ Boshqa serverlarda (Railway, VPS): `pip install -r requirements.txt` → `.env` 
 > **Worker soni** serverning RAM/CPU'siga qarab o'zi tanlanadi (`backend/gunicorn_conf.py`; deploy logida
 > `[GUNICORN] RAM limit ... -> N worker(s)` qatori). Qo'lda: `WEB_CONCURRENCY`.
 
+> v84: **AI «ko'zi» (rasmni ko'rish).** SQL o'zgarishi yo'q. AI endi rasmlarni KO'RADI: chatga biriktirilgan rasm, tepadagi «+»
+> bilan yuklangan (hali slaydga qo'yilmagan) rasm, slayd skrinshoti (bitta, bir nechta yoki hammasi) va qidiruv natijasi.
+> - Xabarda «ko'r / tekshir / o'qi / solishtir / nima yozilgan / check / look / посмотри» bo'lsa — kerakli slayd(lar) va rasmlar
+>   avtomatik yuboriladi; 👁 tugmasi — keyingi xabarda shu slayd va yuklangan rasmlar ko'rsatiladi. Tez AI o'zi ham `view_images`
+>   tool bilan qarashi mumkin (faqat «ko'r/tekshir» kabi xabarlarda yoki rasm qidirganda).
+> - Rasmni alohida rasm modeli (`VISION_MODEL`) bir marta ko'radi va qisqa izoh yozadi; asosiy AI'ga faqat izoh boradi (token tejaladi).
+>   Izohlar (xotira) brauzerda saqlanadi va har xabarda `[RASM IZOHLARI]` bo'lib boradi — AI oldingi va oxirgi rasmlarni unutmaydi.
+>   Bir xil rasm / o'zgarmagan slayd qayta ko'rilmaydi va qayta pul olinmaydi.
+> - Narx: YANGI ko'rilgan `VISION_IMAGES_PER_UNIT` (2) ta rasm = 1 qidiruv narxi; balans yetmasa rasm ko'rilmaydi va bu aytiladi.
+> - Yangi rasm amallari: `arrange_images` (kollaj / yonma-yon), `fit_image` (rasm butun slaydni to'ldiradi), `style_media` da
+>   `flip_x` / `flip_y` / `opacity`. Rasm tahrirlari (style_media, crop, fit, kollaj) endi boshqa tahrirlar kabi 1 varaq (avval bepul edi).
+> - AI rasm CHIZA olmaydi (DeepSeek rasm yaratmaydi) — internetdan qidiradi yoki foydalanuvchi yuklaydi.
+
 ## 5. Telegram bot (ixtiyoriy)
 @BotFather → `/newbot` → tokenni `TELEGRAM_BOT_TOKEN` ga yozing. `PUBLIC_BASE_URL` https bo'lsa webhook avtomatik o'rnatiladi.
 Admin bo'lish uchun botga `/id` yozing va `ADMIN_TG_IDS` + `ADMIN_EMAILS` ni to'ldiring (ikkalasi ham mos kelishi shart).

@@ -31,7 +31,7 @@ from fastapi import Response  # noqa: E402
 
 BASE = f"http://127.0.0.1:{int(os.environ.get('PORT', '8765'))}"
 main.config["api_key"] = "fake-key"
-CALLS = {"search": [], "ai": 0}
+CALLS = {"search": [], "ai": 0, "vision": []}
 
 
 def _img_url(q: str, kind: str = "photo") -> str:
@@ -65,7 +65,7 @@ def e2e_img(name: str):
 
 @main.app.get("/e2e-calls")
 def e2e_calls():
-    return {"search": CALLS["search"], "ai": CALLS["ai"]}
+    return {"search": CALLS["search"], "ai": CALLS["ai"], "vision": CALLS["vision"]}
 
 
 # ------------------------------------------------------------------------------------------------ soxta AI
@@ -158,8 +158,14 @@ def _text_stream(text, piece=18):
 
 class _Completions:
     async def create(self, **kw):
-        CALLS["ai"] += 1
         msgs = kw.get("messages") or []
+        if kw.get("model") == main._vision.VISION_MODEL:      # AI «ko'zi»: one line per picture + an answer
+            parts = msgs[-1]["content"] if msgs and isinstance(msgs[-1].get("content"), list) else []
+            labels = [p["text"] for p in parts if p.get("type") == "text" and p["text"].startswith("I")]
+            CALLS["vision"].append(labels)
+            lines = [f"I{i} :: e2e note {lab.split(' — ', 1)[-1]}" for i, lab in enumerate(labels, 1)]
+            return NS(choices=[NS(message=NS(content="\n".join(lines) + "\nANSWER :: e2e analysis"))])
+        CALLS["ai"] += 1
         prompt = _last_user(msgs)
         if kw.get("response_format"):            # Chuqur AI oldindan qidiruvi uchun so'rovlar
             k = _n_images(prompt)

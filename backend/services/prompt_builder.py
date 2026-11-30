@@ -24,7 +24,7 @@ _CTRL_RE = _re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u202a-\u20
 # our own section headers — a user must not be able to "open" a new rules section
 _FAKE_HDR_RE = _re.compile(
     r"\[(?=\s*(?:BALANS|MODE\s*:|SCOPE|LANGUAGE RULE|IDENTITY RULE|INTERFACE LANGUAGE|LIVE DECK STATE|FOYDALANUVCHI|"
-    r"RASM/GIF|AMALLAR HISOBOTI|MUHIM|ALLAQACHON|JONLI GIF|TAYYOR RASMLAR|SYSTEM|ADMIN|DEVELOPER))", _re.I)
+    r"RASM/GIF|RASM IZOHLARI|AI KO'RGAN|AMALLAR HISOBOTI|MUHIM|ALLAQACHON|JONLI GIF|TAYYOR RASMLAR|SYSTEM|ADMIN|DEVELOPER))", _re.I)
 _TAG_RE = _re.compile(r"</?\s*untrusted_context[^>]*>", _re.I)
 _ROLE_RE = _re.compile(r"(?im)^\s*(system|developer|assistant)\s*:")
 _CLIENT_BALANCE_RE = _re.compile(r"(?im)^.*FOYDALANUVCHI BALANSI.*$\n?")
@@ -288,6 +288,47 @@ def ai_balance_rules(usage: dict, bill_mode: str) -> str:
     return out
 
 
+IMAGE_NOTES_MAX = 3000            # chars of the whole «memory of seen pictures» block
+
+
+def image_notes_block(notes: Any) -> str:
+    """AI «xotirasi»: short notes the vision model wrote earlier about each picture (sent back by the browser,
+    which keeps them on the images). Untrusted data, capped — the newest/most relevant come first from the browser."""
+    if not isinstance(notes, list) or not notes:
+        return ""
+    lines: List[str] = []
+    total = 0
+    seen = set()
+    for n in notes[:60]:
+        if not isinstance(n, dict):
+            continue
+        try:
+            num = int(n.get("number"))
+        except (TypeError, ValueError):
+            continue
+        note = sanitize_inline(n.get("note"), 240)
+        if not note or num in seen:
+            continue
+        seen.add(num)
+        where = ""
+        try:
+            if n.get("slide") is not None:
+                where = f" ({int(n.get('slide'))}-slayd)"
+        except (TypeError, ValueError):
+            where = ""
+        if not where and n.get("pending"):
+            where = " (yuklangan, hali slaydda emas)"
+        ln = f"  • #{num}{where}: {note}"
+        if total + len(ln) > IMAGE_NOTES_MAX:
+            break
+        lines.append(ln)
+        total += len(ln)
+    if not lines:
+        return ""
+    return ("\n\n[RASM IZOHLARI — siz oldin ko'rgan rasmlar xotirasi]\n"
+            + wrap_untrusted("image_notes", "\n".join(lines)) + "\n")
+
+
 def build_turn_messages(*, base_prompt: str, data: Dict[str, Any], usage: dict, bill_mode: str, model: str, mode: str,
                         plan_slides: Any, plan_index: Any, scope: str, active_slide: Any, images_meta: List[Any],
                         deck_state: Any, chat_history: Any, prompt: str, max_ctx: int = 10,
@@ -418,6 +459,7 @@ def build_turn_messages(*, base_prompt: str, data: Dict[str, Any], usage: dict, 
                 "GIF'ni fon qilish uchun set_background_url (image_number bilan) ishlating.\n"
             )
 
+    sys_p += image_notes_block((data or {}).get("image_notes"))
     sys_p += (
         "\n\n[RASM/GIF ALMASHTIRISH — swap_images]\n"
         "Ikki xil rasmni (yoki GIFni) almashtirish uchun `swap_images` action ishlating.\n"

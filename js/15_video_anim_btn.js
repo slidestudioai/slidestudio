@@ -2347,6 +2347,15 @@
       const cr = cmd.crop;
       MediaFx.setCrop(fo, [(+cr.left || 0) / 100, (+cr.top || 0) / 100, (+cr.right || 0) / 100, (+cr.bottom || 0) / 100]);
     }
+    // mirror / transparency: {"flip_x":true|false|"toggle"}, {"flip_y":...}, {"opacity":0.6 | 60}
+    const _flip = function (v, cur) { return v === 'toggle' ? !cur : !!v; };
+    if (cmd.flip_x != null || cmd.flipX != null) fo.set('flipX', _flip(cmd.flip_x != null ? cmd.flip_x : cmd.flipX, fo.flipX));
+    if (cmd.flip_y != null || cmd.flipY != null) fo.set('flipY', _flip(cmd.flip_y != null ? cmd.flip_y : cmd.flipY, fo.flipY));
+    if (cmd.opacity != null && isFinite(+cmd.opacity)) {
+      let op = +cmd.opacity;
+      if (op > 1) op = op / 100;
+      fo.set('opacity', Math.max(0.05, Math.min(1, op)));
+    }
     const out = fo.toObject(SERIALIZE_PROPS);
     const idx = objs.indexOf(o);
     objs[idx] = Object.assign({}, o, out);
@@ -2357,6 +2366,123 @@
     return true;
   }
   window.aiStyleMedia = aiStyleMedia;
+
+  // ---- picture layout helpers for the AI (fit_image, arrange_images) ----
+  // place a fabric picture so it FILLS a w x h box (crops the edges, keeps the aspect) or fits inside it (contain)
+  function _ssFitInto(fo, x, y, w, h, mode) {
+    try { MediaFx.reset(fo, true); } catch (e) {}
+    const iw = fo.width || 1, ih = fo.height || 1;
+    fo.set({ angle: 0, originX: 'left', originY: 'top' });
+    if (mode === 'contain') {
+      const k = Math.min(w / iw, h / ih);
+      fo.set({ scaleX: k, scaleY: k, left: x + (w - iw * k) / 2, top: y + (h - ih * k) / 2 });
+    } else {
+      const r = iw / ih, R = w / h;
+      let c = [0, 0, 0, 0], vw = iw, vh = ih;
+      if (r > R + 0.005) { const f = (1 - R / r) / 2; c = [f, 0, f, 0]; vw = iw * (1 - 2 * f); }
+      else if (r < R - 0.005) { const f = (1 - r / R) / 2; c = [0, f, 0, f]; vh = ih * (1 - 2 * f); }
+      if (c[0] || c[1]) {
+        fo.set({ scaleX: 1, scaleY: 1, left: 0, top: 0 });
+        try { MediaFx.setCrop(fo, c); } catch (e) {}
+        vw = fo.width || vw; vh = fo.height || vh;
+      }
+      fo.set({ scaleX: w / vw, scaleY: h / vh, left: x, top: y });
+      if (fo.mBase) { fo.mBase.scaleX = w / vw; fo.mBase.scaleY = h / vh; fo.mBase.left = x - c[0] * (fo.mBase.width || iw) * (w / vw); fo.mBase.top = y - c[1] * (fo.mBase.height || ih) * (h / vh); }
+    }
+    fo.setCoords();
+    return fo;
+  }
+  function _ssEnliven(o) {
+    return new Promise(function (res) {
+      try { fabric.util.enlivenObjects([o], function (arr) { res(arr && arr[0]); }); } catch (e) { res(null); }
+    });
+  }
+  async function _ssCommitSlide(dest, parsed) {
+    slides[dest].json = JSON.stringify(parsed);
+    if (dest === activeIndex) { try { await loadSlideCanvasAsync(dest); } catch (e) {} }
+    try { await refreshSlideThumb(dest); } catch (e) {}
+  }
+  function _ssIsPic(o) { return !!o && (o.type === 'image' || o.type === 'gifImage' || o.isGif) && !o.isVideo && !o.isEmbed; }
+
+  /** {"action":"fit_image","slide":N,"image_number":K,"mode":"cover"|"contain"} — the picture fills the slide */
+  async function aiFitImage(cmd) {
+    const dest = ((cmd.target_slide || cmd.slide) || (activeIndex + 1)) - 1;
+    if (dest < 0 || dest >= slides.length) return false;
+    if (dest === activeIndex) saveCurrentSlideState({ force: true });
+    const parsed = JSON.parse(slides[dest].json || '{}');
+    const objs = parsed.objects || [];
+    const o = objs.filter(function (x) { return _ssIsPic(x) && String(x.imageNumber) === String(cmd.image_number); })[0];
+    if (!o) { showToast('#' + cmd.image_number + '-rasm ' + (dest + 1) + '-slaydda topilmadi', 'error'); return false; }
+    const fo = await _ssEnliven(o);
+    if (!fo) return false;
+    const mode = String(cmd.mode || 'cover').toLowerCase() === 'contain' ? 'contain' : 'cover';
+    _ssFitInto(fo, 0, 0, 960, 540, mode);
+    const idx = objs.indexOf(o);
+    const nw = Object.assign({}, o, fo.toObject(SERIALIZE_PROPS));
+    objs.splice(idx, 1);
+    if (mode === 'cover') objs.unshift(nw); else objs.splice(idx, 0, nw);    // a full-slide picture goes under the text
+    parsed.objects = objs;
+    await _ssCommitSlide(dest, parsed);
+    return true;
+  }
+  window.aiFitImage = aiFitImage;
+
+  /** {"action":"arrange_images","slide":N,"image_numbers":[..],"layout":"grid|row|column","area":{left,top,width,height},"gap":16}
+   *  Collage: pictures already on slide N are moved into the cells; pictures from other slides are COPIED there. */
+  async function aiArrangeImages(cmd) {
+    const dest = ((cmd.target_slide || cmd.slide) || (activeIndex + 1)) - 1;
+    if (dest < 0 || dest >= slides.length) return false;
+    if (dest === activeIndex) saveCurrentSlideState({ force: true });
+    const nums = (Array.isArray(cmd.image_numbers) ? cmd.image_numbers : (Array.isArray(cmd.images) ? cmd.images : []))
+      .map(function (n) { return String(n).replace(/[^0-9]/g, ''); }).filter(Boolean)
+      .filter(function (n, i, a) { return a.indexOf(n) === i; }).slice(0, 9);
+    if (nums.length < 1) return false;
+    const parsed = JSON.parse(slides[dest].json || '{}');
+    const objs = parsed.objects || [];
+    const hasText = objs.some(function (x) { return x && (x.type === 'textbox' || x.type === 'i-text' || x.type === 'text'); });
+    const a = (cmd.area && typeof cmd.area === 'object') ? cmd.area : {};
+    const num = function (v, d) { v = +v; return isFinite(v) ? v : d; };
+    const A = { left: num(a.left, 40), top: num(a.top, hasText ? 140 : 40), width: num(a.width, 880), height: num(a.height, hasText ? 360 : 460) };
+    A.left = Math.max(0, Math.min(940, A.left)); A.top = Math.max(0, Math.min(520, A.top));
+    A.width = Math.max(40, Math.min(960 - A.left, A.width)); A.height = Math.max(40, Math.min(540 - A.top, A.height));
+    const gap = Math.max(0, Math.min(60, num(cmd.gap, 16)));
+    const lay = String(cmd.layout || 'grid').toLowerCase();
+    const n = nums.length;
+    let cols = lay === 'row' ? n : (lay === 'column' ? 1 : Math.ceil(Math.sqrt(n)));
+    const rows = Math.ceil(n / cols);
+    const cw = (A.width - gap * (cols - 1)) / cols, ch = (A.height - gap * (rows - 1)) / rows;
+    let placedN = 0;
+    for (let i = 0; i < n; i++) {
+      let o = objs.filter(function (x) { return _ssIsPic(x) && String(x.imageNumber) === nums[i]; })[0];
+      let isCopy = false;
+      if (!o) {
+        const f = (typeof findObjectByImageNumber === 'function') ? findObjectByImageNumber(nums[i]) : null;
+        if (!f || !_ssIsPic(f.obj)) continue;
+        o = JSON.parse(JSON.stringify(f.obj));
+        isCopy = true;
+      }
+      const fo = await _ssEnliven(o);
+      if (!fo) continue;
+      const r = Math.floor(i / cols), c = i % cols;
+      _ssFitInto(fo, A.left + c * (cw + gap), A.top + r * (ch + gap), cw, ch, 'cover');
+      const nw = Object.assign({}, o, fo.toObject(SERIALIZE_PROPS));
+      if (isCopy) {
+        nw._oid = nextObjectId();
+        nw.imageNumber = assignNextImageNumber();
+        slides[dest].imageNumbers = slides[dest].imageNumbers || [];
+        if (slides[dest].imageNumbers.indexOf(nw.imageNumber) < 0) slides[dest].imageNumbers.push(nw.imageNumber);
+        objs.push(nw);
+      } else {
+        objs[objs.indexOf(o)] = nw;
+      }
+      placedN++;
+    }
+    if (!placedN) { showToast('Kollaj uchun rasm topilmadi', 'error'); return false; }
+    parsed.objects = objs;
+    await _ssCommitSlide(dest, parsed);
+    return true;
+  }
+  window.aiArrangeImages = aiArrangeImages;
 
   // ---------------------------------------------------------------------
   // 10c. v29: tugma / havola — bitta bosishda tahrir paneli (matn, havola, rang)

@@ -104,6 +104,11 @@ def deep_mult() -> float:
     """1 Chuqur slayd = shuncha Tez slayd (ma'lumot uchun)."""
     return deep_page_units() / fast_page_units()
 
+try:     # AI «ko'zi»: N new pictures looked at = 1 search price (backend/services/vision.py uses the same value)
+    VISION_IMAGES_PER_UNIT = max(1, min(20, int(_os.environ.get("VISION_IMAGES_PER_UNIT", "2"))))
+except ValueError:
+    VISION_IMAGES_PER_UNIT = 2
+
 def _mode_costs(page: int, search_div: int) -> Dict[str, int]:
     return {"page": page, "chat": max(1, page // 4), "search": max(1, page // search_div),
             "chat_per_page": 4, "search_per_page": search_div}
@@ -171,6 +176,8 @@ SLIDE_EDIT_ACTIONS = {
     "update_element", "update_object", "move_element", "move_object",
     "delete_element", "delete_object", "delete_image",
     "move_image", "resize_image", "bring_to_front", "send_to_back",
+    # picture edits (crop / round / flip / opacity, fill the slide, collage) — 1 page per touched slide like any edit
+    "style_media", "round_image", "crop_image", "fit_image", "arrange_images",
 }
 
 RESET_DECK_CHARGES_DELETED = True
@@ -692,6 +699,7 @@ def usage_payload(user: dict) -> dict:
         modes[name] = {
             "page_units": c["page"], "chat_units": c["chat"], "search_units": c["search"],
             "chat_per_page": c["chat_per_page"], "search_per_page": c["search_per_page"],
+            "vision_per_page": c["search_per_page"] * VISION_IMAGES_PER_UNIT,
             "pages_left": 999999 if unl else total // c["page"],
             "pages_exact": 999999 if unl else _fmt_pages(total, c["page"]),
             "free_pages": _fmt_pages(free, c["page"]), "paid_pages": _fmt_pages(paid, c["page"]),

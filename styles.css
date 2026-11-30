@@ -259,6 +259,7 @@
     .attach-btn { background: transparent; border: none; cursor: pointer; color: #5f6368; display: flex; align-items: center; justify-content: center; padding: 4px; border-radius: 50%; flex-shrink: 0; transition: background 0.15s; }
     .attach-btn:hover { background: #f1f3f4; color: #7c3aed; }
     .attach-btn.has-file { color: #16a34a; }
+    .attach-btn.ss-eye-btn.on { color: #7c3aed; background: rgba(124,58,237,0.12); }
     .img-mode-badge { display: inline-flex; align-items: center; justify-content: center; gap: 2px; background: #ede9fe; color: #6d28d9; border: 1px solid #ddd6fe; border-radius: 10px; padding: 1px 7px; font-size: 10px; font-weight: 700; cursor: pointer; flex-shrink: 0; user-select: none; white-space: nowrap; }
     .img-mode-badge:hover { background: #ddd6fe; }
     .img-mode-badge.mode-slide { background: #e8f0fe; color: #0b57d0; border-color: #c6dafc; }

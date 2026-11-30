@@ -1,0 +1,115 @@
+// AI «ko'zi» (js/60_vision.js): 👁 button, slide screenshots, uploaded pictures, notes memory, picture layout actions.
+const { test, expect } = require('@playwright/test');
+const { openEditor } = require('./helpers');
+
+test.describe.configure({ mode: 'serial' });
+
+async function login(page) {
+  await page.evaluate(() => {
+    supabaseToken = 'devtok'; currentUserEmail = 't@e2e.uz';
+    window.ensureValidToken = async () => true;
+    window.clientAiSearch = function (req) { socket.send(JSON.stringify({ type: 'search_result', id: req.id, results: [] })); };
+    document.getElementById('aiModelSelect').value = 'fast';
+    toggleAISidebar(true);
+    window.__sent = [];
+    const s0 = socket.send.bind(socket);
+    socket.send = function (t) { try { window.__sent.push(JSON.parse(t)); } catch (e) {} return s0(t); };
+    window.__vis = [];
+    const om = window.SSVision.onMessage;
+    window.SSVision.onMessage = function (d) { window.__vis.push(d); return om(d); };
+  });
+  await page.waitForFunction(() => socket && socket.readyState === 1);
+}
+
+async function ask(page, text) {
+  await page.fill('#aiSidebarInput', text);
+  await page.evaluate(() => sendSidebarAiPrompt());
+  await page.waitForFunction(() => isAiStreaming, null, { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction(() => !isAiStreaming, null, { timeout: 60_000 });
+  await page.waitForTimeout(600);
+}
+
+const lastTurn = (page) => page.evaluate(() => window.__sent.filter((p) => 'prompt' in p && !p.type).slice(-1)[0]);
+const pngData = (page, color) => page.evaluate((c) => {
+  const cv = document.createElement('canvas'); cv.width = 400; cv.height = 300;
+  const g = cv.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 400, 300);
+  return cv.toDataURL('image/png');
+}, color);
+
+test('👁 button, slide screenshot and uploaded picture are seen; notes are remembered', async ({ page }) => {
+  const errors = await openEditor(page);
+  await login(page);
+  await expect(page.locator('#eyeBtnSidebar')).toBeVisible();
+
+  // the slide renderer gives a real JPEG screenshot
+  const shot = await page.evaluate(() => window._ssSlideShot(0, { multiplier: 1 }));
+  expect(shot).toMatch(/^data:image\/jpeg;base64,/);
+
+  // a plain edit sends no picture (costs nothing extra)
+  await ask(page, 'sarlavhani qizil qil');
+  let p = await lastTurn(page);
+  expect(p.vision).toBeUndefined();
+  expect(p.vision_capable).toBe(true);
+
+  // an uploaded (top «+») picture + «ko'rib chiq» -> the picture and the active slide are sent
+  await page.evaluate(async (d) => { await addPendingImage(d); }, await pngData(page, '#e11d48'));
+  await ask(page, "yuklagan rasmimni ko'rib chiq");
+  p = await lastTurn(page);
+  const keys = (p.vision || []).map((v) => v.key);
+  expect(keys.some((k) => /^img:\d+$/.test(k))).toBe(true);
+  const act = await page.evaluate(() => activeIndex + 1);
+  expect(keys).toContain('slide:' + act);
+  for (const v of p.vision) expect(v.src).toMatch(/^data:image\/jpeg;base64,/);
+  const notes = await page.evaluate(() => window.__vis.filter((d) => d.type === 'vision_notes'));
+  expect(notes.length).toBe(1);
+  expect(notes[0].charged_images).toBe(2);
+  expect(notes[0].notes.map((n) => n.note).join(' ')).toMatch(/e2e note/);
+
+  // the note is kept and goes with the next message as memory (no picture sent again)
+  await ask(page, 'rasmni 1-slaydga joylashtir');
+  p = await lastTurn(page);
+  expect((p.image_notes || []).some((n) => /e2e note/.test(n.note))).toBe(true);
+  expect(p.vision).toBeUndefined();
+
+  // 👁 once: the active slide goes with the next message, then the button switches off
+  await page.click('#eyeBtnSidebar');
+  await expect(page.locator('#eyeBtnSidebar')).toHaveClass(/on/);
+  await ask(page, 'yaxshimi?');
+  p = await lastTurn(page);
+  expect((p.vision || []).map((v) => v.key)).toContain('slide:' + (await page.evaluate(() => activeIndex + 1)));
+  await expect(page.locator('#eyeBtnSidebar')).not.toHaveClass(/on/);
+  expect(errors).toEqual([]);
+});
+
+test('collage, fill the slide, mirror and opacity actions', async ({ page }) => {
+  const errors = await openEditor(page);
+  const [a, b, c] = [await pngData(page, '#2563eb'), await pngData(page, '#16a34a'), await pngData(page, '#f59e0b')];
+  const res = await page.evaluate(async ([a, b, c]) => {
+    const pics = [a, b, c].map((src, i) => ({ type: 'image', src, imageNumber: 41 + i, left: 10 + i * 50, top: 10, width: 400, height: 300, scaleX: 0.3, scaleY: 0.3, _oid: 900 + i }));
+    const p0 = JSON.parse(slides[0].json || '{}'); p0.objects = (p0.objects || []).concat(pics.slice(0, 2)); slides[0].json = JSON.stringify(p0);
+    if (slides.length < 2) { slides.push({ json: JSON.stringify({ objects: [], background: '#ffffff' }) }); }
+    const p1 = JSON.parse(slides[1].json || '{}'); p1.objects = (p1.objects || []).concat([pics[2]]); slides[1].json = JSON.stringify(p1);
+    await loadSlideCanvasAsync(0);
+    await executeAiCommands({ actions: [
+      { action: 'arrange_images', slide: 1, image_numbers: [41, 42, 43], layout: 'row', area: { left: 40, top: 100, width: 880, height: 300 }, gap: 20 },
+      { action: 'style_media', slide: 1, image_number: 41, flip_x: true, opacity: 60 },
+      { action: 'fit_image', slide: 2, image_number: 43, mode: 'cover' },
+    ] });
+    const objs = (i) => JSON.parse(slides[i].json).objects.filter((o) => o.type === 'image');
+    const box = (o) => ({ n: o.imageNumber, l: Math.round(o.left), t: Math.round(o.top), w: Math.round(o.width * o.scaleX), h: Math.round(o.height * o.scaleY), fx: !!o.flipX, op: o.opacity });
+    return { s1: objs(0).map(box), s2: objs(1).map(box) };
+  }, [a, b, c]);
+  const s1 = res.s1.sort((x, y) => x.l - y.l);
+  expect(s1.length).toBe(3);                                  // #43 was copied onto slide 1
+  const cw = Math.round((880 - 40) / 3);
+  for (const o of s1) { expect(Math.abs(o.w - cw)).toBeLessThan(3); expect(Math.abs(o.h - 300)).toBeLessThan(3); expect(o.t).toBe(100); }
+  expect(s1[0].l).toBe(40);
+  const n41 = s1.find((o) => o.n === 41);
+  expect(n41.fx).toBe(true);
+  expect(n41.op).toBeCloseTo(0.6, 2);
+  const full = res.s2.find((o) => o.n === 43);
+  expect(full).toMatchObject({ l: 0, t: 0 });
+  expect(Math.abs(full.w - 960)).toBeLessThan(3);
+  expect(Math.abs(full.h - 540)).toBeLessThan(3);
+  expect(errors).toEqual([]);
+});
