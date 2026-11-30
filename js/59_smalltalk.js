@@ -153,7 +153,7 @@
   // no balance spent, no sign-in needed); anything else goes on to the AI exactly as before.
   function busy() { try { return !!isAiStreaming; } catch (e) { return false; } }
   function hasImages() {
-    try { return (uploadedImagesStore || []).some(function (i) { return i.type === 'ai'; }) || (pendingImagesStore || []).length > 0; } catch (e) { return false; }
+    try { return (uploadedImagesStore || []).some(function (i) { return i.type === 'ai' && !i.sent; }) || (pendingImagesStore || []).length > 0; } catch (e) { return false; }
   }
   function local(inputId, clear) {
     var cont = false;

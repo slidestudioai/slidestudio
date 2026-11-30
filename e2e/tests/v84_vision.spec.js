@@ -81,6 +81,26 @@ test('👁 button, slide screenshot and uploaded picture are seen; notes are rem
   expect(errors).toEqual([]);
 });
 
+test('🖼 «Rasm» chip above the input: attach for the AI, the AI looks at it, the preview clears after sending', async ({ page }) => {
+  const errors = await openEditor(page);
+  await login(page);
+  const ratio = await page.evaluate(() => document.getElementById('aiSidebarInput').getBoundingClientRect().width /
+    document.querySelector('.ai-sidebar-input-box').getBoundingClientRect().width);
+  expect(ratio).toBeGreaterThan(0.6);                               // the text box keeps its width
+  const png = Buffer.from((await pngData(page, '#0ea5e9')).split(',')[1], 'base64');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.click('#aiAttachChip')]);
+  await fc.setFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
+  await expect(page.locator('#chatPreviewsBar .chat-preview-card')).toHaveCount(1);
+  await page.screenshot({ path: 'test-results/v84-ai-panel.png', clip: await page.locator('#aiSidebar').boundingBox() });
+  await ask(page, 'bu nima?');
+  const p = await lastTurn(page);
+  expect((p.vision || []).some((v) => /^img:\d+$/.test(v.key))).toBe(true);
+  await expect(page.locator('#chatPreviewsBar .chat-preview-card')).toHaveCount(0);
+  await ask(page, 'sarlavhani qizil qil');                          // not looked at again
+  expect((await lastTurn(page)).vision).toBeUndefined();
+  expect(errors).toEqual([]);
+});
+
 test('collage, fill the slide, mirror and opacity actions', async ({ page }) => {
   const errors = await openEditor(page);
   const [a, b, c] = [await pngData(page, '#2563eb'), await pngData(page, '#16a34a'), await pngData(page, '#f59e0b')];

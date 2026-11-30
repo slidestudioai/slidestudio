@@ -644,7 +644,7 @@
       showToast(`#${num}-rasm "Varoq uchun" (${dims.width}×${dims.height})`);
     }
     async function addImageToAiContext(base64Data) {
-      const currentAiImages = uploadedImagesStore.filter(i => i.type === 'ai');
+      const currentAiImages = uploadedImagesStore.filter(i => i.type === 'ai' && !i.sent);
       if (currentAiImages.length >= 5) {
         showToast("AI uchun maksimal 5 ta rasm biriktirish mumkin!", 'error');
         return;
@@ -802,7 +802,7 @@
     function renderChatPreviews() {
       const bar = document.getElementById('chatPreviewsBar');
       bar.innerHTML = '';
-      const aiImages = uploadedImagesStore.filter(i => i.type === 'ai');
+      const aiImages = uploadedImagesStore.filter(i => i.type === 'ai' && !i.sent);   // sent ones stay in the chat message
       if (aiImages.length === 0) { bar.style.display = 'none'; return; }
       bar.style.display = 'flex';
       aiImages.forEach((img) => {

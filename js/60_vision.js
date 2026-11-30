@@ -313,18 +313,69 @@
     });
     return b;
   }
+  // pictures FOR the AI (it looks at them with the next message): file picker, Ctrl+V, drag & drop
+  async function attachForAi(files) {
+    const list = Array.from(files || []).filter((f) => f && /^image\//.test(f.type || ''));
+    if (!list.length) return;
+    try {
+      const items = (await readFilesAsDataUrls(list)).filter(Boolean);
+      for (const it of items) await addImageToAiContext(it.data);
+    } catch (e) { try { showToast("Rasmni o'qib bo'lmadi", 'error'); } catch (er) {} }
+  }
+  function pickForAi() {
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.accept = 'image/*'; inp.multiple = true;
+    inp.onchange = () => attachForAi(inp.files);
+    inp.click();
+  }
+  function chip(id, icon, text, title) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.id = id; b.className = 'ss-ai-chip'; b.title = title;
+    b.innerHTML = '<span class="material-symbols-outlined">' + icon + '</span><span>' + text + '</span>';
+    return b;
+  }
   function mountButtons() {
-    // in the panel header (next to «new chat»): the text box keeps its full width
-    const head = document.querySelector('#aiSidebar .ai-sidebar-header');
-    const newChat = head && head.querySelector('button[onclick^="startNewChat"]');
-    if (head && !document.getElementById('eyeBtnSidebar')) {
-      const b = makeEye('eyeBtnSidebar');
-      b.classList.add('tb-btn');
-      head.insertBefore(b, newChat || null);
+    // a slim row ABOVE the input box: the text box keeps its full width
+    const foot = document.querySelector('#aiSidebar .ai-sidebar-footer');
+    const box = foot && foot.querySelector('.ai-sidebar-input-box');
+    if (foot && box && !document.getElementById('ssAiTools')) {
+      const row = document.createElement('div');
+      row.id = 'ssAiTools'; row.className = 'ss-ai-tools';
+      const att = chip('aiAttachChip', 'add_photo_alternate', 'Rasm', "AI uchun rasm biriktirish (yoki Ctrl+V / rasmni shu yerga tashlang) — AI uni ko'radi");
+      att.addEventListener('click', (e) => { e.preventDefault(); pickForAi(); });
+      const eye = chip('eyeBtnSidebar', 'visibility', "Slaydni ko'rsat", "Keyingi xabarda AI shu slaydni va yuklangan rasmlarni ko'radi (rasm ko'rish pullik)");
+      eye.classList.add('ss-eye-btn');
+      eye.setAttribute('aria-pressed', 'false');
+      eye.addEventListener('click', (e) => {
+        e.preventDefault();
+        setEye(!eyeOnce);
+        try { if (eyeOnce) showToast("👁 Keyingi xabarda AI slaydni va rasmlarni ko'radi"); } catch (er) {}
+      });
+      row.appendChild(att); row.appendChild(eye);
+      foot.insertBefore(row, box);
     }
-    const foot = document.querySelector('#bottomAiModal .bottom-ai-modal-footer');
-    const att = document.getElementById('attachBtnBottomModal');
-    if (foot && !document.getElementById('eyeBtnBottom')) foot.insertBefore(makeEye('eyeBtnBottom'), att ? att.nextSibling : foot.firstChild);
+    const ta = document.getElementById('aiSidebarInput');
+    if (ta && !ta._ssPaste) {
+      ta._ssPaste = true;
+      ta.addEventListener('paste', (e) => {
+        const fs = Array.from((e.clipboardData && e.clipboardData.files) || []).filter((f) => /^image\//.test(f.type));
+        if (fs.length) { e.preventDefault(); attachForAi(fs); }
+      });
+    }
+    const side = document.getElementById('aiSidebar');
+    if (side && !side._ssDrop) {
+      side._ssDrop = true;
+      side.addEventListener('dragover', (e) => { if (e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') >= 0) { e.preventDefault(); side.classList.add('ss-drop'); } });
+      side.addEventListener('dragleave', (e) => { if (e.target === side) side.classList.remove('ss-drop'); });
+      side.addEventListener('drop', (e) => {
+        side.classList.remove('ss-drop');
+        const fs = e.dataTransfer && e.dataTransfer.files;
+        if (fs && fs.length) { e.preventDefault(); attachForAi(fs); }
+      });
+    }
+    const bfoot = document.querySelector('#bottomAiModal .bottom-ai-modal-footer');
+    const batt = document.getElementById('attachBtnBottomModal');
+    if (bfoot && !document.getElementById('eyeBtnBottom')) bfoot.insertBefore(makeEye('eyeBtnBottom'), batt ? batt.nextSibling : bfoot.firstChild);
   }
   load();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mountButtons);

@@ -17,14 +17,17 @@
       }
       const inputEl = document.getElementById('aiSidebarInput');
       const promptText = _cont ? _cont.prompt : (inputEl.value || '').trim();
-      const aiImagesCount = uploadedImagesStore.filter(i => i.type === 'ai').length;
+      const aiImagesCount = uploadedImagesStore.filter(i => i.type === 'ai' && !i.sent).length;
       const pendingCount = pendingImagesStore.length;
       if (!promptText && aiImagesCount === 0 && pendingCount === 0) {
         showToast("Buyruq yozing yoki rasm biriktiring!", 'error');
         return;
       }
       if (!_cont) { inputEl.value = ''; autoGrowSidebarInput(inputEl); }
-      const attachedImagesList = _cont ? [] : uploadedImagesStore.filter(i => i.type === 'ai');
+      const attachedImagesList = _cont ? [] : uploadedImagesStore.filter(i => i.type === 'ai' && !i.sent);
+      // sent pictures leave the preview bar (they are shown in the message) but stay known by number (#N) and notes
+      attachedImagesList.forEach((i) => { i.sent = true; });
+      try { renderChatPreviews(); } catch (e) {}
 
       if (!_cont) {
         const _shownPrompt = promptText || '[Rasm]';
