@@ -108,7 +108,8 @@
       h += '<div class="ss-meter-foot ss-debt"><span>Qarz: ' + fmt(toPages(_state.debt_units | 0, curMode())) +
         ' varaq — keyingi bepul varaqlar yoki xariddan ushlanadi</span></div>';
     }
-    h += '<div class="ss-meter-foot"><span>' + m.chat_per_page + ' ta savol = 1 varaq</span><span>' + m.search_per_page + ' ta qidiruv = 1 varaq</span></div>';
+    h += '<div class="ss-meter-foot"><span>' + m.chat_per_page + ' ta savol = 1 varaq</span><span>' + m.search_per_page + ' ta qidiruv = 1 varaq</span>' +
+      (m.vision_per_page ? '<span>👁 ' + m.vision_per_page + " ta rasm ko'rish = 1 varaq</span>" : '') + '</div>';
     return h + '</div>';
   }
   window.ssMetersHTML = metersHTML;

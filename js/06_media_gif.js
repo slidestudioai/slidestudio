@@ -486,18 +486,21 @@
     }
     window.scheduleSidebarRender = scheduleSidebarRender;
 
-    function refreshSlideThumb(slideIndex) {
+    // opts.shot = true: do not touch the thumbnail, resolve with a JPEG data URL of the slide (AI «ko'zi», 60_vision.js)
+    function refreshSlideThumb(slideIndex, opts) {
+      const shot = !!(opts && opts.shot);
+      let shotUrl = null;
       return new Promise((resolve) => {
         const s = slides[slideIndex];
-        if (!s) return resolve();
+        if (!s) return resolve(null);
         let tCanvas = null;
         let finished = false;
         const done = () => {
           if (finished) return;
           finished = true;
           try { if (tCanvas) tCanvas.dispose(); } catch (e) {  }
-          scheduleSidebarRender();
-          resolve();
+          if (!shot) scheduleSidebarRender();
+          resolve(shot ? shotUrl : undefined);
         };
         try {
           const tmp = document.createElement('canvas');
@@ -517,7 +520,12 @@
               tCanvas.getObjects().forEach((o) => o.set({ objectCaching: false }));
               tCanvas.renderAll();
 
-              s.thumb = safeToDataURL(tCanvas, { format: 'png', multiplier: 0.35 });
+              if (shot) {
+                try { shotUrl = tCanvas.toDataURL({ format: 'jpeg', quality: 0.82, multiplier: (opts && opts.multiplier) || 1 }); }
+                catch (e) { shotUrl = null; }        // tainted canvas: no screenshot (never a fake one)
+              } else {
+                s.thumb = safeToDataURL(tCanvas, { format: 'png', multiplier: 0.35 });
+              }
             } catch (e) {
               console.warn("refreshSlideThumb render xatoligi:", e);
             }
@@ -617,6 +625,9 @@
         }
       });
     }
+    // the ORIGINAL renderer (25_v38_media_fx.js later replaces window.refreshSlideThumb with a queue that drops opts)
+    const _ssThumbImpl = refreshSlideThumb;
+    window._ssSlideShot = function (i, opts) { return _ssThumbImpl(i, Object.assign({ shot: true }, opts || {})); };
     function repairAndParseJson(rawStr) {
       if (rawStr == null) return null;
       let s = String(rawStr).trim();

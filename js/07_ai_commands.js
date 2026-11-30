@@ -883,6 +883,15 @@
               await aiStyleMedia(cmd);
               break;
             }
+            case 'fit_image': {
+              await window.aiFitImage(cmd);
+              break;
+            }
+            case 'arrange_images':
+            case 'collage': {
+              await window.aiArrangeImages(cmd);
+              break;
+            }
             case 'set_theme':
             case 'apply_theme':
             case 'set_design': {

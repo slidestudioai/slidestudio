@@ -258,7 +258,7 @@
               } catch (e) {}
               return;
             }
-            if (/^(chunk|thinking|search_start|search_done|search_request|queue|image_pool|reset|gif_fix)$/.test(data.type || '')) return;
+            if (/^(chunk|thinking|search_start|search_done|search_request|queue|image_pool|reset|gif_fix|vision_start|vision_notes|vision_request)$/.test(data.type || '')) return;
           }
           if (data.type === 'error' &&
               (data.code === 'invalid_token' ||
@@ -324,6 +324,8 @@
           } else if (data.type === 'search_done') {
             try { if (typeof bumpAiWatchdog === 'function') bumpAiWatchdog(); } catch (e) {}
             _ssSearchUi(function () { AiSearchUI.done(data.query, data.kind, data.count); });
+          } else if (data.type === 'vision_request' || data.type === 'vision_start' || data.type === 'vision_notes') {
+            try { if (window.SSVision) window.SSVision.onMessage(data); } catch (e) {}
           } else if (data.type === 'gif_fix') {
 
             console.log("[gif_fix] etiborsiz — qayta bajarish ochirilgan");
@@ -1005,9 +1007,7 @@
       bottomAiImages.push(obj);
       renderBottomAiPreviews();
       showToast(`#${num}-rasm shu varoq uchun qo'shildi`);
-      analyzeImageOnce(base64Data).then((desc) => {
-        obj.description = desc || '';
-      });
+      // the AI looks at it with the next message (60_vision.js) — the old /api/analyze-images only returned «Rasm #1»
     }
     function updateAllImageBadges() {
       const overlay = document.getElementById('imageBadgesOverlay');
