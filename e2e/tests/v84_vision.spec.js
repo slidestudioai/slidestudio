@@ -71,8 +71,9 @@ test('👁 button, slide screenshot and uploaded picture are seen; notes are rem
   expect((p.image_notes || []).some((n) => /e2e note/.test(n.note))).toBe(true);
   expect(p.vision).toBeUndefined();
 
-  // 👁 once: the active slide goes with the next message, then the button switches off
-  await page.click('#eyeBtnSidebar');
+  // 👁 once (picker «Shu varoq» → Tayyor): the active slide goes with the next message, then the button switches off
+  await page.click('#eyeBtnSidebar');                               // the picker opens on «Shu varoq»
+  await page.locator('#ssEyePicker .ss-ep-ok').click();
   await expect(page.locator('#eyeBtnSidebar')).toHaveClass(/on/);
   await ask(page, 'yaxshimi?');
   p = await lastTurn(page);
@@ -98,6 +99,40 @@ test('🖼 «Rasm» chip above the input: attach for the AI, the AI looks at it,
   await expect(page.locator('#chatPreviewsBar .chat-preview-card')).toHaveCount(0);
   await ask(page, 'sarlavhani qizil qil');                          // not looked at again
   expect((await lastTurn(page)).vision).toBeUndefined();
+  expect(errors).toEqual([]);
+});
+
+test("«👁 Varoqlarni ko'rsat» picker: choose slides, several slides in one picture, cost shown", async ({ page }) => {
+  const errors = await openEditor(page);
+  await login(page);
+  await page.evaluate(async () => {            // a 6-slide deck
+    while (slides.length < 6) slides.push({ json: JSON.stringify({ objects: [{ type: 'textbox', text: 'Slide ' + (slides.length + 1), left: 80, top: 80, width: 600, fontSize: 48 }], background: '#e0f2fe' }) });
+    renderSidebar();
+  });
+  await page.click('#eyeBtnSidebar');
+  const pk = page.locator('#ssEyePicker');
+  await expect(pk).toBeVisible();
+  await pk.locator('input[value=pick]').check();
+  await pk.locator('.ss-ep-range').fill('1-5');
+  await pk.locator('.ss-ep-segs button[data-per="4"]').click();
+  await expect(pk.locator('.ss-ep-cost')).toContainText('5');
+  await expect(pk.locator('.ss-ep-cost')).toContainText('2');                   // 5 slides -> 2 pictures
+  await expect(pk.locator('.ss-ep-cell.on')).toHaveCount(5);
+  await page.screenshot({ path: 'test-results/v84-picker.png', clip: await page.locator('#aiSidebar').boundingBox() });
+  await pk.locator('.ss-ep-ok').click();
+  await expect(pk).toHaveCount(0);
+  await expect(page.locator('#eyeBtnSidebar')).toHaveClass(/on/);
+  await ask(page, 'dizayn yaxshimi?');
+  const p = await lastTurn(page);
+  const keys = (p.vision || []).map((v) => v.key);
+  expect(keys).toEqual(['sheet:1.2.3.4', 'slide:5']);
+  expect(p.vision_ask).toBe(true);
+  const dims = await page.evaluate((src) => new Promise((r) => { const i = new Image(); i.onload = () => r([i.width, i.height]); i.src = src; }), p.vision[0].src);
+  expect(dims[0]).toBeGreaterThan(1000);                                      // 2x2 grid, not one slide
+  await expect(page.locator('#eyeBtnSidebar')).not.toHaveClass(/on/);         // one time only
+  // the AI asking itself: a range comes back grouped
+  const caps = await page.evaluate(async () => (await SSVision.capture(['slides:1-6'])).map((x) => x.key));
+  expect(caps).toEqual(['sheet:1.2.3.4', 'sheet:5.6']);
   expect(errors).toEqual([]);
 });
 

@@ -17,6 +17,9 @@
   const SIDE = 1024;
   let notes = new Map();               // "num|fp" -> {n: note, t: time}
   let eyeOnce = false;                 // 👁 pressed: attach the active slide to the next message
+  let eyeSel = null;                   // «👁 Varoqlarni ko'rsat» picker: {slides:[1,2..], per:4} for the next message
+  const MAX_SHEET_SLIDES = 40;
+  const PER_CHOICES = [1, 2, 4, 6, 9];
 
   // ------------------------------------------------------------------ memory
   function load() {
@@ -150,11 +153,64 @@
     try { return await window._ssSlideShot(i, { multiplier: 1 }); } catch (e) { return null; }
   }
 
+  // ------------------------------------------------------------------ several slides in ONE picture (cheaper)
+  // n slides -> a grid: 2-3 slides one under another (wide, readable), 4-8 in 2 columns, 9 in 3 columns.
+  function sheetGrid(n) { const cols = n <= 3 ? 1 : (n <= 8 ? 2 : 3); return { cols: cols, rows: Math.ceil(n / cols) }; }
+  function groupSlides(nums, per) {
+    nums = nums.slice(0, MAX_SHEET_SLIDES);
+    per = Math.max(1, Math.min(9, per | 0 || 4));
+    while (Math.ceil(nums.length / per) > MAX_SEND && per < 9) per = PER_CHOICES.find((x) => x > per) || 9;
+    const out = [];
+    for (let i = 0; i < nums.length; i += per) out.push(nums.slice(i, i + per));
+    return out.slice(0, MAX_SEND);
+  }
+  function sheetItems(nums, per) {
+    return groupSlides(nums, per).map((g) => g.length === 1
+      ? { key: 'slide:' + g[0], label: 'Screenshot of slide ' + g[0], kind: 'slide', slide: g[0] }
+      : { key: 'sheet:' + g.join('.'), kind: 'sheet', slides: g,
+          label: 'SHEET with slides ' + g.join(', ') + ' (' + sheetGrid(g.length).cols + ' column(s), read left to right, top to bottom; ' +
+                 'the big number in the corner of each cell is the slide number). Describe EACH slide' });
+  }
+  async function renderSheet(nums) {
+    const g = sheetGrid(nums.length);
+    const k = Math.min(1600 / (g.cols * 960), 1600 / (g.rows * 540));
+    const cw = Math.round(960 * k), ch = Math.round(540 * k), gap = 6;
+    const c = document.createElement('canvas');
+    c.width = g.cols * cw + (g.cols + 1) * gap; c.height = g.rows * ch + (g.rows + 1) * gap;
+    const x = c.getContext('2d');
+    x.fillStyle = '#9ca3af'; x.fillRect(0, 0, c.width, c.height);
+    let drawn = 0;
+    for (let i = 0; i < nums.length; i++) {                        // one by one: a 40-slide deck must not fill the RAM
+      const url = await slideShot(nums[i]);
+      const im = url && await loadImg(url);
+      const cx = gap + (i % g.cols) * (cw + gap), cy = gap + Math.floor(i / g.cols) * (ch + gap);
+      if (im) { x.drawImage(im, cx, cy, cw, ch); drawn++; } else { x.fillStyle = '#ffffff'; x.fillRect(cx, cy, cw, ch); }
+      const fs = Math.max(18, Math.round(ch * 0.11));
+      x.font = 'bold ' + fs + 'px sans-serif';
+      const label = String(nums[i]), bw = x.measureText(label).width + fs * 0.7;
+      x.fillStyle = 'rgba(17,24,39,0.85)'; x.fillRect(cx, cy, bw, fs * 1.35);
+      x.fillStyle = '#ffffff'; x.textBaseline = 'middle'; x.fillText(label, cx + fs * 0.35, cy + fs * 0.7);
+    }
+    if (!drawn) return null;
+    try { return c.toDataURL('image/jpeg', 0.85); } catch (e) { return null; }
+  }
+  function parseSlideList(t, total) {
+    const out = [];
+    String(t || '').split(/[,;\s]+/).forEach((part) => {
+      const m = /^(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?$/.exec(part.trim());
+      if (!m) return;
+      let a = +m[1], b = m[2] ? +m[2] : a;
+      if (a > b) { const z = a; a = b; b = z; }
+      for (let n = a; n <= b && out.length < MAX_SHEET_SLIDES; n++) if (n >= 1 && n <= total && out.indexOf(n) < 0) out.push(n);
+    });
+    return out.sort((p, q) => p - q);
+  }
+
   // ------------------------------------------------------------------ choosing what to send
   // returns [{key, label, kind:'slide'|'pic', slide?, pic?}] — cheap, synchronous (no rendering yet)
   function plan(payload) {
     const text = String(payload.prompt || '');
-    const look = lookIntent(text) || eyeOnce;
+    const look = lookIntent(text) || eyeOnce || !!eyeSel;
     const want = [];
     const keys = new Set();
     const add = (x) => { if (want.length < MAX_SEND && !keys.has(x.key)) { keys.add(x.key); want.push(x); } };
@@ -173,17 +229,21 @@
       // uploaded (top «+») pictures the AI has not seen yet
       pics.filter((p) => p.where === 'pending' && !noteOf(p.num, p.src)).slice(-4)
         .forEach((p) => add({ key: 'img:' + p.num, label: 'Picture #' + p.num + ' (uploaded, not on a slide yet)', kind: 'pic', pic: p }));
-      let sl = mentionedSlides(text);
       const total = arr(slides).length;
-      if (sl === 'all') sl = Array.from({ length: Math.min(total, MAX_SEND) }, (_, i) => i + 1);
-      if (!sl.length && (mentionedImages(text).length === 0 || eyeOnce)) sl = [(typeof activeIndex === 'number' ? activeIndex : 0) + 1];
-      sl.filter((n) => n >= 1 && n <= total).forEach((n) => add({ key: 'slide:' + n, label: 'Screenshot of slide ' + n, kind: 'slide', slide: n }));
+      let sl, per = 4;
+      if (eyeSel) { sl = eyeSel.slides; per = eyeSel.per; }      // the picker wins over the words
+      else {
+        sl = mentionedSlides(text);
+        if (sl === 'all') sl = Array.from({ length: Math.min(total, MAX_SHEET_SLIDES) }, (_, i) => i + 1);
+        if (!sl.length && (mentionedImages(text).length === 0 || eyeOnce)) sl = [(typeof activeIndex === 'number' ? activeIndex : 0) + 1];
+      }
+      sheetItems(sl.filter((n) => n >= 1 && n <= total), per).forEach(add);
     }
     return { want, look };
   }
   async function materialise(want) {
     const out = await Promise.all(want.map(async (w) => {
-      const src = w.kind === 'slide' ? await slideShot(w.slide) : await shrink(w.pic.src);
+      const src = w.kind === 'slide' ? await slideShot(w.slide) : (w.kind === 'sheet' ? await renderSheet(w.slides) : await shrink(w.pic.src));
       return src ? { key: w.key, label: w.label, src: src } : null;
     }));
     return out.filter(Boolean);
@@ -207,10 +267,9 @@
       t = String(t || '').toLowerCase();
       let m;
       if (t === 'slides:all' || t === 'slide:all') {
-        for (let n = 1; n <= Math.min(total, MAX_SEND); n++) add({ key: 'slide:' + n, label: 'Screenshot of slide ' + n, kind: 'slide', slide: n });
-      } else if ((m = /^slides?:(\d{1,3})$/.exec(t))) {
-        const n = +m[1];
-        if (n >= 1 && n <= total) add({ key: 'slide:' + n, label: 'Screenshot of slide ' + n, kind: 'slide', slide: n });
+        sheetItems(Array.from({ length: Math.min(total, MAX_SHEET_SLIDES) }, (_, i) => i + 1), 4).forEach(add);
+      } else if ((m = /^slides?:([\d,\-–]{1,60})$/.exec(t))) {        // slide:3 · slides:1-6 · slides:2,5,7
+        sheetItems(parseSlideList(m[1].replace(/,/g, ' '), total), 4).forEach(add);
       } else if ((m = /^(?:image|img|picture):#?(\d{1,5})$/.exec(t))) {
         const p = pics.find((x) => String(x.num) === m[1]);
         if (p) add({ key: 'img:' + p.num, label: 'Picture #' + p.num + (p.slide ? ' on slide ' + p.slide : ' (uploaded)'), kind: 'pic', pic: p });
@@ -260,7 +319,8 @@
       }
     }
   }
-  window.SSVision = { onMessage, lookIntent, mentionedSlides, mentionedImages, notesForPayload, plan, capture, _notes: () => notes };
+  window.SSVision = { onMessage, lookIntent, mentionedSlides, mentionedImages, notesForPayload, plan, capture, groupSlides,
+                      parseSlideList, renderSheet, setSel: (s) => setSel(s), openPicker: () => openPicker(), _notes: () => notes };
 
   // ------------------------------------------------------------------ every AI message goes through here
   const origSend = window.sendOverSocket;
@@ -276,6 +336,7 @@
       try { p = plan(payload); } catch (e) { p = { want: [] }; }
       eyeOnce = false;
       setEye(false);
+      setSel(null);
       if (!p.want.length) return origSend.call(this, payload);
       if (typeof isSocketReady === 'function' && !isSocketReady()) return origSend.call(this, payload);   // shows the usual error
       const self = this;
@@ -334,6 +395,121 @@
     b.innerHTML = '<span class="material-symbols-outlined">' + icon + '</span><span>' + text + '</span>';
     return b;
   }
+  // ------------------------------------------------------------------ «👁 Varoqlarni ko'rsat» picker
+  function visionPerPage() {
+    try { const m = window.Monitoring && Monitoring.modes && Monitoring.modes(); const v = m && m.fast && m.fast.vision_per_page; if (v) return +v; } catch (e) {}
+    return 10;
+  }
+  function setSel(sel) {
+    eyeSel = sel && sel.slides && sel.slides.length ? { slides: sel.slides.slice(0, MAX_SHEET_SLIDES), per: sel.per || 4 } : null;
+    const b = document.getElementById('eyeBtnSidebar');
+    if (!b) return;
+    b.classList.toggle('on', !!eyeSel);
+    b.setAttribute('aria-pressed', eyeSel ? 'true' : 'false');
+    const t = b.querySelector('span:last-child');
+    if (t) {
+      t.innerHTML = eyeSel
+        ? '<b>' + eyeSel.slides.length + '</b> <span>ta varoq</span> · <b>' + groupSlides(eyeSel.slides, eyeSel.per).length + '</b> <span>rasm</span>'
+        : "<span>Varoqlarni ko'rsat</span>";
+    }
+  }
+  function openPicker() {
+    const total = arr(slides).length;
+    if (!total) return;
+    closePicker();
+    const act = (typeof activeIndex === 'number' ? activeIndex : 0) + 1;
+    const st = { mode: eyeSel ? 'pick' : 'cur', pick: eyeSel ? eyeSel.slides.slice() : [act], per: eyeSel ? eyeSel.per : 4 };
+    const box = document.createElement('div');
+    box.id = 'ssEyePicker'; box.className = 'ss-eye-picker'; box.setAttribute('role', 'dialog');
+    box.innerHTML =
+      '<div class="ss-ep-card">' +
+      '<div class="ss-ep-head"><span class="material-symbols-outlined">visibility</span><b>AI varoqlarni ko\'rsin</b>' +
+      '<button type="button" class="ss-ep-x" data-x="1" aria-label="Yopish">×</button></div>' +
+      '<div class="ss-ep-note">Varoq matnini AI baribir biladi. Bu yerda AI varoqni <b>odamdek, rasm qilib</b> ko\'radi: dizayn, ' +
+      'joylashuv, ustma-ust tushgan matn, rasm mosligi.</div>' +
+      '<div class="ss-ep-modes">' +
+      '<label><input type="radio" name="ssEpMode" value="cur"> <span>Shu varoq</span> (<b>' + act + '</b>)</label>' +
+      '<label><input type="radio" name="ssEpMode" value="all"> <span>Hammasi</span> (<b>' + total + '</b>)</label>' +
+      '<label><input type="radio" name="ssEpMode" value="pick"> <span>Tanlash</span></label></div>' +
+      '<div class="ss-ep-pick"><input type="text" class="ss-ep-range" placeholder="masalan: 1-5, 8" inputmode="numeric">' +
+      '<div class="ss-ep-grid"></div></div>' +
+      '<div class="ss-ep-per"><span>1 ta rasmga:</span><span class="ss-ep-segs"></span></div>' +
+      '<div class="ss-ep-hint">Bir rasmga ko\'p varoq — arzonroq, lekin mayda yozuvlar kamroq ko\'rinadi. Tavsiya: 4.</div>' +
+      '<div class="ss-ep-cost"></div>' +
+      '<div class="ss-ep-btns"><button type="button" class="ss-ep-ok">Tayyor</button>' +
+      '<button type="button" class="ss-ep-go">Ko\'rib chiq</button></div></div>';
+    const grid = box.querySelector('.ss-ep-grid');
+    arr(slides).forEach((s, i) => {
+      const n = i + 1;
+      const cell = document.createElement('label');
+      cell.className = 'ss-ep-cell';
+      const im = document.createElement('img');
+      if (s && typeof s.thumb === 'string' && /^data:image\//.test(s.thumb)) im.src = s.thumb;
+      im.alt = String(n);
+      const cb = document.createElement('input'); cb.type = 'checkbox'; cb.value = String(n);
+      const num = document.createElement('i'); num.textContent = String(n);
+      cell.appendChild(cb); cell.appendChild(im); cell.appendChild(num);
+      grid.appendChild(cell);
+    });
+    const segs = box.querySelector('.ss-ep-segs');
+    PER_CHOICES.forEach((k) => {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = String(k); b.dataset.per = String(k);
+      segs.appendChild(b);
+    });
+    const range = box.querySelector('.ss-ep-range');
+    const chosen = () => st.mode === 'cur' ? [act] : (st.mode === 'all'
+      ? Array.from({ length: Math.min(total, MAX_SHEET_SLIDES) }, (_, i) => i + 1) : st.pick.slice());
+    const refresh = () => {
+      box.querySelectorAll('input[name=ssEpMode]').forEach((r) => { r.checked = r.value === st.mode; });
+      box.querySelector('.ss-ep-pick').style.display = st.mode === 'pick' ? '' : 'none';
+      grid.querySelectorAll('input[type=checkbox]').forEach((cb) => { cb.checked = st.pick.indexOf(+cb.value) >= 0; cb.parentNode.classList.toggle('on', cb.checked); });
+      const nums = chosen();
+      segs.querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.per === st.per));
+      box.querySelector('.ss-ep-per').style.display = nums.length > 1 ? '' : 'none';
+      const imgs = groupSlides(nums, st.per).length;
+      const pages = imgs / visionPerPage();
+      box.querySelector('.ss-ep-cost').innerHTML = nums.length
+        ? '<b>' + nums.length + '</b> <span>ta varoq</span> → <b>' + imgs + '</b> <span>ta rasm</span> · ≈ <b>' + (Math.round(pages * 100) / 100) + '</b> <span>varoq narxi</span>'
+          + (nums.length > MAX_SHEET_SLIDES - 1 && total > MAX_SHEET_SLIDES ? ' <span>(birinchi 40 ta)</span>' : '')
+        : '<span>Varoq tanlanmagan</span>';
+      box.querySelector('.ss-ep-ok').disabled = box.querySelector('.ss-ep-go').disabled = !nums.length;
+    };
+    box.addEventListener('change', (e) => {
+      const t = e.target;
+      if (t.name === 'ssEpMode') { st.mode = t.value; if (st.mode === 'pick' && !st.pick.length) st.pick = [act]; }
+      else if (t.type === 'checkbox') {
+        const n = +t.value;
+        st.pick = t.checked ? st.pick.concat([n]).sort((a, b) => a - b) : st.pick.filter((x) => x !== n);
+        range.value = st.pick.join(', ');
+      }
+      refresh();
+    });
+    range.addEventListener('input', () => { st.pick = parseSlideList(range.value, total); refresh(); });
+    range.value = st.pick.join(', ');
+    segs.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { st.per = +b.dataset.per; refresh(); } });
+    const arm = () => { setSel({ slides: chosen(), per: st.per }); closePicker(); };
+    box.querySelector('.ss-ep-ok').addEventListener('click', () => {
+      arm();
+      try { showToast("👁 Keyingi xabarda AI tanlangan varoqlarni ko'radi"); } catch (e) {}
+      try { document.getElementById('aiSidebarInput').focus(); } catch (e) {}
+    });
+    box.querySelector('.ss-ep-go').addEventListener('click', () => {
+      arm();
+      const inp = document.getElementById('aiSidebarInput');
+      if (inp && !inp.value.trim()) inp.value = "Shu varoqlarni ko'rib chiq: dizayndagi xatolar, ustma-ust tushgan yoki kesilgan matn, " +
+        "mos kelmagan rasm va bo'sh joylarni ayt, keyin tuzatishni taklif qil.";
+      try { sendSidebarAiPrompt(); } catch (e) {}
+    });
+    box.addEventListener('click', (e) => { if (e.target === box || (e.target.dataset && e.target.dataset.x)) closePicker(); });
+    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePicker(); });
+    const host = document.getElementById('aiSidebar') || document.body;
+    try { if (host !== document.body && getComputedStyle(host).position === 'static') host.style.position = 'relative'; } catch (e) {}
+    host.appendChild(box);
+    refresh();
+    try { box.querySelector('input[name=ssEpMode]:checked').focus(); } catch (e) {}
+  }
+  function closePicker() { const b = document.getElementById('ssEyePicker'); if (b) b.remove(); }
+
   function mountButtons() {
     // a slim row ABOVE the input box: the text box keeps its full width
     const foot = document.querySelector('#aiSidebar .ai-sidebar-footer');
@@ -343,14 +519,10 @@
       row.id = 'ssAiTools'; row.className = 'ss-ai-tools';
       const att = chip('aiAttachChip', 'add_photo_alternate', 'Rasm', "AI uchun rasm biriktirish (yoki Ctrl+V / rasmni shu yerga tashlang) — AI uni ko'radi");
       att.addEventListener('click', (e) => { e.preventDefault(); pickForAi(); });
-      const eye = chip('eyeBtnSidebar', 'visibility', "Slaydni ko'rsat", "Keyingi xabarda AI shu slaydni va yuklangan rasmlarni ko'radi (rasm ko'rish pullik)");
-      eye.classList.add('ss-eye-btn');
+      const eye = chip('eyeBtnSidebar', 'visibility', "Varoqlarni ko'rsat",
+        "AI varoqlarni RASM sifatida ko'radi (dizayn, joylashuv, ustma-ust tushgan matn) — qaysilarini tanlang");
       eye.setAttribute('aria-pressed', 'false');
-      eye.addEventListener('click', (e) => {
-        e.preventDefault();
-        setEye(!eyeOnce);
-        try { if (eyeOnce) showToast("👁 Keyingi xabarda AI slaydni va rasmlarni ko'radi"); } catch (er) {}
-      });
+      eye.addEventListener('click', (e) => { e.preventDefault(); openPicker(); });
       row.appendChild(att); row.appendChild(eye);
       foot.insertBefore(row, box);
     }

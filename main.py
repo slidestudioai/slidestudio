@@ -3780,14 +3780,7 @@ class _Turn:
 VISION_TOOL_MAX_CALLS = 2
 # the view_images tool is offered only when the message is about looking at something (or pictures are being searched):
 # its schema costs tokens and a plain text edit must never pay for a look
-_LOOK_RE = _re.compile(
-    r"(ko['‘’ʻ`]?r(ib|ing|gin|di|yap|chi|mi|asan|dingmi)?\b|\bqara(ng|gin|sang)?\b|tekshir|o['‘’ʻ`]?qi(b|ng|gin)?\b|tasvirla|"
-    r"solishtir|taqqosla|skrinshot|screenshot|rasm(da|dagi|ni)?\s+nima|mos\s+(kel|em)|chiroyli(mi)?|yoqdimi|xato(si|lar)?\b|"
-    r"\b(look|see|check|review|read|describe|compare|fits?|match(es)?)\b|посмотр|провер|прочит|опиши|сравни|подход)", _re.I)
-
-
-def _wants_eyes(prompt: str) -> bool:
-    return bool(_LOOK_RE.search(prompt or ""))
+_wants_eyes = _vision.wants_eyes
 
 
 def _vision_budget(usage: dict, bill_mode: str) -> int:

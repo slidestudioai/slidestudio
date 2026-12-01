@@ -418,6 +418,7 @@
     getState: getState,
     totalCredits: totalCredits,
     totalUnits: totalUnits,
+    modes: function () { return MODES; },      // AI «ko'zi»: picture price for the 👁 picker
     FREE_UNITS: FREE_UNITS,
     PACK_UNITS: PACK_UNITS,
     PACK_PRICE: PACK_PRICE

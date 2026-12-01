@@ -266,6 +266,32 @@
     .ss-ai-chip:hover { background: #f5f3ff; color: #7c3aed; border-color: #ddd6fe; }
     .ss-ai-chip.on { background: #ede9fe; color: #6d28d9; border-color: #c4b5fd; }
     #aiSidebar.ss-drop .ai-sidebar-footer { outline: 2px dashed #a78bfa; outline-offset: -4px; }
+    .ss-ai-chip b { font-weight: 700; }
+    .ss-eye-picker { position: absolute; inset: 0; z-index: 60; background: rgba(15,23,42,.35); display: flex; align-items: flex-end; justify-content: center; padding: 10px; }
+    .ss-ep-card { width: 100%; max-height: 92%; overflow: auto; background: #fff; border-radius: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.25); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: #202124; }
+    .ss-ep-head { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+    .ss-ep-head .material-symbols-outlined { color: #7c3aed; }
+    .ss-ep-x { margin-left: auto; border: none; background: transparent; font-size: 22px; line-height: 1; cursor: pointer; color: #5f6368; }
+    .ss-ep-note, .ss-ep-hint { color: #5f6368; font-size: 12px; line-height: 1.4; }
+    .ss-ep-modes { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+    .ss-ep-modes label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+    .ss-ep-range { width: 100%; box-sizing: border-box; border: 1px solid #dadce0; border-radius: 8px; padding: 6px 8px; font-size: 13px; }
+    .ss-ep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 6px; margin-top: 6px; max-height: 190px; overflow: auto; }
+    .ss-ep-cell { position: relative; display: block; border: 2px solid #e5e7eb; border-radius: 6px; overflow: hidden; cursor: pointer; aspect-ratio: 16 / 9; background: #f3f4f6; }
+    .ss-ep-cell.on { border-color: #7c3aed; }
+    .ss-ep-cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .ss-ep-cell input { position: absolute; top: 3px; right: 3px; margin: 0; }
+    .ss-ep-cell i { position: absolute; left: 3px; top: 3px; font-style: normal; font-size: 11px; font-weight: 700; background: rgba(17,24,39,.8); color: #fff; border-radius: 4px; padding: 0 5px; }
+    .ss-ep-per { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .ss-ep-segs { display: inline-flex; border: 1px solid #dadce0; border-radius: 8px; overflow: hidden; }
+    .ss-ep-segs button { border: none; background: #fff; padding: 4px 11px; cursor: pointer; font-size: 13px; }
+    .ss-ep-segs button + button { border-left: 1px solid #dadce0; }
+    .ss-ep-segs button.on { background: #7c3aed; color: #fff; }
+    .ss-ep-cost { background: #f5f3ff; color: #4c1d95; border-radius: 8px; padding: 6px 8px; }
+    .ss-ep-btns { display: flex; gap: 8px; justify-content: flex-end; }
+    .ss-ep-btns button { border-radius: 18px; padding: 7px 14px; font-size: 13px; cursor: pointer; border: 1px solid #c4b5fd; background: #fff; color: #6d28d9; }
+    .ss-ep-btns .ss-ep-go { background: #7c3aed; color: #fff; border-color: #7c3aed; }
+    .ss-ep-btns button:disabled { opacity: .5; cursor: default; }
     .img-mode-badge { display: inline-flex; align-items: center; justify-content: center; gap: 2px; background: #ede9fe; color: #6d28d9; border: 1px solid #ddd6fe; border-radius: 10px; padding: 1px 7px; font-size: 10px; font-weight: 700; cursor: pointer; flex-shrink: 0; user-select: none; white-space: nowrap; }
     .img-mode-badge:hover { background: #ddd6fe; }
     .img-mode-badge.mode-slide { background: #e8f0fe; color: #0b57d0; border-color: #c6dafc; }

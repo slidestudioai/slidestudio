@@ -212,3 +212,10 @@ def test_plain_edit_is_not_offered_the_eyes(eyes, client):
     _turn(client, "sarlavhani qizil qil", vision_capable=True)
     names = [t["function"]["name"] for c in eyes["calls"] for t in (c.get("tools") or [])]
     assert "view_images" not in names and eyes["vision"] == []
+
+
+def test_tool_accepts_slide_ranges_and_sheets_are_explained():
+    assert vz.clean_targets(["slides:1-6", "slides:2,5,7", "slides:all"]) == ["slides:1-6", "slides:2,5,7", "slides:all"]
+    assert "SHEET" in vz._SYS and "S3:" in vz._SYS
+    notes, _ = vz.parse_reply("I1 :: S1: title slide; S2: chart, text cut on the right; S3: photo of Tashkent", 1)
+    assert notes[1].startswith("S1: title slide") and "S3:" in notes[1]

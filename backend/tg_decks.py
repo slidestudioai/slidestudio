@@ -2113,6 +2113,8 @@ def fetch_media(key: str) -> Optional[bytes]:
         return None
     if key.startswith("vid:"):
         return None                                   # video muqovasi yo'q — chiroyli o'rinbosar chiziladi
+    if key.startswith("tgphoto:"):
+        return None                                   # foydalanuvchi rasmi faqat RAM'da (bot); vaqti o'tsa — rasmsiz
     if key.startswith("url:") or key.startswith("gif:"):
         data = download_image(key.split(":", 1)[1])
         return data if (data and cover_jpeg(data, 100, 100, scale=1.0) is not None) else None
