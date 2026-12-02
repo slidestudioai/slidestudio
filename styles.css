@@ -267,6 +267,9 @@
     .ss-ai-chip.on { background: #ede9fe; color: #6d28d9; border-color: #c4b5fd; }
     #aiSidebar.ss-drop .ai-sidebar-footer { outline: 2px dashed #a78bfa; outline-offset: -4px; }
     .ss-ai-chip b { font-weight: 700; }
+    .ss-chip-x { font-style: normal; margin-left: 4px; width: 16px; height: 16px; line-height: 15px; text-align: center; border-radius: 50%; background: rgba(109,40,217,.15); color: #6d28d9; font-size: 13px; }
+    .ss-chip-x:hover { background: #6d28d9; color: #fff; }
+    .ss-ep-btns .ss-ep-clear { margin-right: auto; border-color: #fecaca; color: #b91c1c; }
     .ss-eye-picker { position: absolute; inset: 0; z-index: 60; background: rgba(15,23,42,.35); display: flex; align-items: flex-end; justify-content: center; padding: 10px; }
     .ss-ep-card { width: 100%; max-height: 92%; overflow: auto; background: #fff; border-radius: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.25); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: #202124; }
     .ss-ep-head { display: flex; align-items: center; gap: 6px; font-size: 14px; }

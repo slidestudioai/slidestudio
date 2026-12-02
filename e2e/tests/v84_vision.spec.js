@@ -136,6 +136,75 @@ test("«👁 Varoqlarni ko'rsat» picker: choose slides, several slides in one p
   expect(errors).toEqual([]);
 });
 
+test('chosen slides: «salom» goes to the real AI with the pictures; × cancels; the ready reply streams in words', async ({ page }) => {
+  const errors = await openEditor(page);
+  await login(page);
+  await page.waitForFunction(() => window.SSSmallTalk && SSSmallTalk.classify('salom'));
+  // choose «Shu varoq» -> «salom» is NOT answered by the ready text, the AI gets the slide picture
+  await page.click('#eyeBtnSidebar');
+  await page.locator('#ssEyePicker .ss-ep-ok').click();
+  const before = await page.evaluate(() => window.__sent.length);
+  await ask(page, 'salom');
+  const p = await lastTurn(page);
+  expect(await page.evaluate(() => window.__sent.length)).toBeGreaterThan(before);
+  expect(p.prompt).toBe('salom');
+  expect((p.vision || []).length).toBe(1);
+  // choose again, then cancel with × on the chip
+  await page.click('#eyeBtnSidebar');
+  await page.locator('#ssEyePicker .ss-ep-ok').click();
+  await expect(page.locator('#eyeBtnSidebar .ss-chip-x')).toBeVisible();
+  await page.click('#eyeBtnSidebar .ss-chip-x');
+  await expect(page.locator('#eyeBtnSidebar')).not.toHaveClass(/on/);
+  await expect(page.locator('#ssEyePicker')).toHaveCount(0);
+  // …and with «Tanlovni bekor qilish» inside the picker
+  await page.click('#eyeBtnSidebar');
+  await page.locator('#ssEyePicker .ss-ep-ok').click();
+  await page.click('#eyeBtnSidebar');
+  await page.locator('#ssEyePicker .ss-ep-clear').click();
+  await expect(page.locator('#eyeBtnSidebar')).not.toHaveClass(/on/);
+  // nothing chosen: «salom» is the ready reply — a thinking pause, then whole words (never a cut word mid-stream)
+  const n0 = await page.evaluate(() => window.__sent.length);
+  await page.fill('#aiSidebarInput', 'salom');
+  await page.evaluate(() => sendSidebarAiPrompt());
+  const frames = await page.evaluate(() => new Promise((res) => {
+    const out = [], t0 = Date.now();
+    const node = () => { const b = [...document.querySelectorAll('#aiChatBody .ai-msg.bot .msg-text')].pop(); return b ? b.innerText : ''; };
+    const iv = setInterval(() => { out.push([Date.now() - t0, node()]); if (Date.now() - t0 > 6000) { clearInterval(iv); res(out); } }, 15);
+  }));
+  expect(await page.evaluate(() => window.__sent.length)).toBe(n0);          // no AI call, no tokens
+  const firstText = frames.find((f) => f[1] && !f[1].startsWith('💭'));
+  expect(firstText[0]).toBeGreaterThan(700);                                  // «💭 ...» about a second first
+  const shown = [...new Set(frames.map((f) => f[1]).filter((t) => t && !t.startsWith('💭')))];
+  const full = shown[shown.length - 1];
+  expect(shown.length).toBeLessThan(Array.from(full).length / 3);             // pieces, not letter by letter
+  for (const t of shown.slice(0, -1)) expect(/\s$|[.,!?]$/.test(t) || full.charAt(t.length) === ' ' || /\s/.test(full.charAt(t.length))).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("«To'xtatish» during a picture search: no row keeps «qidirilmoqda», late rows are ignored", async ({ page }) => {
+  const errors = await openEditor(page);
+  await login(page);
+  const r = await page.evaluate(async () => {
+    isAiStreaming = true;
+    currentBotMsgId = appendAiChatMessage('bot', '💭 ...');
+    AiSearchUI.start('artificial intelligence concept', 'photo', 1);
+    stopAiStream();
+    // a late «found» row from the server after Stop
+    socket.onmessage({ data: JSON.stringify({ type: 'search_start', query: 'late one', kind: 'photo', n: 2 }) });
+    socket.onmessage({ data: JSON.stringify({ type: 'search_done', query: 'machine learning', kind: 'photo', count: 8 }) });
+    await new Promise((res) => setTimeout(res, 400));
+    const st = document.getElementById('mediaSearchStatus');
+    return { spinning: document.querySelectorAll('.ai-search-row.searching').length,
+             rows: [...document.querySelectorAll('.ai-search-row')].map((x) => x.innerText),
+             status: st && st.classList.contains('active') ? 'shown' : 'none' };
+  });
+  expect(r.spinning).toBe(0);
+  expect(r.rows.length).toBe(1);
+  expect(r.rows[0]).toContain("to'xtatildi");
+  expect(r.status).toBe('none');
+  expect(errors).toEqual([]);
+});
+
 test('collage, fill the slide, mirror and opacity actions', async ({ page }) => {
   const errors = await openEditor(page);
   const [a, b, c] = [await pngData(page, '#2563eb'), await pngData(page, '#16a34a'), await pngData(page, '#f59e0b')];
