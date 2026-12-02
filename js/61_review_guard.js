@@ -11,14 +11,18 @@
   'use strict';
   const APOS = "['‘’ʻ`]?";
   const REVIEW_RE = new RegExp([
-    'ko' + APOS + 'rib\\s*chiq', 'tekshir', '\\bbaho', '\\bfikr', 'xato\\w*\\s+(ayt|top|ko' + APOS + 'rsat|bormi|bor)', 'taklif',
+    'ko' + APOS + 'rib\\s*(chiq|ber)', '\\bko' + APOS + 'r(ing|gin|chi)?\\b', '\\bqara(ng|gin)?\\b', '\\blook\\b', 'tekshir', '\\bbaho', '\\bfikr', 'xato\\w*\\s+(ayt|top|ko' + APOS + 'rsat|bormi|bor)', 'taklif',
     'maslahat', '\\breview\\b', '\\bcheck\\b', '\\bfeedback\\b', '\\bsuggest', 'what.{0,12}wrong',
     'посмотр', 'провер', 'оцени', 'предлож', 'совет'
   ].join('|'), 'i');
   // words that ask to CHANGE something
   const DO_RE = new RegExp([
     'tuzat(ib|ing|gin|sang|\\b)', 'o' + APOS + 'zgartir(?!ma)', 'qayta\\s+(yasa|qil|yoz)', "to'g'irla", 'to‘g‘irla',
-    '\\bfix\\b', '\\bapply\\b', '\\bchange\\b', '\\bredo\\b', 'исправ', 'измени', 'передела', 'почини'
+    '\\bfix\\b', '\\bapply\\b', '\\bchange\\b', '\\bredo\\b', 'исправ', 'измени', 'передела', 'почини',
+    // ordinary edit verbs: «3-varoqni ko'r va sarlavhani qizil qil» is an edit, not a review
+    '\\bqil\\b', '\\bqiling\\b', '\\byoz(ing|gin)?\\b', 'qo' + APOS + 'sh(ing|gin)?\\b', 'almashtir', 'kattalashtir', 'kichrayt',
+    '\\bsur(ing|gin)?\\b', 'joyla', '\\byarat', '\\byasa\\b', '\\bmake\\b', '\\badd\\b', '\\bwrite\\b', '\\bmove\\b',
+    'сделай', 'добавь', 'напиши', 'передвинь'
   ].join('|'), 'i');
   const SUGGEST_RE = /taklif|maslahat|suggest|предлож|совет|o['‘’ʻ`]?zgartirma|tegma|hech narsa(ni)? o['‘’ʻ`]?zgartirma|don'?t change|не меняй|не изменяй/i;
   const APPLY_RE = /qo['‘’ʻ`]?lla(?!ma)|\bapply\b|примени/i;

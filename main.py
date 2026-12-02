@@ -3887,6 +3887,7 @@ async def _vision_prepass(websocket, client, t: "_Turn", data: Dict[str, Any], m
     _vis_raw = data.get("vision") if isinstance((data or {}).get("vision"), list) else []
     if _vis_raw and mode != "generate":
         _vb = ""
+        _vi: List[Any] = []
         if _vision.available():
             try:
                 _vi, _va, _ve = await _vision_look(websocket, client, t, data, _vis_raw[:_vision.VISION_MAX_IMAGES],
@@ -3900,13 +3901,19 @@ async def _vision_prepass(websocket, client, t: "_Turn", data: Dict[str, Any], m
             except Exception as _vex:
                 print(f"[VISION] pre-pass: {type(_vex).__name__}: {str(_vex)[:160]}")
                 _vb = "(the picture model could not look at the pictures now — say so if it matters)"
-            if data.get("vision_ask") and _vb.startswith("("):
+            _seen = any(getattr(it, "note", "") and not str(it.note).startswith("(could not") for it in (_vi or []))
+            if data.get("vision_ask") and not _seen:
                 # the user asked to LOOK and the eyes failed: never pretend to have seen the slides
                 _vb += ("\nYou did NOT see the slides this time. Tell the user in one sentence that the slide pictures "
                         "could not be checked now and to try again later. Do not describe or invent visual problems "
                         "and do not change any slide.")
+                # …and the server makes sure of it: an edit made without seeing the slides is cut out (not charged)
+                t.review_cut = t.review_cut or _ReviewCut()
         else:
             _vb = "(looking at pictures is switched off now — say so if the user asked to look at a picture)"
+            if data.get("vision_ask"):
+                _vb += "\nYou did NOT see the slides. Do not invent visual problems and do not change any slide."
+                t.review_cut = t.review_cut or _ReviewCut()
             try:
                 await websocket.send_json({"type": "vision_notes", "error": "off", "notes": [], "charged_images": 0})
             except (WebSocketDisconnect, RuntimeError):
@@ -4070,7 +4077,7 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                 if (data or {}).get("review_only") and mode != "generate" and messages:
                     # «ko'rib chiq / ayt / taklif qil»: the user asked for an opinion, not for edits
                     messages[-1] = {"role": "user", "content": (messages[-1].get("content") or "") + _REVIEW_ONLY_NOTE}
-                    t.review_cut = _ReviewCut()
+                    t.review_cut = t.review_cut or _ReviewCut()
                 _vis_tool_on = (_vision.available() and model != "deepseek-reasoner" and mode not in ("plan", "generate")
                                 and not _new_deck and bool((data or {}).get("vision_capable"))
                                 and (tools_on or _wants_eyes(prompt or "")))

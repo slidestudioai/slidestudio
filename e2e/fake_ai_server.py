@@ -163,6 +163,8 @@ class _Completions:
             parts = msgs[-1]["content"] if msgs and isinstance(msgs[-1].get("content"), list) else []
             labels = [p["text"] for p in parts if p.get("type") == "text" and p["text"].startswith("I")]
             CALLS["vision"].append(labels)
+            if any("vision-xato" in str(p.get("text") or "") for p in parts):      # the picture model fails
+                raise RuntimeError("e2e: vision model failed")
             lines = [f"I{i} :: e2e note {lab.split(' — ', 1)[-1]}" for i, lab in enumerate(labels, 1)]
             return NS(choices=[NS(message=NS(content="\n".join(lines) + "\nANSWER :: e2e analysis"))])
         CALLS["ai"] += 1
