@@ -71,9 +71,9 @@ test('👁 button, slide screenshot and uploaded picture are seen; notes are rem
   expect((p.image_notes || []).some((n) => /e2e note/.test(n.note))).toBe(true);
   expect(p.vision).toBeUndefined();
 
-  // 👁 once (picker «Shu varoq» → Tayyor): the active slide goes with the next message, then the button switches off
-  await page.click('#eyeBtnSidebar');                               // the picker opens on «Shu varoq»
-  await page.locator('#ssEyePicker .ss-ep-ok').click();
+  // 👁 once: one tap adds the slide on screen (a card above the input); it goes with the next message, then the button switches off
+  await page.click('#eyeBtnSidebar');
+  await expect(page.locator('#ssSlidePreviews .ss-sp-card')).toHaveCount(1);
   await expect(page.locator('#eyeBtnSidebar')).toHaveClass(/on/);
   await ask(page, 'yaxshimi?');
   p = await lastTurn(page);
@@ -109,9 +109,11 @@ test("«👁 Varoqlarni ko'rsat» picker: choose slides, several slides in one p
     while (slides.length < 6) slides.push({ json: JSON.stringify({ objects: [{ type: 'textbox', text: 'Slide ' + (slides.length + 1), left: 80, top: 80, width: 600, fontSize: 48 }], background: '#e0f2fe' }) });
     renderSidebar();
   });
-  await page.click('#eyeBtnSidebar');
+  await page.click('#eyeBtnSidebar');                               // adds slide 1 …
+  await page.locator('#ssSlidePreviews .ss-sp-add').click();         // … «＋» opens the picker for more
   const pk = page.locator('#ssEyePicker');
   await expect(pk).toBeVisible();
+  await pk.locator('.ss-ep-adv > summary').click();                 // the detailed choice is folded by default
   await pk.locator('input[value=pick]').check();
   await pk.locator('.ss-ep-range').fill('1-5');
   await pk.locator('.ss-ep-segs button[data-per="4"]').click();
@@ -142,7 +144,6 @@ test('chosen slides: «salom» goes to the real AI with the pictures; × cancels
   await page.waitForFunction(() => window.SSSmallTalk && SSSmallTalk.classify('salom'));
   // choose «Shu varoq» -> «salom» is NOT answered by the ready text, the AI gets the slide picture
   await page.click('#eyeBtnSidebar');
-  await page.locator('#ssEyePicker .ss-ep-ok').click();
   const before = await page.evaluate(() => window.__sent.length);
   await ask(page, 'salom');
   const p = await lastTurn(page);
@@ -151,14 +152,12 @@ test('chosen slides: «salom» goes to the real AI with the pictures; × cancels
   expect((p.vision || []).length).toBe(1);
   // choose again, then cancel with × on the chip
   await page.click('#eyeBtnSidebar');
-  await page.locator('#ssEyePicker .ss-ep-ok').click();
   await expect(page.locator('#eyeBtnSidebar .ss-chip-x')).toBeVisible();
   await page.click('#eyeBtnSidebar .ss-chip-x');
   await expect(page.locator('#eyeBtnSidebar')).not.toHaveClass(/on/);
   await expect(page.locator('#ssEyePicker')).toHaveCount(0);
-  // …and with «Tanlovni bekor qilish» inside the picker
+  // …and with «Tanlovni bekor qilish» inside the picker (a 2nd tap on the chip opens it)
   await page.click('#eyeBtnSidebar');
-  await page.locator('#ssEyePicker .ss-ep-ok').click();
   await page.click('#eyeBtnSidebar');
   await page.locator('#ssEyePicker .ss-ep-clear').click();
   await expect(page.locator('#eyeBtnSidebar')).not.toHaveClass(/on/);

@@ -1,0 +1,207 @@
+// «Ko'rib chiq / ayt / taklif qil» — an opinion, not an edit.
+//
+// 1) Review guard. When the user only asks to look / check / suggest (SSReview.reviewOnly), slide edits that the AI
+//    still sends are NOT applied: they wait under the answer behind «✅ Tuzatishlarni qo'llash». If the AI sent no
+//    edits, the same place offers «✅ Tuzat» (it asks the AI to apply the plan it just wrote).
+// 2) Picture keeper. A replace_slide that rebuilds a slide must not silently drop the pictures that were on it
+//    (an AI «fix» once rebuilt a slide without its photo). When the rebuilt slide has no picture at all, the pictures
+//    the AI did not place anywhere are put back where they were — unless the user asked to delete pictures, the AI
+//    put a new picture there (a swap), or the whole deck is rebuilt (reset_deck).
+(function () {
+  'use strict';
+  const APOS = "['‘’ʻ`]?";
+  const REVIEW_RE = new RegExp([
+    'ko' + APOS + 'rib\\s*chiq', 'tekshir', '\\bbaho', '\\bfikr', 'xato\\w*\\s+(ayt|top|ko' + APOS + 'rsat|bormi|bor)', 'taklif',
+    'maslahat', '\\breview\\b', '\\bcheck\\b', '\\bfeedback\\b', '\\bsuggest', 'what.{0,12}wrong',
+    'посмотр', 'провер', 'оцени', 'предлож', 'совет'
+  ].join('|'), 'i');
+  // words that ask to CHANGE something
+  const DO_RE = new RegExp([
+    'tuzat(ib|ing|gin|sang|\\b)', 'o' + APOS + 'zgartir(?!ma)', 'qayta\\s+(yasa|qil|yoz)', "to'g'irla", 'to‘g‘irla',
+    '\\bfix\\b', '\\bapply\\b', '\\bchange\\b', '\\bredo\\b', 'исправ', 'измени', 'передела', 'почини'
+  ].join('|'), 'i');
+  const SUGGEST_RE = /taklif|maslahat|suggest|предлож|совет|o['‘’ʻ`]?zgartirma|tegma|hech narsa(ni)? o['‘’ʻ`]?zgartirma|don'?t change|не меняй|не изменяй/i;
+  const APPLY_RE = /qo['‘’ʻ`]?lla(?!ma)|\bapply\b|примени/i;
+  const DELETE_RE = /o['‘’ʻ`]?chir(?!ma)|olib\s*tashla(?!ma)|\bdelete\b|\bremove\b|удали|убери/i;
+
+  function reviewOnly(text) {
+    const t = String(text || '');
+    if (!REVIEW_RE.test(t)) return false;
+    if (APPLY_RE.test(t)) return false;           // «taklif qilgan tuzatishlaringni qo'lla» = do it
+    if (SUGGEST_RE.test(t)) return true;          // «… tuzatishni taklif qil» = still only a suggestion
+    return !DO_RE.test(t);
+  }
+
+  let cur = { on: false, list: [], sigs: new Set(), prompt: '' };
+  let lastPrompt = '';
+  let watch = null;
+
+  function sig(a) {
+    try { return JSON.stringify(a, (k, v) => (k === '_occ' ? undefined : v)); } catch (e) { return String(Math.random()); }
+  }
+  function botEl() {
+    try { return (typeof currentBotMsgId !== 'undefined' && currentBotMsgId) ? document.getElementById(currentBotMsgId) : null; } catch (e) { return null; }
+  }
+  function streaming() { try { return !!isAiStreaming; } catch (e) { return false; } }
+  function toast(m, k) { try { showToast(m, k); } catch (e) {} }
+
+  function sendPrompt(text) {
+    const inp = document.getElementById('aiSidebarInput');
+    if (!inp) return;
+    inp.value = text;
+    try { sendSidebarAiPrompt(); } catch (e) {}
+  }
+
+  function showBar(state, host) {
+    host = host || botEl();
+    if (!host) return;
+    const old = host.querySelector('.ss-rv-bar');
+    if (old) old.remove();
+    const list = state.list.slice();
+    const bar = document.createElement('div');
+    bar.className = 'ss-rv-bar';
+    if (list.length) {
+      bar.innerHTML = '<span>AI tuzatishlarni tayyorladi. <b>Varoqlar hali o\'zgarmadi.</b></span>' +
+        '<div class="ss-rv-btns"><button type="button" class="ss-rv-apply">✅ Tuzatishlarni qo\'llash</button>' +
+        '<button type="button" class="ss-rv-skip">Kerak emas</button></div>';
+      bar.querySelector('.ss-rv-apply').addEventListener('click', async () => {
+        bar.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+        try {
+          state.applying = true;
+          await window.executeAiCommands({ actions: list });
+          try { if (typeof saveCurrentSlideState === 'function') saveCurrentSlideState(); } catch (e) {}
+          bar.classList.add('done');
+          bar.innerHTML = '<span>✅ Tuzatishlar qo\'llandi. Yoqmasa — «Bekor qilish» (Ctrl+Z).</span>';
+        } catch (e) {
+          toast("Tuzatishni qo'llab bo'lmadi", 'error');
+          bar.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+        } finally { state.applying = false; }
+      });
+      bar.querySelector('.ss-rv-skip').addEventListener('click', () => bar.remove());
+    } else {
+      bar.innerHTML = '<span>Varoqlar o\'zgarmadi. Taklif yoqsa:</span>' +
+        '<div class="ss-rv-btns"><button type="button" class="ss-rv-apply">✅ Tuzat</button></div>';
+      bar.querySelector('.ss-rv-apply').addEventListener('click', () => {
+        bar.remove();
+        const l = (window.SSI18n && SSI18n.lang) || 'uz';
+        sendPrompt(l === 'ru' ? 'Примени предложенные исправления. Сохрани все картинки.'
+          : l === 'en' ? 'Apply the fixes you suggested. Keep all pictures.'
+          : "Taklif qilgan tuzatishlaringni qo'lla. Rasmlarni o'chirma.");
+      });
+    }
+    const body = host.querySelector('.msg-text') ? host.querySelector('.msg-text').parentNode : host;
+    body.appendChild(bar);
+  }
+
+  function finish(state, host) {
+    if (state.done) return;
+    state.done = true;
+    if (watch) { clearInterval(watch); watch = null; }
+    // a plain reply with no plan at all (e.g. «could not check the slides») gets no button
+    const txt = host && host.innerText ? host.innerText : '';
+    if (!state.list.length && !/\d[.)]\s|tuzat|taklif|fix|исправ|предлаг/i.test(txt)) return;
+    showBar(state, host);
+  }
+
+  function begin(on, prompt) {
+    lastPrompt = String(prompt || '');
+    if (watch) { clearInterval(watch); watch = null; }
+    cur = { on: !!on, list: [], sigs: new Set(), prompt: lastPrompt, done: false };
+    if (!on) return;
+    const state = cur;
+    let seen = false, host = null;
+    const t0 = Date.now();
+    watch = setInterval(() => {
+      const el = botEl();
+      if (el) host = el;
+      if (streaming()) { seen = true; return; }
+      if (((seen || state.list.length) && host) || Date.now() - t0 > 300000) finish(state, host);
+      else if (!seen && Date.now() - t0 > 60000) { clearInterval(watch); watch = null; }
+    }, 400);
+  }
+
+  // ------------------------------------------------------------------ picture keeper
+  function isPic(o) { return !!o && o.type === 'image' && !o.isVideo && !o.isEmbed && !o.ssMediaSlot; }
+  function picKey(o) { return o.imageNumber != null ? 'n' + o.imageNumber : 's' + String(o.ssSrcUrl || o.src || '').slice(0, 300); }
+  function objsOf(i) {
+    try { return (JSON.parse((slides[i] && slides[i].json) || '{}').objects) || []; } catch (e) { return []; }
+  }
+  function isText(o) { return !!o && /text/i.test(String(o.type || '')); }
+
+  async function keepPictures(commands, run) {
+    const acts = commands.filter((c) => c && c.action);
+    const rebuild = acts.some((c) => c.action === 'reset_deck' || c.action === 'delete_extra_slides');
+    const reps = acts.filter((c) => c.action === 'replace_slide');
+    if (rebuild || !reps.length || DELETE_RE.test(lastPrompt) || typeof slides === 'undefined') return run();
+    const before = new Map();
+    reps.forEach((c) => {
+      let idx = ((c.slide != null ? +c.slide : ((typeof activeIndex === 'number' ? activeIndex : 0) + 1)) || 1) - 1;
+      if (idx < 0 || !slides[idx] || before.has(idx)) return;
+      try { if (idx === activeIndex && typeof saveCurrentSlideState === 'function') saveCurrentSlideState(); } catch (e) {}
+      const pics = objsOf(idx).filter(isPic);
+      if (pics.length) before.set(idx, pics);
+    });
+    const r = await run();
+    if (!before.size) return r;
+    // pictures that are still somewhere in the deck were moved on purpose
+    const present = new Set();
+    for (let i = 0; i < slides.length; i++) objsOf(i).filter(isPic).forEach((o) => present.add(picKey(o)));
+    let fixedActive = false;
+    before.forEach((pics, idx) => {
+      if (!slides[idx]) return;
+      // a new picture on the slide = the AI swapped it on purpose («rasmni almashtir»): leave it as it is
+      if (objsOf(idx).some(isPic)) return;
+      const lost = pics.filter((o) => !present.has(picKey(o)));
+      if (!lost.length) return;
+      try {
+        const p = JSON.parse(slides[idx].json || '{}');
+        p.objects = p.objects || [];
+        let at = p.objects.findIndex(isText);
+        if (at < 0) at = p.objects.length;
+        p.objects.splice(at, 0, ...lost);
+        slides[idx].json = JSON.stringify(p);
+        slides[idx].imageNumbers = Array.from(new Set((slides[idx].imageNumbers || [])
+          .concat(lost.map((o) => o.imageNumber).filter((n) => n != null))));
+        if (idx === activeIndex) fixedActive = true;
+        console.warn('[SSReview] replace_slide ' + (idx + 1) + ': ' + lost.length + ' ta rasm qaytarildi');
+      } catch (e) {}
+    });
+    try {
+      if (fixedActive && typeof loadSlideCanvasAsync === 'function') { _lastRenderedSlideIndex = -1; await loadSlideCanvasAsync(activeIndex); _lastRenderedSlideIndex = activeIndex; }
+      if (typeof renderSidebar === 'function') renderSidebar();
+    } catch (e) {}
+    return r;
+  }
+
+  // ------------------------------------------------------------------ the gate (outermost wrapper)
+  function install() {
+    const orig = window.executeAiCommands;
+    if (typeof orig !== 'function' || orig.__ssReview) return !!(orig && orig.__ssReview);
+    const wrapped = function (payload) {
+      let raw = payload;
+      if (raw && !Array.isArray(raw) && typeof raw === 'object' && Array.isArray(raw.actions)) raw = raw.actions;
+      const commands = (Array.isArray(raw) ? raw : [raw]).filter(Boolean);
+      const state = cur;
+      if (state.on && !state.applying && commands.length) {
+        commands.forEach((c) => {
+          if (!c || !c.action) return;
+          const k = sig(c);
+          if (!state.sigs.has(k)) { state.sigs.add(k); state.list.push(c); }
+        });
+        return Promise.resolve(null);
+      }
+      const self = this, args = arguments;
+      return keepPictures(commands, () => orig.apply(self, args));
+    };
+    wrapped.__ssReview = true;
+    Object.keys(orig).forEach((k) => { try { wrapped[k] = orig[k]; } catch (e) {} });
+    window.executeAiCommands = wrapped;
+    return true;
+  }
+  if (!install()) {
+    let n = 0;
+    const iv = setInterval(() => { if (install() || ++n > 40) clearInterval(iv); }, 250);
+  }
+
+  window.SSReview = { reviewOnly, begin, _state: () => cur };
+})();

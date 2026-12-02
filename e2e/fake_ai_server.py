@@ -177,7 +177,8 @@ class _Completions:
             items += [_chunk(reasoning="O'ylayapman... ") for _ in range(6)]
         wants_media = bool(re.search(r"rasm|gif|surat", prompt, re.I))
         had_tools = any(m.get("role") == "tool" for m in msgs)
-        if kw.get("tools") and wants_media and not had_tools:
+        offered = [((x.get("function") or {}).get("name")) for x in (kw.get("tools") or [])]
+        if "search_images" in offered and wants_media and not had_tools:
             k = _n_images(prompt)
             kind = "gif" if "gif" in prompt.lower() else "photo"
             items += _text_stream("Rasmlarni qidiryapman. ")
@@ -193,6 +194,13 @@ class _Completions:
             calls = [NS(index=0, id="call_r", function=NS(name="search_images", arguments=json.dumps({"query": "subject retry"})))]
             return _Stream([_chunk(tool_calls=calls), _chunk(finish="tool_calls"), _usage()], delay)
         urls = _found_urls(msgs)
+        if "[REVIEW ONLY" in prompt:                     # a review: a plan in words, then (wrongly) edits anyway
+            body = ("Xatolar: sarlavha kichik.\n1. Sarlavhani kattalashtirish.\n2. Rasmni o'ngga surish.\nQo'llaymi?\n```json\n"
+                    + json.dumps({"actions": _reply_actions("1 ta slayd", [])}, ensure_ascii=False) + "\n```")
+            items += _text_stream(body, 7)
+            items.append(_chunk(finish="stop"))
+            items.append(_usage())
+            return _Stream(items, delay)
         body = "Tayyor! Slaydlar yaratildi.\n```json\n" + json.dumps({"actions": _reply_actions(prompt, urls)}, ensure_ascii=False) + "\n```"
         items += _text_stream(body, 40)
         items.append(_chunk(finish="stop"))

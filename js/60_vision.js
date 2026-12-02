@@ -169,27 +169,29 @@
       ? { key: 'slide:' + g[0], label: 'Screenshot of slide ' + g[0], kind: 'slide', slide: g[0] }
       : { key: 'sheet:' + g.join('.'), kind: 'sheet', slides: g,
           label: 'SHEET with slides ' + g.join(', ') + ' (' + sheetGrid(g.length).cols + ' column(s), read left to right, top to bottom; ' +
-                 'the big number in the corner of each cell is the slide number). Describe EACH slide' });
+                 'each slide sits under a dark band that says «Slide N»; that band is a label added for you, it is NOT part of ' +
+                 'the slide — never report it as a design problem). Describe EACH slide' });
   }
   async function renderSheet(nums) {
     const g = sheetGrid(nums.length);
     const k = Math.min(1600 / (g.cols * 960), 1600 / (g.rows * 540));
     const cw = Math.round(960 * k), ch = Math.round(540 * k), gap = 6;
+    // the slide number goes in a band ABOVE the slide, never on top of it: a number drawn over the slide was taken
+    // by the AI for a design error («a "1" badge covers the title»)
+    const fs = Math.max(16, Math.round(ch * 0.075)), band = Math.round(fs * 1.5);
     const c = document.createElement('canvas');
-    c.width = g.cols * cw + (g.cols + 1) * gap; c.height = g.rows * ch + (g.rows + 1) * gap;
+    c.width = g.cols * cw + (g.cols + 1) * gap; c.height = g.rows * (ch + band) + (g.rows + 1) * gap;
     const x = c.getContext('2d');
     x.fillStyle = '#9ca3af'; x.fillRect(0, 0, c.width, c.height);
     let drawn = 0;
     for (let i = 0; i < nums.length; i++) {                        // one by one: a 40-slide deck must not fill the RAM
       const url = await slideShot(nums[i]);
       const im = url && await loadImg(url);
-      const cx = gap + (i % g.cols) * (cw + gap), cy = gap + Math.floor(i / g.cols) * (ch + gap);
-      if (im) { x.drawImage(im, cx, cy, cw, ch); drawn++; } else { x.fillStyle = '#ffffff'; x.fillRect(cx, cy, cw, ch); }
-      const fs = Math.max(18, Math.round(ch * 0.11));
+      const cx = gap + (i % g.cols) * (cw + gap), top = gap + Math.floor(i / g.cols) * (ch + band + gap), cy = top + band;
+      x.fillStyle = '#111827'; x.fillRect(cx, top, cw, band);
       x.font = 'bold ' + fs + 'px sans-serif';
-      const label = String(nums[i]), bw = x.measureText(label).width + fs * 0.7;
-      x.fillStyle = 'rgba(17,24,39,0.85)'; x.fillRect(cx, cy, bw, fs * 1.35);
-      x.fillStyle = '#ffffff'; x.textBaseline = 'middle'; x.fillText(label, cx + fs * 0.35, cy + fs * 0.7);
+      x.fillStyle = '#ffffff'; x.textBaseline = 'middle'; x.fillText('Slide ' + nums[i], cx + fs * 0.5, top + band / 2);
+      if (im) { x.drawImage(im, cx, cy, cw, ch); drawn++; } else { x.fillStyle = '#ffffff'; x.fillRect(cx, cy, cw, ch); }
     }
     if (!drawn) return null;
     try { return c.toDataURL('image/jpeg', 0.85); } catch (e) { return null; }
@@ -321,6 +323,7 @@
   }
   window.SSVision = { onMessage, lookIntent, mentionedSlides, mentionedImages, notesForPayload, plan, capture, groupSlides,
                       parseSlideList, renderSheet, setSel: (s) => setSel(s), openPicker: () => openPicker(), armed: () => armed(),
+                      addSlide: (n) => addSlide(n), removeSlide: (n) => removeSlide(n),
                       _notes: () => notes };
 
   // ------------------------------------------------------------------ every AI message goes through here
@@ -332,12 +335,21 @@
         payload.vision_capable = true;
         payload.image_notes = notesForPayload();
       } catch (e) {}
+      // «ko'rib chiq / ayt / taklif qil» — an opinion, not an edit: the server tells the AI not to edit, and
+      // 61_review_guard.js holds any edits it still sends until the user presses «Tuzatishlarni qo'llash»
+      try {
+        const ro = payload.mode !== 'generate' && !!window.SSReview && window.SSReview.reviewOnly(payload.prompt);
+        if (ro) payload.review_only = true;
+        if (window.SSReview) window.SSReview.begin(ro, payload.prompt);
+      } catch (e) {}
       if (payload.mode === 'generate') return origSend.call(this, payload);
       let p;
       try { p = plan(payload); } catch (e) { p = { want: [] }; }
+      const shown = eyeSel ? eyeSel.slides.slice() : null;
       eyeOnce = false;
       setEye(false);
       setSel(null);
+      if (shown) markSent(shown);
       if (!p.want.length) return origSend.call(this, payload);
       if (typeof isSocketReady === 'function' && !isSocketReady()) return origSend.call(this, payload);   // shows the usual error
       const self = this;
@@ -403,6 +415,7 @@
   }
   function setSel(sel) {
     eyeSel = sel && sel.slides && sel.slides.length ? { slides: sel.slides.slice(0, MAX_SHEET_SLIDES), per: sel.per || 4 } : null;
+    renderCards();
     const b = document.getElementById('eyeBtnSidebar');
     if (!b) return;
     b.classList.toggle('on', !!eyeSel);
@@ -416,6 +429,101 @@
     }
   }
   function armed() { return !!eyeSel || eyeOnce; }
+
+  // ------------------------------------------------------------------ chosen slides = cards above the input
+  // Like a picture from the gallery: each chosen slide is a small card with ×; «＋» adds more; the limit is shown.
+  const thumbCache = new Map();          // slide index -> {key, url}
+  function thumbOf(i, img) {
+    const s = arr(slides)[i];
+    if (!s) return;
+    if (typeof s.thumb === 'string' && /^data:image\//.test(s.thumb)) { img.src = s.thumb; return; }
+    const key = String((s.json || '').length) + ':' + String(s.json || '').slice(-40);
+    const c = thumbCache.get(i);
+    if (c && c.key === key) { img.src = c.url; return; }
+    slideShot(i + 1).then((url) => { if (url) { thumbCache.set(i, { key: key, url: url }); img.src = url; } });
+  }
+  function renderCards() {
+    const foot = document.querySelector('#aiSidebar .ai-sidebar-footer');
+    if (!foot) return;
+    let bar = document.getElementById('ssSlidePreviews');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'ssSlidePreviews'; bar.className = 'ss-slide-previews';
+      const anchor = document.getElementById('chatPreviewsBar') || foot.querySelector('.ai-sidebar-input-box');
+      foot.insertBefore(bar, anchor);
+    }
+    if (!eyeSel) { bar.hidden = true; bar.innerHTML = ''; return; }
+    bar.hidden = false;
+    const total = arr(slides).length;
+    const nums = eyeSel.slides.filter((n) => n >= 1 && n <= total);
+    const imgs = groupSlides(nums, eyeSel.per).length;
+    const row = document.createElement('div');
+    row.className = 'ss-sp-row';
+    nums.forEach((n) => {
+      const card = document.createElement('div');
+      card.className = 'ss-sp-card';
+      card.title = n + '-varoq';
+      const im = document.createElement('img');
+      im.alt = n + '-varoq';
+      thumbOf(n - 1, im);
+      const tag = document.createElement('span'); tag.className = 'ss-sp-num'; tag.textContent = String(n);
+      const x = document.createElement('button');
+      x.type = 'button'; x.className = 'ss-sp-x'; x.textContent = '×'; x.title = "Olib tashlash"; x.setAttribute('aria-label', n + "-varoqni olib tashlash");
+      x.addEventListener('click', (e) => { e.stopPropagation(); removeSlide(n); });
+      card.addEventListener('click', () => { try { switchSlide(n - 1); } catch (e) {} });
+      card.appendChild(im); card.appendChild(tag); card.appendChild(x);
+      row.appendChild(card);
+    });
+    if (nums.length < Math.min(total, MAX_SHEET_SLIDES)) {
+      const add = document.createElement('button');
+      add.type = 'button'; add.className = 'ss-sp-add'; add.title = "Boshqa varoqlarni qo'shish"; add.textContent = '+';
+      add.setAttribute('aria-label', "Boshqa varoqlarni qo'shish");
+      add.addEventListener('click', () => openPicker());
+      row.appendChild(add);
+    }
+    const info = document.createElement('div');
+    info.className = 'ss-sp-info';
+    const pages = Math.round(imgs / visionPerPage() * 100) / 100;
+    info.innerHTML = '<span class="material-symbols-outlined">visibility</span><b>' + nums.length + '/' + MAX_SHEET_SLIDES +
+      '</b> <span>varoq</span> · <span>AI</span> <b>' + imgs + '</b> <span>ta rasm qilib ko\'radi</span> · ≈ <b>' + pages +
+      '</b> <span>varoq narxi</span>';
+    bar.innerHTML = '';
+    bar.appendChild(row); bar.appendChild(info);
+  }
+  function addSlide(n) {
+    const total = arr(slides).length;
+    n = +n;
+    if (!(n >= 1 && n <= total)) return false;
+    try { if (typeof toggleAISidebar === 'function' && !document.querySelector('#aiSidebar.open')) toggleAISidebar(true); } catch (e) {}
+    const cur = eyeSel ? eyeSel.slides.slice() : [];
+    if (cur.indexOf(n) >= 0) { try { showToast(n + "-varoq allaqachon tanlangan"); } catch (e) {} return false; }
+    if (cur.length >= MAX_SHEET_SLIDES) { try { showToast("Bir xabarda ko'pi bilan " + MAX_SHEET_SLIDES + " ta varoq", 'error'); } catch (e) {} return false; }
+    setSel({ slides: cur.concat([n]).sort((a, b) => a - b), per: eyeSel ? eyeSel.per : 4 });
+    try { showToast('👁 ' + n + "-varoq AIga qo'shildi"); } catch (e) {}
+    return true;
+  }
+  function removeSlide(n) {
+    if (!eyeSel) return;
+    setSel({ slides: eyeSel.slides.filter((x) => x !== n), per: eyeSel.per });
+  }
+  // the slides that went with a message stay visible under it (like sent pictures)
+  function markSent(nums) {
+    try {
+      const msgs = document.querySelectorAll('#aiChatBody .ai-msg.user');
+      const m = msgs[msgs.length - 1];
+      if (!m || !nums || !nums.length) return;
+      const row = document.createElement('div');
+      row.className = 'ss-sent-slides';
+      nums.slice(0, 12).forEach((n) => {
+        const im = document.createElement('img');
+        im.alt = n + '-varoq'; im.title = n + '-varoq';
+        thumbOf(n - 1, im);
+        row.appendChild(im);
+      });
+      if (nums.length > 12) { const more = document.createElement('span'); more.textContent = '+' + (nums.length - 12); row.appendChild(more); }
+      m.appendChild(row);
+    } catch (e) {}
+  }
   function openPicker() {
     const total = arr(slides).length;
     if (!total) return;
@@ -428,8 +536,12 @@
       '<div class="ss-ep-card">' +
       '<div class="ss-ep-head"><span class="material-symbols-outlined">visibility</span><b>AI varoqlarni ko\'rsin</b>' +
       '<button type="button" class="ss-ep-x" data-x="1" aria-label="Yopish">×</button></div>' +
-      '<div class="ss-ep-note">Varoq matnini AI baribir biladi. Bu yerda AI varoqni <b>odamdek, rasm qilib</b> ko\'radi: dizayn, ' +
-      'joylashuv, ustma-ust tushgan matn, rasm mosligi.</div>' +
+      '<div class="ss-ep-note">AI varoqni <b>odamdek, rasm qilib</b> ko\'radi va xatolarni aytadi. Varoqlar o\'zgarmaydi — ' +
+      'tuzatishni o\'zingiz tasdiqlaysiz.</div>' +
+      '<div class="ss-ep-quick"><button type="button" class="ss-ep-q" data-q="cur">Shu varoqni tekshir <b>(' + act + ')</b></button>' +
+      (total > 1 ? '<button type="button" class="ss-ep-q" data-q="all">Hamma varoqlarni tekshir <b>(' + Math.min(total, MAX_SHEET_SLIDES) + ')</b></button>' : '') +
+      '</div>' +
+      '<details class="ss-ep-adv"><summary>Boshqa varoqlarni tanlash</summary>' +
       '<div class="ss-ep-modes">' +
       '<label><input type="radio" name="ssEpMode" value="cur"> <span>Shu varoq</span> (<b>' + act + '</b>)</label>' +
       '<label><input type="radio" name="ssEpMode" value="all"> <span>Hammasi</span> (<b>' + total + '</b>)</label>' +
@@ -438,7 +550,7 @@
       '<div class="ss-ep-grid"></div></div>' +
       '<div class="ss-ep-per"><span>1 ta rasmga:</span><span class="ss-ep-segs"></span></div>' +
       '<div class="ss-ep-hint">Bir rasmga ko\'p varoq — arzonroq, lekin mayda yozuvlar kamroq ko\'rinadi. Tavsiya: 4.</div>' +
-      '<div class="ss-ep-cost"></div>' +
+      '<div class="ss-ep-cost"></div></details>' +
       '<div class="ss-ep-btns">' + (eyeSel ? '<button type="button" class="ss-ep-clear">Tanlovni bekor qilish</button>' : '') +
       '<button type="button" class="ss-ep-ok">Tayyor</button>' +
       '<button type="button" class="ss-ep-go">Ko\'rib chiq</button></div></div>';
@@ -505,17 +617,42 @@
     box.querySelector('.ss-ep-go').addEventListener('click', () => {
       arm();
       const inp = document.getElementById('aiSidebarInput');
-      if (inp && !inp.value.trim()) inp.value = "Shu varoqlarni ko'rib chiq: dizayndagi xatolar, ustma-ust tushgan yoki kesilgan matn, " +
-        "mos kelmagan rasm va bo'sh joylarni ayt, keyin tuzatishni taklif qil.";
+      if (inp && !inp.value.trim()) inp.value = reviewPrompt();
       try { sendSidebarAiPrompt(); } catch (e) {}
     });
+    box.querySelectorAll('.ss-ep-q').forEach((b) => b.addEventListener('click', () => {
+      quickLook(b.dataset.q === 'all' ? Array.from({ length: Math.min(total, MAX_SHEET_SLIDES) }, (_, i) => i + 1) : [act]);
+    }));
     box.addEventListener('click', (e) => { if (e.target === box || (e.target.dataset && e.target.dataset.x)) closePicker(); });
     box.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePicker(); });
     const host = document.getElementById('aiSidebar') || document.body;
     try { if (host !== document.body && getComputedStyle(host).position === 'static') host.style.position = 'relative'; } catch (e) {}
     host.appendChild(box);
     refresh();
-    try { box.querySelector('input[name=ssEpMode]:checked').focus(); } catch (e) {}
+    try { box.querySelector('.ss-ep-q').focus(); } catch (e) {}
+  }
+  // the question goes in the user's language (the AI answers in the language of the message)
+  function reviewPrompt() {
+    const l = (window.SSI18n && SSI18n.lang) || 'uz';
+    if (l === 'ru') return 'Проверь эти слайды: ошибки дизайна, наложенный или обрезанный текст, неподходящие картинки и пустые места; ' +
+      'предложи исправления. Пока ничего не меняй.';
+    if (l === 'en') return 'Review these slides: design mistakes, overlapping or cut text, unsuitable pictures and empty space; ' +
+      'suggest fixes. Do not change anything yet.';
+    return "Shu varoqlarni ko'rib chiq: dizayndagi xatolar, ustma-ust tushgan yoki kesilgan matn, " +
+      "mos kelmagan rasm va bo'sh joylarni ayt va tuzatishni taklif qil. Hozircha hech narsani o'zgartirma.";
+  }
+  // one tap: look at these slides now (empty input -> the standard review question is sent at once)
+  function quickLook(nums) {
+    setSel({ slides: nums, per: 4 });
+    closePicker();
+    const inp = document.getElementById('aiSidebarInput');
+    if (inp && inp.value.trim()) {
+      try { showToast("👁 Xabaringizni yuboring — AI shu varoqlarni ko'radi"); } catch (e) {}
+      try { inp.focus(); } catch (e) {}
+      return;
+    }
+    if (inp) inp.value = reviewPrompt();
+    try { sendSidebarAiPrompt(); } catch (e) {}
   }
   function closePicker() { const b = document.getElementById('ssEyePicker'); if (b) b.remove(); }
 
@@ -529,7 +666,7 @@
       const att = chip('aiAttachChip', 'add_photo_alternate', 'Rasm', "AI uchun rasm biriktirish (yoki Ctrl+V / rasmni shu yerga tashlang) — AI uni ko'radi");
       att.addEventListener('click', (e) => { e.preventDefault(); pickForAi(); });
       const eye = chip('eyeBtnSidebar', 'visibility', "Varoqlarni ko'rsat",
-        "AI varoqlarni RASM sifatida ko'radi (dizayn, joylashuv, ustma-ust tushgan matn) — qaysilarini tanlang");
+        "Ekrandagi varoqni AIga ko'rsatish (rasm kabi biriktiriladi). Yana bossangiz — boshqa varoqlarni tanlaysiz");
       eye.setAttribute('aria-pressed', 'false');
       eye.addEventListener('click', (e) => {
         e.preventDefault();
@@ -538,7 +675,9 @@
           try { showToast("👁 Varoq tanlovi bekor qilindi"); } catch (er) {}
           return;
         }
-        openPicker();
+        const act = (typeof activeIndex === 'number' ? activeIndex : 0) + 1;
+        if (eyeSel && eyeSel.slides.indexOf(act) >= 0) openPicker();      // already there -> choose more
+        else addSlide(act);
       });
       row.appendChild(att); row.appendChild(eye);
       foot.insertBefore(row, box);
