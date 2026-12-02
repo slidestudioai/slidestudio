@@ -50,10 +50,10 @@ test('the words decide: review / suggest vs. edit', async ({ page }) => {
   await openEditor(page);
   const r = await page.evaluate(() => [
     "Shu varoqlarni ko'rib chiq: xatolarni ayt, keyin tuzatishni taklif qil.",   // the old picker text — only a suggestion
-    'dizaynni tekshir', 'посмотри слайд', 'review the slides',
+    'dizaynni tekshir', 'посмотри слайд', 'review the slides', "rasm qilib ko'r", "3-varoqni ko'r va sarlavhani qizil qil",
     'tekshir va xatolarni tuzat', "Taklif qilgan tuzatishlaringni qo'lla. Rasmlarni o'chirma.", 'sarlavhani qizil qil', "3-slaydni o'zgartir", 'fix slide 2', 'salom',
   ].map((t) => SSReview.reviewOnly(t)));
-  expect(r).toEqual([true, true, true, true, false, false, false, false, false, false]);
+  expect(r).toEqual([true, true, true, true, true, false, false, false, false, false, false, false]);
 });
 
 test('«ko\'rib chiq … taklif qil»: the slide does not change; «Tuzat» then applies it and keeps the photo', async ({ page }) => {
@@ -218,5 +218,23 @@ test('«3-varoqni ko\'rib chiq» without the button: the AI gets slide 3 and a t
   await ask(page, "3-varoqni ko'rib chiq");
   expect(((await lastTurn(page)).vision || []).map((v) => v.key)).toEqual(['slide:3']);
   await expect(page.locator('#aiChatBody .ai-msg.user').last().locator('.ss-sent-slides img')).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test('the picture model fails: the AI did not see the slide, so it may not change it', async ({ page }) => {
+  const errors = await openEditor(page);
+  await login(page);
+  await deckWithPhoto(page);
+  await page.evaluate(async () => {                                    // a slide the picture model never saw (no cached note)
+    const p = JSON.parse(slides[0].json); p.objects[1].text = 'Yangi ' + Date.now(); slides[0].json = JSON.stringify(p);
+    _lastRenderedSlideIndex = -1; await loadSlideCanvasAsync(0);
+  });
+  const before = await page.evaluate(() => { saveCurrentSlideState(); return slides[0].json; });
+  await ask(page, "1-varoqni ko'r vision-xato va sarlavhani o'zgartir");
+  const p = await lastTurn(page);
+  expect(p.vision_ask).toBe(true);
+  expect(p.review_only).toBeUndefined();                              // an edit request…
+  expect(await page.evaluate(() => slides[0].json)).toBe(before);     // …but without eyes nothing is changed
+  await expect(page.locator('#aiChatBody .ai-msg.bot').last()).not.toContainText('replace_slide');
   expect(errors).toEqual([]);
 });
