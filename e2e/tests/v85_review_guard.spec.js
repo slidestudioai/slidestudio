@@ -183,3 +183,40 @@ test('a picture the AI swapped on purpose is not brought back', async ({ page })
   expect(await pics(page)).not.toContain(7);
   expect(errors).toEqual([]);
 });
+
+test('«✅ Tuzat» may delete a picture only when the AI plan says so', async ({ page }) => {
+  const errors = await openEditor(page);
+  await deckWithPhoto(page);
+  const flags = await page.evaluate(() => [
+    SSReview.picDeletePlan('3. Mos kelmagan rasmni olib tashlash'), SSReview.picDeletePlan("2. Rasmni o'ngga surish"),
+    SSReview.picDeletePlan("Rasmlarni o'chirma")]);
+  expect(flags).toEqual([true, false, false]);
+  // a held edit from a plan that removes the photo: applied as the plan says, the photo is NOT brought back
+  await page.evaluate(async () => {
+    SSReview.begin(true, "ko'rib chiq");
+    isAiStreaming = true;
+    currentBotMsgId = appendAiChatMessage('bot', '1. Mos kelmagan rasmni olib tashlash');
+    await executeAiCommands({ actions: [{ action: 'replace_slide', slide: 1, background: '#ffffff',
+      elements: [{ type: 'text', text: 'Rasmsiz', left: 60, top: 50, width: 600, height: 52, fontSize: 40 }] }] });
+    isAiStreaming = false;
+  });
+  const bar = page.locator('#aiChatBody .ss-rv-bar').last();
+  await bar.locator('.ss-rv-apply').click();
+  await expect(bar).toHaveClass(/done/);
+  expect(await title(page)).toBe('Rasmsiz');
+  expect(await pics(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('«3-varoqni ko\'rib chiq» without the button: the AI gets slide 3 and a thumbnail shows it under the message', async ({ page }) => {
+  const errors = await openEditor(page);
+  await login(page);
+  await page.evaluate(() => {
+    while (slides.length < 3) slides.push({ json: JSON.stringify({ objects: [{ type: 'textbox', text: 'S' + (slides.length + 1), left: 80, top: 80, width: 600, fontSize: 48 }], background: '#e0f2fe' }) });
+    renderSidebar();
+  });
+  await ask(page, "3-varoqni ko'rib chiq");
+  expect(((await lastTurn(page)).vision || []).map((v) => v.key)).toEqual(['slide:3']);
+  await expect(page.locator('#aiChatBody .ai-msg.user').last().locator('.ss-sent-slides img')).toHaveCount(1);
+  expect(errors).toEqual([]);
+});

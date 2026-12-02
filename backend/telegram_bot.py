@@ -339,7 +339,7 @@ def is_greeting(text: str) -> bool:
             return all(w in _GREET_FILLER or w in _GREET_PHRASES or w in ("rahmatullohi", "barakatuh", "barakotuh",
                                                                           "va", "rahmatulloh") for w in rest)
     return False
-COUNT_RE = re.compile(r"(\d{1,2})\s*(?:ta|tadan|ta\.)?\s*[-–]?\s*(?:slayd\w*|slaid\w*|slide\w*|слайд\w*|varaq\w*|sahifa\w*|page\w*)", re.I)
+COUNT_RE = re.compile(r"(\d{1,2})\s*(?:ta|tadan|ta\.)?\s*[-–]?\s*(?:slayd\w*|slaid\w*|slide\w*|слайд\w*|var[ao]q\w*|sahifa\w*|page\w*)", re.I)
 MIN_SLIDES, MAX_SLIDES = 3, 20
 
 
@@ -2948,8 +2948,8 @@ def _theme_list() -> str:
 GEN_SYSTEM = GEN_SYSTEM.replace("__THEMES__", _theme_list())
 EDIT_SYSTEM = EDIT_SYSTEM.replace("__THEMES__", _theme_list())
 
-_NUM_A = re.compile(r"(\d{1,2})\s*[-–]?\s*(?:chi|nchi|inchi|-chi)?\s*(?:slayd\w*|slaid\w*|slide\w*|слайд\w*|varaq\w*|sahifa\w*|page\w*)", re.I)
-_NUM_B = re.compile(r"(?:slayd\w*|slaid\w*|slide\w*|слайд\w*|varaq\w*|sahifa\w*|page\w*)\s*(?:№|#|raqam\w*)?\s*(\d{1,2})\b", re.I)
+_NUM_A = re.compile(r"(\d{1,2})\s*[-–]?\s*(?:chi|nchi|inchi|-chi)?\s*(?:slayd\w*|slaid\w*|slide\w*|слайд\w*|var[ao]q\w*|sahifa\w*|page\w*)", re.I)
+_NUM_B = re.compile(r"(?:slayd\w*|slaid\w*|slide\w*|слайд\w*|var[ao]q\w*|sahifa\w*|page\w*)\s*(?:№|#|raqam\w*)?\s*(\d{1,2})\b", re.I)
 _LAST_RE = re.compile(r"\b(oxirgi|yakuniy|so'nggi|последн\w*|last)\b", re.I)
 _FIRST_RE = re.compile(r"\b(birinchi|muqova|titul|первы\w*|first|cover)\b", re.I)
 

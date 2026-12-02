@@ -237,7 +237,7 @@ _IMG_INTENT_RE = _re.compile(r"rasm|surat|image|photo|picture|foto|fon\b|banner|
                              r"mavzu\w*\s+(?:bo'?yicha|haqida|ustida)", _re.I)
 _SMALLTALK_RE = _re.compile(r"^\s*(?:salom|assalom\w*|hi|hello|hey|rahmat|raxmat|ok|okay|yaxshi|nima\s+deding|nima\s+dedi\w*|tushund\w*|qalay\w*|thanks?|привет|спасибо)\W*$", _re.I)
 
-_N_SLIDES_RE = _re.compile(r"(\d{1,2})\s*(?:ta\s*)?(?:slayd|slide|varaq|sahifa|page|слайд)", _re.IGNORECASE)
+_N_SLIDES_RE = _re.compile(r"(\d{1,2})\s*(?:ta\s*)?(?:slayd|slide|var[ao]q|sahifa|page|слайд)", _re.IGNORECASE)
 
 
 def _presearch_count(text: str, deep: bool = False) -> int:
@@ -263,7 +263,7 @@ _DECK_NEW_RE = _re.compile(
     r"|" + _DECK_NOUN + r"\s+qil\b" +                                                                               # «taqdimot qil»
     r"|" + _DECK_VERB + r"\w*\s+(?:me\s+)?(?:a\s+|an\s+|the\s+|new\s+|yangi\s+)?(?:[\w'’-]+\s+){0,2}?" + _DECK_NOUN,   # «make a (short) presentation»
     _re.I)
-_N_SLIDES_AMOUNT_RE = _re.compile(r"(\d{1,2})\s*(-?ta\s*)?(?:slayd|slide|varaq|sahifa|page|слайд)(\w*)", _re.I)
+_N_SLIDES_AMOUNT_RE = _re.compile(r"(\d{1,2})\s*(-?ta\s*)?(?:slayd|slide|var[ao]q|sahifa|page|слайд)(\w*)", _re.I)
 
 
 def _slide_amount(text: str) -> int:
@@ -310,7 +310,7 @@ _IMG_KEEP_RE = _re.compile(_MEDIA_NOUN + r"\w*\s+(?:[\w'’]+\s+){0,2}?(?:o'?chi
 _ADD_THING_RE = _re.compile(r"\b(?:qo'?sh|qo'?yib\s*ber|add|insert|добав|встав)\w*", _re.I)
 _NON_MEDIA_THING_RE = _re.compile(r"matn|text|sarlavha|title|shakl|shape|tugma|button|jadval|table|diagramma|chart|grafik|karta|card|blok|"
                                   r"ramka|frame|chiziq|line|ikonka|icon|emoji|raqam|number|havola|link|animats|animation|o'?tish|transition|"
-                                  r"slayd|slide|varaq|текст|кнопк|таблиц|диаграм|ссылк|анимац|слайд", _re.I)
+                                  r"slayd|slide|var[ao]q|текст|кнопк|таблиц|диаграм|ссылк|анимац|слайд", _re.I)
 
 
 def _turn_may_search(raw: str) -> bool:
@@ -325,8 +325,8 @@ def _turn_may_search(raw: str) -> bool:
     if _IMG_ADD_RE.search(t):
         return True
     # a new slide is created (it gets a picture by default) — «yangi slayd qo'sh», «5-slayd yarat»
-    if _re.search(r"(?:yangi|new|нов\w*)\s+(?:slayd|slide|varaq|слайд)|(?:slayd|slide|varaq|слайд)\w*\s+(?:qo'?sh|yarat|yasa|tuz|add|create|добав|созда)|"
-                  r"(?:qo'?sh|yarat|yasa|tuz|add|create|добав|созда)\w*\s+(?:\w+\s+){0,2}?(?:slayd|slide|varaq|слайд)", t, _re.I):
+    if _re.search(r"(?:yangi|new|нов\w*)\s+(?:slayd|slide|var[ao]q|слайд)|(?:slayd|slide|var[ao]q|слайд)\w*\s+(?:qo'?sh|yarat|yasa|tuz|add|create|добав|созда)|"
+                  r"(?:qo'?sh|yarat|yasa|tuz|add|create|добав|созда)\w*\s+(?:\w+\s+){0,2}?(?:slayd|slide|var[ao]q|слайд)", t, _re.I):
         return True
     if _ADD_THING_RE.search(t) and not _NON_MEDIA_THING_RE.search(t):
         return True
