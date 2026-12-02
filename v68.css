@@ -35,6 +35,13 @@
   #ssLangMenu.ss-fixed { position: fixed !important; right: auto !important; }
 }
 
+/* Tor ekran (telefon, Telegram Mini App): tugmalar sig'masa, eng kerakli — AI, asboblar, «Namoyish» — oldinda
+   ko'rinsin; sovg'a va izohlar oxirga suriladi (oldin aynan «Namoyish» va asboblar tugmasi ekrandan tashqarida qolardi) */
+@media (max-width: 420px) {
+  .header-actions::before { order: -1; }
+  .header-actions > .btn-gift, .header-actions > .btn-feedback { order: 5; }
+}
+
 /* ---------- 2. Toast pastki tugmalar (◀ 💾 ⛶ ▶ va «Shu varoq haqida yozing») ustiga tushmasin ---------- */
 @media (min-width: 769px) {
   #toastNotification { bottom: 112px !important; }

@@ -3763,7 +3763,7 @@ def _ai_inflight_release(uid: str) -> None:
 class _Turn:
     """Audit M5: mutable result of one AI turn (filled by _run_ai_turn)."""
     __slots__ = ("full_reply", "usage_meta", "stream_err", "finish_reason", "client_gone", "n_searches",
-                 "n_vision", "vision_calls")
+                 "n_vision", "vision_calls", "review_cut")
 
     def __init__(self):
         self.full_reply = ""
@@ -3774,6 +3774,29 @@ class _Turn:
         self.n_searches = 0
         self.n_vision = 0          # pictures the vision model really looked at (charged: vision.units_for)
         self.vision_calls = 0      # view_images tool calls in this turn
+        self.review_cut = None     # «ko'rib chiq / taklif qil» turn: the edits block is cut out (_ReviewCut)
+
+
+class _ReviewCut:
+    """A review-only turn («ko'rib chiq», «taklif qil») must not edit the slides: everything from the first ``` on is
+    dropped before it is streamed or stored, so no edit reaches the browser and no page is charged for it."""
+    __slots__ = ("tail", "cut")
+
+    def __init__(self):
+        self.tail = ""
+        self.cut = False
+
+    def feed(self, txt: str) -> str:
+        if self.cut or not txt:
+            return ""
+        self.tail += txt
+        i = self.tail.find("```")
+        if i >= 0:
+            out, self.tail, self.cut = self.tail[:i].rstrip(), "", True
+            return out
+        k = len(self.tail) - len(self.tail.rstrip("`"))       # a fence may be split between two chunks
+        out, self.tail = self.tail[:len(self.tail) - k], self.tail[len(self.tail) - k:]
+        return out
 
 
 # ---------------------------------------------------------------------------------------------
@@ -3782,6 +3805,12 @@ class _Turn:
 # makes the screenshots, the server fetches URLs). The vision model writes short notes; only notes reach the main AI.
 # ---------------------------------------------------------------------------------------------
 VISION_TOOL_MAX_CALLS = 2
+_REVIEW_ONLY_NOTE = (
+    "\n\n[REVIEW ONLY — the user asked to look / check / suggest, NOT to edit]\n"
+    "Do NOT output a ```json block or any actions; the slides must stay as they are. Name only problems you are sure "
+    "of (from the deck state and the picture notes). Labels such as «Slide N» bands or picture numbers (#3) are added "
+    "by the editor for you — they are NOT on the slide, never report them. Then give a short numbered fix plan and end "
+    "with one short question: should you apply it? The user can apply it with one button or by answering «ha».")
 # the view_images tool is offered only when the message is about looking at something (or pictures are being searched):
 # its schema costs tokens and a plain text edit must never pay for a look
 _wants_eyes = _vision.wants_eyes
@@ -3870,6 +3899,12 @@ async def _vision_prepass(websocket, client, t: "_Turn", data: Dict[str, Any], m
                 raise
             except Exception as _vex:
                 print(f"[VISION] pre-pass: {type(_vex).__name__}: {str(_vex)[:160]}")
+                _vb = "(the picture model could not look at the pictures now — say so if it matters)"
+            if data.get("vision_ask") and _vb.startswith("("):
+                # the user asked to LOOK and the eyes failed: never pretend to have seen the slides
+                _vb += ("\nYou did NOT see the slides this time. Tell the user in one sentence that the slide pictures "
+                        "could not be checked now and to try again later. Do not describe or invent visual problems "
+                        "and do not change any slide.")
         else:
             _vb = "(looking at pictures is switched off now — say so if the user asked to look at a picture)"
             try:
@@ -4001,6 +4036,8 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                 _topic_empty = mode not in ("plan", "generate") and _new_deck_topic(prompt or "", (data or {}).get("deck_state") or (data or {}).get("slide_context"))
                 _new_deck = _topic_empty and not _one_slide
                 _may_search = mode == "generate" or _topic_empty or _turn_may_search(prompt or "")
+                if (data or {}).get("review_only") and mode not in ("plan", "generate"):
+                    _may_search = False          # a review only talks: no picture search (each search costs the user)
                 tools_on = bool(_search_images_sync) and model != "deepseek-reasoner" and mode != "plan" and _may_search
                 if not _may_search and mode not in ("plan", "generate") and messages:
                     messages[-1] = {"role": "user", "content": (messages[-1].get("content") or "") + _EDIT_NO_NEW_MEDIA_NOTE}
@@ -4030,6 +4067,10 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                     except Exception as _pe:
                         print(f"[DEEP-IMG] {type(_pe).__name__}: {str(_pe)[:80]}")
                 await _vision_prepass(websocket, client, t, data, mode, prompt, uid, messages)   # AI «ko'zi»
+                if (data or {}).get("review_only") and mode != "generate" and messages:
+                    # «ko'rib chiq / ayt / taklif qil»: the user asked for an opinion, not for edits
+                    messages[-1] = {"role": "user", "content": (messages[-1].get("content") or "") + _REVIEW_ONLY_NOTE}
+                    t.review_cut = _ReviewCut()
                 _vis_tool_on = (_vision.available() and model != "deepseek-reasoner" and mode not in ("plan", "generate")
                                 and not _new_deck and bool((data or {}).get("vision_capable"))
                                 and (tools_on or _wants_eyes(prompt or "")))
@@ -4100,6 +4141,8 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                                                 except (WebSocketDisconnect, RuntimeError):
                                                     raise WebSocketDisconnect()
                                         txt = getattr(delta, "content", None) if delta else None
+                                        if txt and t.review_cut is not None:
+                                            txt = t.review_cut.feed(txt)
                                         if txt:
                                             if sep_pending and txt.strip():
                                                 sep_pending = False
@@ -4174,7 +4217,8 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                                 a = {}
                             q_ = str(a.get("query") or "").strip()
                             kind_ = _tool_search_kind(q_, a.get("kind"))
-                            if c["name"] == "search_images" and q_ and t.n_searches < MAX_SEARCHES_PER_TURN:
+                            # only when the tool was offered this turn (a review turn offers no search: it costs the user)
+                            if c["name"] == "search_images" and q_ and tools_on and t.n_searches < MAX_SEARCHES_PER_TURN:
                                 t.n_searches += 1
                                 _job_of[i] = len(_jobs)
                                 _jobs.append((q_, kind_))

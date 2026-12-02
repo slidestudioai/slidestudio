@@ -83,7 +83,7 @@ test('kompyuter: slayd o\'ngdagi zoom tugmalari ostida qolmaydi (AI panel ochiq,
 
 test.describe('telefon', () => {
   test.use({ viewport: { width: 340, height: 720 }, isMobile: true, hasTouch: true });
-  test('yuqori panel sig\'masa suriladi va oxirgi tugma (Namoyish) ko\'rinadi', async ({ page }) => {
+  test('yuqori panel sig\'masa suriladi; Namoyish oldinda, sovg\'a/izohlar oxirida, surilganda ko\'rinadi', async ({ page }) => {
     await openEditor(page);
     const r = await page.evaluate(async () => {
       document.body.classList.remove('ss-auth-out'); document.body.classList.add('ss-auth-in');
@@ -91,14 +91,17 @@ test.describe('telefon', () => {
       await new Promise((res) => setTimeout(res, 300));
       const bar = document.querySelector('.header-actions');
       bar.style.scrollBehavior = 'auto';
-      const before = document.querySelector('.btn-slideshow').getBoundingClientRect().right;
+      const show = document.querySelector('.btn-slideshow').getBoundingClientRect().left;
+      const gift = document.querySelector('.btn-gift').getBoundingClientRect().left;
+      const before = document.querySelector('.btn-feedback').getBoundingClientRect().right;
       bar.scrollLeft = 10000;
       await new Promise((res) => setTimeout(res, 300));
-      const after = document.querySelector('.btn-slideshow').getBoundingClientRect().right;
-      return { overflowX: getComputedStyle(bar).overflowX, before, after, vw: innerWidth, cls: bar.className };
+      const after = document.querySelector('.btn-feedback').getBoundingClientRect().right;
+      return { overflowX: getComputedStyle(bar).overflowX, before, after, vw: innerWidth, cls: bar.className, show, gift };
     });
     expect(r.overflowX).toBe('auto');
-    expect(r.before).toBeGreaterThan(r.vw);           // avval ekrandan tashqarida
+    expect(r.show).toBeLessThan(r.gift);              // tor ekranda «Namoyish» sovg'adan oldin
+    expect(r.before).toBeGreaterThan(r.vw);           // oxirgi tugma avval ekrandan tashqarida
     expect(r.after).toBeLessThanOrEqual(r.vw);        // surilgach ko'rinadi
     expect(r.cls).toContain('ss-more-left');
   });
