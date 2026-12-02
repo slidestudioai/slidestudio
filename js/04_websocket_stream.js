@@ -2236,7 +2236,7 @@
     function detectMultiSlideRequest(text) {
       if (!text) return 0;
       const t = String(text).toLowerCase();
-      const m = t.match(/(\d{1,2})\s*(?:ta\s*)?(?:slayd|slide|varaq|bet)/);
+      const m = t.match(/(\d{1,2})\s*(?:ta\s*)?(?:slayd|slide|var[ao]q|bet)/);
       if (m) {
         const n = parseInt(m[1], 10);
         if (n >= 2 && n <= 30) return n;

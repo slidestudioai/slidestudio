@@ -23,6 +23,10 @@
   const SUGGEST_RE = /taklif|maslahat|suggest|предлож|совет|o['‘’ʻ`]?zgartirma|tegma|hech narsa(ni)? o['‘’ʻ`]?zgartirma|don'?t change|не меняй|не изменяй/i;
   const APPLY_RE = /qo['‘’ʻ`]?lla(?!ma)|\bapply\b|примени/i;
   const DELETE_RE = /o['‘’ʻ`]?chir(?!ma)|olib\s*tashla(?!ma)|\bdelete\b|\bremove\b|удали|убери/i;
+  // the AI's own plan says a picture goes away («3. Rasmni olib tashlash») -> applying that plan may delete it
+  const PIC = "(rasm|surat|gif|image|picture|photo|картин|фото)";
+  const DEL = "(o['‘’ʻ`]?chir(?!ma)|olib\\s*tashla(?!ma)|delete|remove|удал|убер)";
+  const PIC_DEL_RE = new RegExp(PIC + "[^.\\n]{0,50}" + DEL + "|" + DEL + "[^.\\n]{0,50}" + PIC, 'i');
 
   function reviewOnly(text) {
     const t = String(text || '');
@@ -34,6 +38,8 @@
 
   let cur = { on: false, list: [], sigs: new Set(), prompt: '' };
   let lastPrompt = '';
+  let allowDel = false;                 // this turn may delete pictures (the user or the plan being applied says so)
+  let nextAllowDel = false;             // set by «✅ Tuzat» for the turn it starts
   let watch = null;
 
   function sig(a) {
@@ -66,8 +72,10 @@
         '<button type="button" class="ss-rv-skip">Kerak emas</button></div>';
       bar.querySelector('.ss-rv-apply').addEventListener('click', async () => {
         bar.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+        const keep = allowDel;
         try {
           state.applying = true;
+          allowDel = PIC_DEL_RE.test(planText(host));
           await window.executeAiCommands({ actions: list });
           try { if (typeof saveCurrentSlideState === 'function') saveCurrentSlideState(); } catch (e) {}
           bar.classList.add('done');
@@ -75,22 +83,28 @@
         } catch (e) {
           toast("Tuzatishni qo'llab bo'lmadi", 'error');
           bar.querySelectorAll('button').forEach((b) => { b.disabled = false; });
-        } finally { state.applying = false; }
+        } finally { state.applying = false; allowDel = keep; }
       });
       bar.querySelector('.ss-rv-skip').addEventListener('click', () => bar.remove());
     } else {
       bar.innerHTML = '<span>Varoqlar o\'zgarmadi. Taklif yoqsa:</span>' +
         '<div class="ss-rv-btns"><button type="button" class="ss-rv-apply">✅ Tuzat</button></div>';
       bar.querySelector('.ss-rv-apply').addEventListener('click', () => {
+        nextAllowDel = PIC_DEL_RE.test(planText(host));
         bar.remove();
         const l = (window.SSI18n && SSI18n.lang) || 'uz';
-        sendPrompt(l === 'ru' ? 'Примени предложенные исправления. Сохрани все картинки.'
-          : l === 'en' ? 'Apply the fixes you suggested. Keep all pictures.'
-          : "Taklif qilgan tuzatishlaringni qo'lla. Rasmlarni o'chirma.");
+        sendPrompt(l === 'ru' ? 'Примени предложенные исправления.'
+          : l === 'en' ? 'Apply the fixes you suggested.'
+          : "Taklif qilgan tuzatishlaringni qo'lla.");
       });
     }
     const body = host.querySelector('.msg-text') ? host.querySelector('.msg-text').parentNode : host;
     body.appendChild(bar);
+  }
+
+  function planText(host) {
+    const t = host && host.querySelector('.msg-text');
+    return String((t || host || {}).innerText || '');
   }
 
   function finish(state, host) {
@@ -105,6 +119,8 @@
 
   function begin(on, prompt) {
     lastPrompt = String(prompt || '');
+    allowDel = DELETE_RE.test(lastPrompt) || nextAllowDel;
+    nextAllowDel = false;
     if (watch) { clearInterval(watch); watch = null; }
     cur = { on: !!on, list: [], sigs: new Set(), prompt: lastPrompt, done: false };
     if (!on) return;
@@ -132,7 +148,7 @@
     const acts = commands.filter((c) => c && c.action);
     const rebuild = acts.some((c) => c.action === 'reset_deck' || c.action === 'delete_extra_slides');
     const reps = acts.filter((c) => c.action === 'replace_slide');
-    if (rebuild || !reps.length || DELETE_RE.test(lastPrompt) || typeof slides === 'undefined') return run();
+    if (rebuild || !reps.length || allowDel || typeof slides === 'undefined') return run();
     const before = new Map();
     reps.forEach((c) => {
       let idx = ((c.slide != null ? +c.slide : ((typeof activeIndex === 'number' ? activeIndex : 0) + 1)) || 1) - 1;
@@ -203,5 +219,5 @@
     const iv = setInterval(() => { if (install() || ++n > 40) clearInterval(iv); }, 250);
   }
 
-  window.SSReview = { reviewOnly, begin, _state: () => cur };
+  window.SSReview = { reviewOnly, begin, picDeletePlan: (t) => PIC_DEL_RE.test(String(t || '')), _state: () => cur };
 })();

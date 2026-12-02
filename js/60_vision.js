@@ -102,9 +102,9 @@
   function lookIntent(t) { return LOOK_RE.test(String(t || '')); }
   function mentionedSlides(t) {
     t = String(t || '');
-    if (/(hamma|barcha|butun|har bir)\s+(slayd|varaq)|all\s+(the\s+)?slides|every\s+slide|все\s+слайд|каждый\s+слайд/i.test(t)) return 'all';
+    if (/(hamma|barcha|butun|har bir)\s+(slayd|var[ao]q)|all\s+(the\s+)?slides|every\s+slide|все\s+слайд|каждый\s+слайд/i.test(t)) return 'all';
     const out = new Set();
-    const re = /(\d{1,2})\s*-?\s*(?:chi\s*)?(?:slayd|varaq|slide|слайд)|(?:slayd|varaq|slide|слайд)\w*\s*(?:№|#)?\s*(\d{1,2})/gi;
+    const re = /(\d{1,2})\s*-?\s*(?:chi\s*)?(?:slayd|var[ao]q|slide|слайд)|(?:slayd|var[ao]q|slide|слайд)\w*\s*(?:№|#)?\s*(\d{1,2})/gi;
     let m;
     while ((m = re.exec(t))) { const n = +(m[1] || m[2]); if (n > 0) out.add(n); }
     return Array.from(out);
@@ -345,11 +345,13 @@
       if (payload.mode === 'generate') return origSend.call(this, payload);
       let p;
       try { p = plan(payload); } catch (e) { p = { want: [] }; }
-      const shown = eyeSel ? eyeSel.slides.slice() : null;
+      // the slides the AI will look at — chosen by the user or found in the words («3-varoqni ko'rib chiq»)
+      let shown = eyeSel ? eyeSel.slides.slice() : [];
+      if (!shown.length) (p.want || []).forEach((w) => { if (w.kind === 'slide') shown.push(w.slide); else if (w.kind === 'sheet') shown = shown.concat(w.slides); });
       eyeOnce = false;
       setEye(false);
       setSel(null);
-      if (shown) markSent(shown);
+      if (shown.length) markSent(shown);
       if (!p.want.length) return origSend.call(this, payload);
       if (typeof isSocketReady === 'function' && !isSocketReady()) return origSend.call(this, payload);   // shows the usual error
       const self = this;
