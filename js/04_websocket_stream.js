@@ -114,6 +114,20 @@
         // v62: when the answer is finished nothing «in progress» may stay
         thinkingFinal: function () { finishThink(true); },
         reset: function () { chip = null; active = 0; searchCount = 0; window._aiSearchBreakRaw = null; },
+        // «To'xtatish»: no row may keep spinning «qidirilmoqda…» and the bottom status goes away
+        stopAll: function () {
+          active = 0;
+          document.querySelectorAll('.ai-search-row.searching').forEach(function (r) {
+            r.classList.remove('searching');
+            r.classList.add('none');
+            const ic = r.querySelector('.material-symbols-outlined');
+            if (ic) { ic.textContent = 'block'; ic.classList.remove('spin'); }
+            const tx = r.querySelector('.asr-text');
+            if (tx) tx.textContent = '«' + (r.dataset.q || '') + '» — qidiruv to\'xtatildi';
+          });
+          try { setMediaSearchStatus(null); } catch (e) {}
+          finishThink(true);
+        },
         chipEl: function () { return chip && chip.isConnected ? chip : null; },
       };
     })();
@@ -319,9 +333,11 @@
             try { if (typeof bumpAiWatchdog === 'function') bumpAiWatchdog(); } catch (e) {}
             clientAiSearch(data);
           } else if (data.type === 'search_start') {
+            if (!isAiStreaming) return;                 // a late row of a stopped / finished answer
             try { if (typeof bumpAiWatchdog === 'function') bumpAiWatchdog(); } catch (e) {}
-            _ssSearchUi(function () { AiSearchUI.start(data.query, data.kind, data.n); });
+            _ssSearchUi(function () { if (isAiStreaming) AiSearchUI.start(data.query, data.kind, data.n); });
           } else if (data.type === 'search_done') {
+            if (!isAiStreaming) return;
             try { if (typeof bumpAiWatchdog === 'function') bumpAiWatchdog(); } catch (e) {}
             _ssSearchUi(function () { AiSearchUI.done(data.query, data.kind, data.count); });
           } else if (data.type === 'vision_request' || data.type === 'vision_start' || data.type === 'vision_notes') {
@@ -2049,6 +2065,8 @@
       }
       isAiStreaming = false;
       isAiApplyingCommands = false;
+      _ssSearchUiQ.length = 0;                          // queued search rows of this answer are dropped
+      try { AiSearchUI.stopAll(); } catch (e) {}
       if (twoPassState) twoPassState = null;
       try { if (typeof ssDropPlaceholder === 'function' && ssDropPlaceholder()) { renderSidebar(); updateSlideCounterUI(); loadSlideCanvasAsync(activeIndex).catch(function () {}); } } catch (e) {}
       _streamCtx = null;

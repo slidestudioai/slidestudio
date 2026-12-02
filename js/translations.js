@@ -130,6 +130,8 @@ window.SS_I18N = {
     "Varoq tanlanmagan": ["Слайды не выбраны", "No slides chosen"],
     "(birinchi 40 ta)": ["(первые 40)", "(first 40)"],
     "Tayyor": ["Готово", "Done"],
+    "Tanlovni bekor qilish": ["Отменить выбор", "Clear selection"],
+    "👁 Varoq tanlovi bekor qilindi": ["👁 Выбор слайдов отменён", "👁 Slide selection cleared"],
     "Ko'rib chiq": ["Проверить", "Check now"],
     "👁 Keyingi xabarda AI tanlangan varoqlarni ko'radi": ["👁 В следующем сообщении AI увидит выбранные слайды", "👁 With the next message the AI sees the chosen slides"],
     "AI uchun rasm biriktirish (yoki Ctrl+V / rasmni shu yerga tashlang) — AI uni ko'radi": ["Прикрепить картинку для AI (или Ctrl+V / перетащите сюда) — AI её увидит", "Attach a picture for the AI (or Ctrl+V / drop it here) — the AI will see it"],

@@ -153,7 +153,10 @@
   // no balance spent, no sign-in needed); anything else goes on to the AI exactly as before.
   function busy() { try { return !!isAiStreaming; } catch (e) { return false; } }
   function hasImages() {
-    try { return (uploadedImagesStore || []).some(function (i) { return i.type === 'ai' && !i.sent; }) || (pendingImagesStore || []).length > 0; } catch (e) { return false; }
+    try {
+      if (window.SSVision && SSVision.armed && SSVision.armed()) return true;      // «👁 Varoqlarni ko'rsat» chosen
+      return (uploadedImagesStore || []).some(function (i) { return i.type === 'ai' && !i.sent; }) || (pendingImagesStore || []).length > 0;
+    } catch (e) { return false; }
   }
   function local(inputId, clear) {
     var cont = false;
@@ -185,15 +188,25 @@
     if (!span) return;
     var body = document.getElementById('aiChatBody'), pos = 0, timer = null, done = false;
     var chars = Array.from(full);                                  // emoji-safe
-    var think = 380 + Math.floor(Math.random() * 320);
-    var tick = Math.max(14, Math.min(32, Math.floor(1500 / Math.max(1, chars.length / 3))));
+    // like the real AI stream: «💭 ...» for about a second, then word-sized pieces every few tens of ms
+    // (before: 0.4–0.7 s and 1–4 LETTERS per step — slow, letter by letter, so it looked fake)
+    var think = 850 + Math.floor(Math.random() * 650);
+    var tick = 28;
+    function nextPos(p) {
+      var words = 1 + Math.floor(Math.random() * 3), q = p;
+      while (words > 0 && q < chars.length) {
+        q++;
+        if (q < chars.length && /\s/.test(chars[q]) && !/\s/.test(chars[q - 1])) words--;
+      }
+      return Math.min(chars.length, q + 1);
+    }
     function show() {
       span.innerText = chars.slice(0, pos).join('');
       if (body && body.scrollHeight - body.scrollTop - body.clientHeight < 120) body.scrollTop = body.scrollHeight;
     }
     function step() {
       if (done) return;
-      pos = Math.min(chars.length, pos + 1 + Math.floor(Math.random() * 4));    // 1–4 characters, like tokens
+      pos = nextPos(pos);                                                        // 1–3 words, like tokens
       show();
       if (pos >= chars.length) return finish();
       timer = setTimeout(step, tick + Math.floor(Math.random() * tick));

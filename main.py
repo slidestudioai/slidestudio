@@ -3301,7 +3301,9 @@ async def _search_batch(websocket, jobs: List[Tuple[str, str]], client_search: b
             idx = {t: i for i, t in enumerate(tasks)}
             pending = set(tasks)
             while pending:
-                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                if getattr(websocket, "cancelled", lambda: False)():      # «To'xtatish»: stop searching at once
+                    break
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED, timeout=0.5)
                 for t in done:
                     i = idx[t]
                     try:
@@ -3312,6 +3314,8 @@ async def _search_batch(websocket, jobs: List[Tuple[str, str]], client_search: b
                     q, k = jobs[i]
                     await ev({"type": "search_done", "query": q, "kind": k, "count": len(results[i])})
         for i, (q, k) in enumerate(jobs if stagger else []):
+            if getattr(websocket, "cancelled", lambda: False)():
+                break
             await ev({"type": "search_start", "query": q, "kind": k, "n": n0 + i + 1})
             t0 = time.monotonic()
             try:

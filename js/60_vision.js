@@ -320,7 +320,8 @@
     }
   }
   window.SSVision = { onMessage, lookIntent, mentionedSlides, mentionedImages, notesForPayload, plan, capture, groupSlides,
-                      parseSlideList, renderSheet, setSel: (s) => setSel(s), openPicker: () => openPicker(), _notes: () => notes };
+                      parseSlideList, renderSheet, setSel: (s) => setSel(s), openPicker: () => openPicker(), armed: () => armed(),
+                      _notes: () => notes };
 
   // ------------------------------------------------------------------ every AI message goes through here
   const origSend = window.sendOverSocket;
@@ -410,9 +411,11 @@
     if (t) {
       t.innerHTML = eyeSel
         ? '<b>' + eyeSel.slides.length + '</b> <span>ta varoq</span> · <b>' + groupSlides(eyeSel.slides, eyeSel.per).length + '</b> <span>rasm</span>'
+          + ' <i class="ss-chip-x" role="button" title="Tanlovni bekor qilish" aria-label="Tanlovni bekor qilish">×</i>'
         : "<span>Varoqlarni ko'rsat</span>";
     }
   }
+  function armed() { return !!eyeSel || eyeOnce; }
   function openPicker() {
     const total = arr(slides).length;
     if (!total) return;
@@ -436,7 +439,8 @@
       '<div class="ss-ep-per"><span>1 ta rasmga:</span><span class="ss-ep-segs"></span></div>' +
       '<div class="ss-ep-hint">Bir rasmga ko\'p varoq — arzonroq, lekin mayda yozuvlar kamroq ko\'rinadi. Tavsiya: 4.</div>' +
       '<div class="ss-ep-cost"></div>' +
-      '<div class="ss-ep-btns"><button type="button" class="ss-ep-ok">Tayyor</button>' +
+      '<div class="ss-ep-btns">' + (eyeSel ? '<button type="button" class="ss-ep-clear">Tanlovni bekor qilish</button>' : '') +
+      '<button type="button" class="ss-ep-ok">Tayyor</button>' +
       '<button type="button" class="ss-ep-go">Ko\'rib chiq</button></div></div>';
     const grid = box.querySelector('.ss-ep-grid');
     arr(slides).forEach((s, i) => {
@@ -493,6 +497,11 @@
       try { showToast("👁 Keyingi xabarda AI tanlangan varoqlarni ko'radi"); } catch (e) {}
       try { document.getElementById('aiSidebarInput').focus(); } catch (e) {}
     });
+    const clr = box.querySelector('.ss-ep-clear');
+    if (clr) clr.addEventListener('click', () => {
+      setSel(null); closePicker();
+      try { showToast("👁 Varoq tanlovi bekor qilindi"); } catch (e) {}
+    });
     box.querySelector('.ss-ep-go').addEventListener('click', () => {
       arm();
       const inp = document.getElementById('aiSidebarInput');
@@ -522,7 +531,15 @@
       const eye = chip('eyeBtnSidebar', 'visibility', "Varoqlarni ko'rsat",
         "AI varoqlarni RASM sifatida ko'radi (dizayn, joylashuv, ustma-ust tushgan matn) — qaysilarini tanlang");
       eye.setAttribute('aria-pressed', 'false');
-      eye.addEventListener('click', (e) => { e.preventDefault(); openPicker(); });
+      eye.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (e.target && e.target.closest && e.target.closest('.ss-chip-x')) {      // × — cancel the chosen slides
+          setSel(null);
+          try { showToast("👁 Varoq tanlovi bekor qilindi"); } catch (er) {}
+          return;
+        }
+        openPicker();
+      });
       row.appendChild(att); row.appendChild(eye);
       foot.insertBefore(row, box);
     }
