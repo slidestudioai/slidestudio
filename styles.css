@@ -304,6 +304,8 @@
     .ss-ep-adv { border-top: 1px solid #eee; padding-top: 8px; }
     .ss-ep-adv > summary { cursor: pointer; color: #5f6368; font-size: 12.5px; margin-bottom: 8px; }
     .ss-ep-adv[open] { display: flex; flex-direction: column; gap: 10px; }
+    .chat-img-box { position: relative; display: inline-block; line-height: 0; }
+    .chat-img-num { position: absolute; left: 4px; top: 4px; background: rgba(17,24,39,.82); color: #fff; font-size: 11px; font-weight: 700; line-height: 1.4; padding: 0 5px; border-radius: 5px; pointer-events: none; }
     .ss-slide-previews { display: flex; flex-direction: column; gap: 4px; padding: 6px; background: #f3e8ff; border-radius: 10px; flex-shrink: 0; }
     .ss-slide-previews[hidden] { display: none; }
     .ss-sp-row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; padding-top: 2px; }

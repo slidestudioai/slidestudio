@@ -1327,7 +1327,17 @@
           const imgN = (imgObj.globalNum != null ? imgObj.globalNum : imgObj.number);
           imgEl.title = imgN != null ? `#${imgN}-rasm` : 'Rasm';
           imgEl.onclick = () => openFullImageViewer(imgObj.base64 || imgObj.src);
-          imgWrap.appendChild(imgEl);
+          // the number is always visible (before: only as a hover title, so on a phone nobody saw «#3»)
+          const box = document.createElement('span');
+          box.className = 'chat-img-box';
+          box.appendChild(imgEl);
+          if (imgN != null) {
+            const badge = document.createElement('b');
+            badge.className = 'chat-img-num';
+            badge.textContent = '#' + imgN;
+            box.appendChild(badge);
+          }
+          imgWrap.appendChild(box);
         });
         msgDiv.appendChild(imgWrap);
       }

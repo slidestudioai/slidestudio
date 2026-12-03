@@ -219,8 +219,10 @@ def build_system_prompt() -> str:
 
 try:
     from backend.image_search import search_images as _search_images_sync
+    from backend.image_search import usable as _img_search_usable
 except Exception as _is_err:
     _search_images_sync = None
+    _img_search_usable = lambda _x: True    # noqa: E731
     print(f"[IMG-SEARCH] yuklanmadi: {_is_err}")
 
 MAX_TOOL_ROUNDS = 4
@@ -228,6 +230,12 @@ MAX_SEARCHES_PER_TURN = 10
 
 import re as _re
 _DSML_RE = _re.compile(r"DSML|invoke\s+name|tool_call|function_calls", _re.I)
+# the AI says it changes / will change the slides («to'g'rilayman», «qo'ydim», «I'll fix», «исправлю») — then actions must follow
+_PROMISED_EDIT_RE = _re.compile(
+    r"\b(?:\w*(?:la|ir|t|qil|qo'y|qo‘y|qoy|sur|yoz|o'chir|joyla|tekisla|almashtir|kattalashtir|kichrayt)"
+    r"(?:ayman|yman|aman|amiz|dim|dik|ib\s+(?:beraman|qo'yaman|qo‘yaman|chiqaman)))\b"
+    r"|\b(?:i\s*(?:will|'ll)|let me|i(?:'ve| have))\s+(?:now\s+)?(?:fix|change|update|move|make|add|place|rebuild|redo|apply)"
+    r"|(?:исправлю|исправил|сделаю|сделал|переделаю|поменяю|изменю|изменил|добавлю|размещу)", _re.I)
 from backend.services.prompt_builder import _NO_TOOLS_NOTE  # noqa: E402  (Audit M5: moved)
 _NO_IMG_RE = _re.compile(r"rasmsiz|rasm\s*(?:kerak\s*emas|qo'?yma|siz)|without\s+images?|no\s+images?|без\s+(?:картин|изображ|фото)", _re.I)
 _IMG_CTX_RE = _re.compile(r"slayd|slide|taqdimot|rasm|image|photo|foto|fon\b|banner|презент|слайд|изображ|картин", _re.I)
@@ -3322,7 +3330,8 @@ async def _search_batch(websocket, jobs: List[Tuple[str, str]], client_search: b
                 r = await tasks[i]
             except Exception:
                 r = []
-            results[i] = r if isinstance(r, list) else []
+            # paid stock previews (freepik premium, shutterstock…) never load on a slide: they are not offered at all
+            results[i] = [x for x in r if _img_search_usable(x)] if isinstance(r, list) else []
             if stagger:                                    # «birma-bir» ko'rinishi: har qator kamida stagger turadi
                 left = stagger - (time.monotonic() - t0)
                 if left > 0:
@@ -3777,6 +3786,25 @@ class _Turn:
         self.review_cut = None     # «ko'rib chiq / taklif qil» turn: the edits block is cut out (_ReviewCut)
 
 
+def _no_actions_nudge(round_text: str, t: "_Turn", mode: str) -> Optional[List[dict]]:
+    """An answer with no ```json that either wrote a tool call as text (DSML) or only promised an edit
+    («…to'g'rilab, tekislayman») changed nothing: ask once more for the actions. None = the answer is fine."""
+    txt = round_text or ""
+    if "```" in txt or t.review_cut is not None or mode in ("plan", "generate"):
+        return None
+    if _DSML_RE.search(txt):
+        print("[AI] DSML/tool matni — qayta so'raladi")
+        return [{"role": "assistant", "content": _DSML_RE.split(txt)[0].strip()[:1500] or "Rasmlar tayyor."},
+                {"role": "user", "content": "Tool mavjud emas. Rasm kerak bo'lsa [TAYYOR RASMLAR] dagi URL'dan foydalaning, bo'lmasa "
+                                            "rasmsiz yozing. Hozir FAQAT bitta ```json blok bilan javob bering (actions bilan), qidirishni eslatmang."}]
+    if _PROMISED_EDIT_RE.search(txt):
+        print("[AI] o'zgartirish va'da qilindi, actions yo'q — qayta so'raladi")
+        return [{"role": "assistant", "content": txt.strip()[:1500]},
+                {"role": "user", "content": "Siz o'zgartirishni faqat aytdingiz, lekin actions yozmadingiz — slaydlar o'zgarmadi. "
+                                            "Hozir aytganingizni bajaring: FAQAT bitta ```json blok (actions bilan), matnni takrorlamang."}]
+    return None
+
+
 class _ReviewCut:
     """A review-only turn («ko'rib chiq», «taklif qil») must not edit the slides: everything from the first ``` on is
     dropped before it is streamed or stored, so no edit reaches the browser and no page is charged for it."""
@@ -4189,13 +4217,10 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                                     continue
                         finally:
                             await _close_ai_stream(stream)
-                        if not calls and model == "deepseek-reasoner" and not _dsml_retried and _DSML_RE.search(round_text or "") and "```json" not in (round_text or ""):
-                            _dsml_retried = True           # model mavjud bo'lmagan tool'ni chaqirmoqchi bo'ldi — JSON'siz to'xtab qolmasin
-                            print("[DEEP] DSML/tool matni — qayta so'raladi")
-                            msgs = list(msgs) + [
-                                {"role": "assistant", "content": _DSML_RE.split(round_text)[0].strip()[:1500] or "Rasmlar tayyor."},
-                                {"role": "user", "content": "Tool mavjud emas. Rasm kerak bo'lsa [TAYYOR RASMLAR] dagi URL'dan foydalaning, bo'lmasa rasmsiz yozing. "
-                                                            "Hozir FAQAT bitta ```json blok bilan javob bering (actions bilan), qidirishni eslatmang."}]
+                        _nudge = None if (calls or _dsml_retried) else _no_actions_nudge(round_text, t, mode)
+                        if _nudge:                     # the AI only SAID it would edit (or wrote a tool call as text)
+                            _dsml_retried = True
+                            msgs = list(msgs) + _nudge
                             sep_pending = True
                             continue
                         if not calls:

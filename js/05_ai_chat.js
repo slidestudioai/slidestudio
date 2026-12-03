@@ -46,9 +46,14 @@
       const slideImagesContext = uploadedImagesStore
         .filter(i => i.type === 'slide')
         .map(i => ({ number: i.globalNum, tag: `#${i.globalNum}-rasm`, width: i.width, height: i.height }));
-      const aiImagesContext = attachedImagesList.map(i => ({
-        number: i.globalNum, tag: `#${i.globalNum}-rasm`, width: i.width, height: i.height
-      }));
+      // every picture attached for the AI and not placed on a slide yet — also the ones sent with an EARLIER message
+      // («rasm qanday?» … then «endi shuni qo'y»): before, only this message's pictures were listed, so the AI did
+      // not know #N existed any more and could not place it
+      const aiImagesContext = uploadedImagesStore
+        .filter(i => i.type === 'ai' && i.globalNum != null && (attachedImagesList.includes(i) || !findObjectByImageNumber(i.globalNum)))
+        .slice(-8)
+        .map(i => Object.assign({ number: i.globalNum, tag: `#${i.globalNum}-rasm`, width: i.width, height: i.height },
+          attachedImagesList.includes(i) ? {} : { attached_earlier: true }));
       const pendingImagesContext = getPendingImagesMeta();
       const deckMap = extractDeckStateMap();
       const visual = collectVisualContext();

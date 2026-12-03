@@ -163,11 +163,38 @@
     });
     const r = await run();
     if (!before.size) return r;
+    // the AI often rebuilds a slide and puts its picture in with a LATER action (place_image_url, add_gif…):
+    // while it is still answering, only remember what was there; decide when the answer has ended
+    before.forEach((pics, idx) => {
+      const had = pending.get(idx);
+      pending.set(idx, had ? had.concat(pics.filter((o) => !had.some((h) => picKey(h) === picKey(o)))) : pics);
+    });
+    if (streaming() || aiBusy()) { watchPending(); return r; }
+    await restorePending();
+    return r;
+  }
+  const pending = new Map();            // slide index -> pictures it had before an AI rebuild in this answer
+  let pendWatch = null;
+  function aiBusy() { try { return !!isAiApplyingCommands; } catch (e) { return false; } }
+  function watchPending() {
+    if (pendWatch) return;
+    const t0 = Date.now();
+    pendWatch = setInterval(() => {
+      if ((streaming() || aiBusy()) && Date.now() - t0 < 300000) return;
+      clearInterval(pendWatch); pendWatch = null;
+      restorePending();
+    }, 400);
+  }
+  async function restorePending() {
+    if (!pending.size) return;
+    const todo = new Map(pending);
+    pending.clear();
+    try { if (typeof saveCurrentSlideState === 'function') saveCurrentSlideState(); } catch (e) {}
     // pictures that are still somewhere in the deck were moved on purpose
     const present = new Set();
     for (let i = 0; i < slides.length; i++) objsOf(i).filter(isPic).forEach((o) => present.add(picKey(o)));
     let fixedActive = false;
-    before.forEach((pics, idx) => {
+    todo.forEach((pics, idx) => {
       if (!slides[idx]) return;
       // a new picture on the slide = the AI swapped it on purpose («rasmni almashtir»): leave it as it is
       if (objsOf(idx).some(isPic)) return;
@@ -190,7 +217,6 @@
       if (fixedActive && typeof loadSlideCanvasAsync === 'function') { _lastRenderedSlideIndex = -1; await loadSlideCanvasAsync(activeIndex); _lastRenderedSlideIndex = activeIndex; }
       if (typeof renderSidebar === 'function') renderSidebar();
     } catch (e) {}
-    return r;
   }
 
   // ------------------------------------------------------------------ the gate (outermost wrapper)

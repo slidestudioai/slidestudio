@@ -238,3 +238,37 @@ test('the picture model fails: the AI did not see the slide, so it may not chang
   await expect(page.locator('#aiChatBody .ai-msg.bot').last()).not.toContainText('replace_slide');
   expect(errors).toEqual([]);
 });
+
+test('rebuild first, new picture in a later action: only the new picture stays (the old one is not brought back)', async ({ page }) => {
+  const errors = await openEditor(page);
+  await deckWithPhoto(page);
+  await page.evaluate(async () => {
+    SSReview.begin(false, 'rasmni yangisiga almashtir');
+    isAiStreaming = true;                                              // the answer is still coming
+    await executeAiCommands({ actions: [{ action: 'replace_slide', slide: 1, background: '#ffffff',
+      elements: [{ type: 'text', text: 'Yangi', left: 60, top: 50, width: 400, height: 52, fontSize: 40 }] }] });
+    const cv = document.createElement('canvas'); cv.width = 40; cv.height = 30; cv.getContext('2d').fillRect(0, 0, 40, 30);
+    await executeAiCommands({ actions: [{ action: 'place_image_url', slide: 1, url: cv.toDataURL('image/png'), left: 520, top: 140, width: 360, height: 270 }] });
+    isAiStreaming = false;
+    await new Promise((r) => setTimeout(r, 1200));
+  });
+  const imgs = await page.evaluate(() => { saveCurrentSlideState(); return (JSON.parse(slides[0].json).objects || []).filter((o) => o.type === 'image').length; });
+  expect(imgs).toBe(1);
+  expect(await pics(page)).not.toContain(7);
+  expect(errors).toEqual([]);
+});
+
+test('rebuild without any picture during an answer: the photo comes back when the answer ends', async ({ page }) => {
+  const errors = await openEditor(page);
+  await deckWithPhoto(page);
+  await page.evaluate(async () => {
+    SSReview.begin(false, 'sarlavhani kattalashtir');
+    isAiStreaming = true;
+    await executeAiCommands({ actions: [{ action: 'replace_slide', slide: 1, background: '#ffffff',
+      elements: [{ type: 'text', text: 'Katta', left: 60, top: 50, width: 400, height: 52, fontSize: 48 }] }] });
+    isAiStreaming = false;
+    await new Promise((r) => setTimeout(r, 1200));
+  });
+  expect(await pics(page)).toEqual([7]);
+  expect(errors).toEqual([]);
+});

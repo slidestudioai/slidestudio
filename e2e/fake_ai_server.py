@@ -144,6 +144,8 @@ def _reply_actions(prompt, urls):
     n = _n_slides(prompt)
     gif = "gif" in prompt.lower()
     acts = [{"action": "replace_slide", "slide": 1, **_slide(1, "Sarlavha 1", urls, gif)}]
+    if "yangidan" in prompt.lower():                   # a new deck the way the real AI writes it: reset first
+        acts.insert(0, {"action": "reset_deck", "keep": 1})
     for i in range(2, n + 1):
         acts.append({"action": "insert_slide", "after": i - 1, **_slide(i, f"Sarlavha {i}", urls, gif)})
     m = re.search(r"mavzu:(\w+)", prompt)              # v68: «mavzu:space» -> oxirida set_theme (hamma slaydlarga)
@@ -196,6 +198,11 @@ class _Completions:
             calls = [NS(index=0, id="call_r", function=NS(name="search_images", arguments=json.dumps({"query": "subject retry"})))]
             return _Stream([_chunk(tool_calls=calls), _chunk(finish="tool_calls"), _usage()], delay)
         urls = _found_urls(msgs)
+        if "vada-test" in prompt and not any("faqat aytdingiz" in str(m.get("content") or "") for m in msgs):
+            items += _text_stream("Tushundim — sarlavhani to'g'rilab, joylashuvini tekislayman.")   # a promise, no actions
+            items.append(_chunk(finish="stop"))
+            items.append(_usage())
+            return _Stream(items, delay)
         if "[REVIEW ONLY" in prompt:                     # a review: a plan in words, then (wrongly) edits anyway
             body = ("Xatolar: sarlavha kichik.\n1. Sarlavhani kattalashtirish.\n2. Rasmni o'ngga surish.\nQo'llaymi?\n```json\n"
                     + json.dumps({"actions": _reply_actions("1 ta slayd", [])}, ensure_ascii=False) + "\n```")
