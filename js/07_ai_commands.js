@@ -315,7 +315,7 @@
               if (dest < 0 || dest >= slides.length) break;
               const srcParsed = JSON.parse(slides[found.slideIndex].json);
               const dstParsed = JSON.parse(slides[dest].json);
-              srcParsed.objects = (srcParsed.objects || []).filter((o) => o._oid !== cmd.id);
+              srcParsed.objects = (srcParsed.objects || []).filter((o) => !ssSameObj(o, found.obj));
               dstParsed.objects = dstParsed.objects || [];
               dstParsed.objects.push(found.obj);
               slides[found.slideIndex].json = JSON.stringify(srcParsed);
@@ -430,7 +430,7 @@
               const found = findObjectByImageNumber(cmd.image_number, (cmd.from_slide || cmd.slide) ? (cmd.from_slide || cmd.slide) - 1 : undefined);
               if (!found) break;
               const parsed = JSON.parse(slides[found.slideIndex].json);
-              const obj = (parsed.objects || []).find((o) => o._oid === found.obj._oid);
+              const obj = (parsed.objects || []).find((o) => ssSameObj(o, found.obj));
               if (!obj) break;
               if (cmd.left != null) obj.left = cmd.left;
               if (cmd.top != null) obj.top = cmd.top;
@@ -445,7 +445,7 @@
               const found = findObjectByImageNumber(cmd.image_number, (cmd.from_slide || cmd.slide) ? (cmd.from_slide || cmd.slide) - 1 : undefined);
               if (!found) break;
               const parsed = JSON.parse(slides[found.slideIndex].json);
-              const obj = (parsed.objects || []).find((o) => o._oid === found.obj._oid);
+              const obj = (parsed.objects || []).find((o) => ssSameObj(o, found.obj));
               if (!obj) break;
               if (cmd.width != null) {
                 const factor = cmd.width / ((obj.width || 1) * (obj.scaleX || 1));
@@ -560,7 +560,7 @@
                 };
                 if (cmd.remove_original) {
                   const srcParsed = JSON.parse(slides[found.slideIndex].json);
-                  srcParsed.objects = (srcParsed.objects || []).filter((o) => (o._oid !== found.obj._oid));
+                  srcParsed.objects = (srcParsed.objects || []).filter((o) => !ssSameObj(o, found.obj));
                   slides[found.slideIndex].json = JSON.stringify(srcParsed);
                   if (found.obj.imageNumber && slides[found.slideIndex].imageNumbers) {
                     slides[found.slideIndex].imageNumbers = slides[found.slideIndex].imageNumbers.filter(n => n !== found.obj.imageNumber);
@@ -636,7 +636,7 @@
               else if (cmd.id != null) found = findObjectByGlobalId(cmd.id);
               if (!found) break;
               const parsed = JSON.parse(slides[found.slideIndex].json);
-              parsed.objects = (parsed.objects || []).filter((o) => o._oid !== found.obj._oid);
+              parsed.objects = (parsed.objects || []).filter((o) => !ssSameObj(o, found.obj));
               if (found.obj.imageNumber && slides[found.slideIndex].imageNumbers) {
                 slides[found.slideIndex].imageNumbers = slides[found.slideIndex].imageNumbers.filter(n => n !== found.obj.imageNumber);
               }
@@ -644,7 +644,7 @@
               await refreshSlideThumb(found.slideIndex);
               if (found.slideIndex === activeIndex) {
                 try {
-                  const canvasObj = canvas.getObjects().find((c) => c && c._oid === found.obj._oid);
+                  const canvasObj = canvas.getObjects().find((c) => c && ssSameObj(c, found.obj));
                   if (canvasObj) { canvas.remove(canvasObj); canvas.requestRenderAll(); }
                   try { GifOverlay.scheduleSync(); } catch (e) {}
                 } catch (e) {}
@@ -658,7 +658,7 @@
               const parsed = JSON.parse(slides[found.slideIndex].json);
               const arr = parsed.objects || [];
               let idx = found.obj._oid != null
-                ? arr.findIndex((o) => o._oid === found.obj._oid)
+                ? arr.findIndex((o) => ssSameObj(o, found.obj))
                 : -1;
               if (idx < 0 && found.obj.imageNumber != null) {
                 idx = arr.findIndex((o) => isImageLike(o) && String(o.imageNumber) === String(found.obj.imageNumber));
@@ -676,7 +676,7 @@
               const found = findObjectByGlobalId(cmd.id);
               if (!found) break;
               const parsed = JSON.parse(slides[found.slideIndex].json);
-              const target = (parsed.objects || []).find((o) => o._oid === cmd.id);
+              const target = (parsed.objects || []).find((o) => ssSameObj(o, found.obj));
               if (target && cmd.props) Object.assign(target, cmd.props);
               slides[found.slideIndex].json = JSON.stringify(parsed);
               await refreshSlideThumb(found.slideIndex);
@@ -690,9 +690,9 @@
               if (!found) { showToast(`#${cmd.image_number}-rasm topilmadi`, 'error'); break; }
               const srcParsed = JSON.parse(slides[found.slideIndex].json || '{}');
               const dstParsed = JSON.parse(slides[toIdx].json || '{}');
-              const movedObj = (srcParsed.objects || []).find((o) => o._oid === found.obj._oid);
+              const movedObj = (srcParsed.objects || []).find((o) => ssSameObj(o, found.obj));
               if (!movedObj) break;
-              srcParsed.objects = (srcParsed.objects || []).filter((o) => o._oid !== movedObj._oid);
+              srcParsed.objects = (srcParsed.objects || []).filter((o) => !ssSameObj(o, movedObj));
               if (cmd.left != null) movedObj.left = cmd.left;
               if (cmd.top != null) movedObj.top = cmd.top;
               if (cmd.width != null && movedObj.width) {
@@ -748,14 +748,14 @@
                 showToast(`Almashtirish uchun rasmlardan biri topilmadi (#${cmd.image_a} yoki #${cmd.image_b})`, 'error');
                 break;
               }
-              if (fa.obj._oid === fb.obj._oid) {
+              if (fa.slideIndex === fb.slideIndex && ssSameObj(fb.obj, fa.obj)) {
                 showToast('Bir xil rasmni o\'zini almashtirib bo\'lmaydi', 'error');
                 break;
               }
               const pa = JSON.parse(slides[fa.slideIndex].json || '{}');
               const pb = JSON.parse(slides[fb.slideIndex].json || '{}');
-              const objA = (pa.objects || []).find(o => o._oid === fa.obj._oid);
-              const objB = (pb.objects || []).find(o => o._oid === fb.obj._oid);
+              const objA = (pa.objects || []).find(o => ssSameObj(o, fa.obj));
+              const objB = (pb.objects || []).find(o => ssSameObj(o, fb.obj));
               if (!objA || !objB) {
                 showToast('Almashtirish uchun rasm ma\'lumotlari topilmadi', 'error');
                 break;

@@ -291,10 +291,13 @@
       });
     }
     function findObjectByGlobalId(id) {
+      // no id -> nothing (before: the first object WITHOUT an _oid matched undefined === undefined);
+      // «12» and 12 are the same id
+      if (id == null || id === '') return null;
       for (let i = 0; i < slides.length; i++) {
         let parsed = {};
         try { parsed = JSON.parse(slides[i].json || '{}'); } catch (e) {}
-        const obj = (parsed.objects || []).find((o) => o._oid === id);
+        const obj = (parsed.objects || []).find((o) => o._oid != null && String(o._oid) === String(id));
         if (obj) return { slideIndex: i, obj };
       }
       return null;
@@ -351,6 +354,15 @@
       return o.type === 'image' || o.type === 'gifImage' || o.type === 'videoImage' || o.type === 'embedVideo' || o.type === 'video' || o.isGif === true || o.isVideo === true || o.isEmbed === true;
     }
     window.isImageLike = isImageLike;
+    // «the same object» as one found by findObjectByImageNumber. By _oid only when it has one: an object without
+    // _oid matched the FIRST object without _oid (undefined === undefined) — «resize / move picture #7» then
+    // resized and moved the big background card, and the whole slide looked squeezed into a corner
+    function ssSameObj(o, ref) {
+      if (!o || !ref) return false;
+      if (ref._oid != null) return o._oid === ref._oid;
+      return isImageLike(o) && ref.imageNumber != null && String(o.imageNumber) === String(ref.imageNumber);
+    }
+    window.ssSameObj = ssSameObj;
     function findObjectByImageNumber(num, preferSlideIndex) {
       if (num == null || num === '') return null;
       const target = String(num);
