@@ -1169,7 +1169,10 @@
 
           if (isFinalFence && acts && acts.length) {
             const expected = _expectedMinSlides(acts);
-            const needRerun = expected > 0 && _aiQueuePending === 0 && !isAiApplyingCommands && (typeof slides === 'undefined' || !slides || slides.length < expected);
+            // the balance stopped some slides on purpose: a short deck is expected then. A re-run would start with
+            // reset_deck again (all slides but one gone) and the balance would stop the rebuild -> 1 slide left
+            const _balCut = !!window.__ssTurnWarned || (window.__ssTurnBal > 0 && (window.__ssTurnSlides | 0) >= window.__ssTurnBal);
+            const needRerun = expected > 0 && !_balCut && _aiQueuePending === 0 && !isAiApplyingCommands && (typeof slides === 'undefined' || !slides || slides.length < expected);
             if (needRerun) {
               console.warn('[AI] Final JSON: deck ' + (slides ? slides.length : 0) + '/' + expected + ' — structural qayta bajariladi');
               try {

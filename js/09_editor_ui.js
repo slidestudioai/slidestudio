@@ -622,6 +622,7 @@
         const files = e.dataTransfer && e.dataTransfer.files;
 
         hide();
+        if (e.__ssForAi) return;                   // dropped on the AI panel: attached for the AI (60_vision.js)
 
         let dropLeft = 120, dropTop = 100;
         try {

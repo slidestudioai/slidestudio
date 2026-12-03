@@ -700,7 +700,9 @@
       side.addEventListener('drop', (e) => {
         side.classList.remove('ss-drop');
         const fs = e.dataTransfer && e.dataTransfer.files;
-        if (fs && fs.length) { e.preventDefault(); attachForAi(fs); }
+        // a picture dropped on the AI panel is FOR the AI: the page-wide «drop on the slide» handlers skip it
+        // (before, it was attached for the AI and placed on the slide as well)
+        if (fs && fs.length) { e.preventDefault(); e.__ssForAi = true; attachForAi(fs); }
       });
     }
     const bfoot = document.querySelector('#bottomAiModal .bottom-ai-modal-footer');

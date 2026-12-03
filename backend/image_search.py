@@ -18,6 +18,19 @@ _UA = {"User-Agent": "SlideStudio/1.0 (image search)", "Accept": "application/js
 _BAD_EXT = re.compile(r"\.(svg|tiff?|bmp|ico|pdf|webm|mp4)(\?|#|$)", re.I)
 _BAD_WORDS = re.compile(r"\b(logo|icon|watermark|stock photo preview|shutterstock|alamy|dreamstime|istock)\b", re.I)
 
+# paid stock sites: their «preview» links refuse to be loaded from another site (CORS / hotlink, often HTML or a
+# watermark instead of the picture) — the AI picked them and the slide stayed without its picture
+_HOTLINK_BLOCKED = re.compile(
+    r"freepik\.com/premium|shutterstock\.com|alamy\.com|gettyimages\.|istockphoto\.com|dreamstime\.com|123rf\.com|"
+    r"depositphotos\.com|stock\.adobe\.com|ftcdn\.net|vectorstock\.com|pond5\.com|bigstockphoto\.com|canstockphoto\.", re.I)
+
+
+def usable(item: Any) -> bool:
+    """False for a search result whose picture cannot be shown on a slide (paid stock previews)."""
+    u = str((item or {}).get("url") or "") if isinstance(item, dict) else str(item or "")
+    return bool(u) and not _HOTLINK_BLOCKED.search(u)
+
+
 def _get_json(url: str, headers: Dict[str, str] = None, timeout: float = 8.0):
     req = urllib.request.Request(url, headers={**_UA, **(headers or {})})
     with urllib.request.urlopen(req, timeout=timeout) as r:

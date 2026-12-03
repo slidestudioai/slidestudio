@@ -303,6 +303,7 @@
       });
       window.addEventListener('drop', async function (e) {
         hide();
+        if (e.__ssForAi) return;                   // dropped on the AI panel: attached for the AI (60_vision.js)
         const dt = e.dataTransfer;
         if (!dt || isInternal(dt)) return;
         // ichki "kutilayotgan rasm" (AI paneldan sudralgan) — eski mantiq

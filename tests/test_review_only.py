@@ -31,3 +31,18 @@ def test_varoq_spelling_is_understood_like_varaq():
     from backend import telegram_bot
     assert telegram_bot._NUM_A.search("3-varoqni qisqartir").group(1) == "3"
     assert telegram_bot.COUNT_RE.search("8 ta varoq").group(1) == "8"
+
+
+def test_paid_stock_previews_are_not_offered():
+    from backend.image_search import usable
+    assert not usable({"url": "https://img.freepik.com/premium-photo/students-studying-library_1-1655.jpg?w=2000"})
+    assert not usable({"url": "https://image.shutterstock.com/image-photo/x-600w-1.jpg"})
+    assert usable({"url": "https://img.freepik.com/free-photo/doctor_1.jpg"})
+    assert usable({"url": "https://images.pexels.com/photos/1/a.jpeg"})
+
+
+def test_promised_edit_without_actions_is_recognised():
+    r = main._PROMISED_EDIT_RE
+    assert r.search("Tushundim — matnlarni to'g'rilab, joylashuvini tekislayman.")
+    assert r.search("I'll fix the layout now.") and r.search("Сейчас исправлю.")
+    assert not r.search("Salom! Qanday yordam kerak?") and not r.search("Rasmda mushuk bor.")
