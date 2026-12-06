@@ -115,7 +115,7 @@ test('restore: the account\'s own older cloud copy never replaces the newer loca
 
 // A reload on the SAME computer: the cloud copy was saved from this browser (newer than the local copy, e.g. the local
 // write failed). Before: «На другом устройстве есть более новая презентация» about this computer's own save.
-test('restore: a cloud copy saved from this same browser opens without the «other device» question', async ({ page }) => {
+test('restore: a cloud copy saved from this same browser — only the restore card, no «other device» question', async ({ page }) => {
   const errors = await openEditor(page);
   await fakeCloud(page);
   const now = Date.now();
@@ -131,6 +131,7 @@ test('restore: a cloud copy saved from this same browser opens without the «oth
     slides = [{ json: JSON.stringify({ objects: [], background: '#ffffff' }), thumb: '', imageNumbers: [] }]; activeIndex = 0;
     await initProjectFromUrl();
   }, { old: deck('Eski', 2), neu: deck('Yangi', 3), now });
+  await page.locator('.ss-restore-ask .ss-ra-open').click({ timeout: 15000 });   // v93: asked on every open
   await page.waitForTimeout(3000);
   await expect(page.locator('.ss-restore-ask')).toHaveCount(0);
   await expect(page.locator('.ss-sync-bar')).toHaveCount(0);
