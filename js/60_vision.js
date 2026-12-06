@@ -93,7 +93,7 @@
 
   // ------------------------------------------------------------------ what does the message ask?
   const LOOK_RE = new RegExp([
-    "ko['‘’ʻ`]?r(ib|ing|gin|di|yap|chi|mi|asan|dingmi)?\\b", "\\bqara(ng|gin|sang)?\\b", "tekshir", "o['‘’ʻ`]?qi(b|ng|gin)?\\b",
+    "ko['‘’ʻ`]?r(ib|ing|gin|di|yap|chi|mi|asan|dingmi)?\\b", "\\bkr\\b", "\\bqra\\b", "tkshr", "\\bqara(ng|gin|sang)?\\b", "tekshir", "o['‘’ʻ`]?qi(b|ng|gin)?\\b",
     "tasvirla", "solishtir", "taqqosla", "skrinshot", "screenshot", "nima (bor|yozilgan|tasvirlangan|ko['‘’ʻ`]?rinyapti)",
     "matn(ni|ini)? (ol|chiqar|ko['‘’ʻ`]?chir|ajrat)", "\\bocr\\b", "xato(si|lar)? (bormi|bor|top)", "chiroyli(mi| ko['‘’ʻ`]?rinyaptimi)",
     "\\blook\\b", "\\bsee\\b", "\\bcheck\\b", "\\breview\\b", "\\bread\\b", "\\bdescribe\\b", "\\bcompare\\b", "what('s| is) (in|on)",
@@ -102,7 +102,7 @@
   function lookIntent(t) { return LOOK_RE.test(String(t || '')); }
   function mentionedSlides(t) {
     t = String(t || '');
-    if (/(hamma|barcha|butun|har bir)\s+(slayd|var[ao]q)|all\s+(the\s+)?slides|every\s+slide|все\s+слайд|каждый\s+слайд/i.test(t)) return 'all';
+    if (/(hamma|hmma|xamma|barcha|butun|har bir)\s+(slayd|slyd|sld|var[ao]q|vrq|varq)|all\s+(the\s+)?slides|every\s+slide|все\s+слайд|каждый\s+слайд/i.test(t)) return 'all';
     const out = new Set();
     const re = /(\d{1,2})\s*-?\s*(?:chi\s*)?(?:slayd|var[ao]q|slide|слайд)|(?:slayd|var[ao]q|slide|слайд)\w*\s*(?:№|#)?\s*(\d{1,2})/gi;
     let m;
@@ -146,11 +146,18 @@
     g.drawImage(im, 0, 0, c.width, c.height);
     try { return c.toDataURL('image/jpeg', 0.82); } catch (e) { return keep(src); }
   }
+  // a promise that never settles (a picture that never loads, a canvas that never renders) must not freeze the chat
+  function withTimeout(p, ms) {
+    return new Promise((res) => {
+      const to = setTimeout(() => res(null), ms);
+      Promise.resolve(p).then((v) => { clearTimeout(to); res(v); }, () => { clearTimeout(to); res(null); });
+    });
+  }
   async function slideShot(n) {
     const i = n - 1;
     if (!arr(slides)[i] || typeof window._ssSlideShot !== 'function') return null;
     try { if (i === activeIndex && typeof saveCurrentSlideState === 'function') saveCurrentSlideState(); } catch (e) {}
-    try { return await window._ssSlideShot(i, { multiplier: 1 }); } catch (e) { return null; }
+    try { return await withTimeout(window._ssSlideShot(i, { multiplier: 1 }), 7000); } catch (e) { return null; }
   }
 
   // ------------------------------------------------------------------ several slides in ONE picture (cheaper)
@@ -244,10 +251,12 @@
     return { want, look };
   }
   async function materialise(want) {
-    const out = await Promise.all(want.map(async (w) => {
+    // each picture has its own time limit: a slow one is skipped, the others still go (before: one picture that never
+    // finished left the message at «👁 Rasmlar tayyorlanmoqda…» for ever and it was never sent)
+    const out = await Promise.all(want.map((w) => withTimeout((async () => {
       const src = w.kind === 'slide' ? await slideShot(w.slide) : (w.kind === 'sheet' ? await renderSheet(w.slides) : await shrink(w.pic.src));
       return src ? { key: w.key, label: w.label, src: src } : null;
-    }));
+    })(), w.kind === 'sheet' ? 30000 : 12000)));
     return out.filter(Boolean);
   }
 
@@ -359,7 +368,10 @@
       botStatus('👁 Rasmlar tayyorlanmoqda…');
       materialise(p.want).then((images) => {
         if (images.length) { payload.vision = images; payload.vision_ask = !!p.look; }
-      }).catch(() => {}).then(() => { origSend.call(self, payload); });
+      }).catch(() => {}).then(() => {
+        if (window._userStoppedAi) return;          // Stop pressed while the pictures were being made: send nothing
+        origSend.call(self, payload);
+      });
       return true;
     };
     wrapped._ssVision = true;

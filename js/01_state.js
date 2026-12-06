@@ -69,6 +69,7 @@ try { if (typeof fabric !== 'undefined' && fabric.Object) fabric.Object.NUM_FRAC
       try {
         if (payload && typeof payload === 'object' && !payload.type && 'prompt' in payload) {
           payload.request_id = payload.request_id || ('r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
+          window._ssLastAiPayload = payload;   // an expired token -> 04_websocket_stream.js refreshes it and sends this again once
           window._ssAiReq = { id: payload.request_id, at: Date.now() };
           // session image pool: one pool per presentation; the server must know which URLs the slides already use
           if (!window._ssDeckSession) window._ssDeckSession = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);

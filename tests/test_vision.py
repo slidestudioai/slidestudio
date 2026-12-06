@@ -207,11 +207,20 @@ def test_notes_memory_reaches_the_prompt(eyes, client):
     assert eyes["vision"] == []                                         # memory is free: no picture is sent
 
 
-def test_plain_edit_is_not_offered_the_eyes(eyes, client):
-    eyes["tool_targets"] = ["slide:1"]
+def test_plain_edit_sends_no_picture_unless_the_ai_looks(eyes, client):
+    # agent mode: the AI is always offered its eyes on the site, but nothing is looked at (or paid) up front
     _turn(client, "sarlavhani qizil qil", vision_capable=True)
     names = [t["function"]["name"] for c in eyes["calls"] for t in (c.get("tools") or [])]
-    assert "view_images" not in names and eyes["vision"] == []
+    assert "view_images" in names and eyes["vision"] == []
+
+
+def test_typo_look_request_gets_the_eyes(eyes, client):
+    # «hmma vrqni kr» (typos, no keyword) — before, no tool was offered and the AI said «I saw all slides» from JSON
+    eyes["tool_targets"] = ["slides:all"]
+    _turn(client, "hmma vrqni kr", vision_capable=True)
+    names = [t["function"]["name"] for c in eyes["calls"] for t in (c.get("tools") or [])]
+    assert "view_images" in names
+    assert vz.wants_eyes("hmma vrqni kr")
 
 
 def test_tool_accepts_slide_ranges_and_sheets_are_explained():

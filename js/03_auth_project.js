@@ -459,6 +459,14 @@
           updateAuthUI();
           return false;
         }
+        // the stored session can be a few seconds from expiry (a sleeping tab skips the auto refresh): the server
+        // would answer «session expired» and the user's message was lost — refresh it first
+        if (session.expires_at && session.expires_at * 1000 < Date.now() + 60000) {
+          try {
+            const r = await supabaseClient.auth.refreshSession();
+            if (r && r.data && r.data.session) session = r.data.session;
+          } catch (e) { console.warn('[auth] token yangilanmadi', e); }
+        }
         supabaseToken = session.access_token;
         currentUserEmail = session.user?.email || currentUserEmail;
         return true;
