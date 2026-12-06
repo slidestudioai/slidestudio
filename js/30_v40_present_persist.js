@@ -360,6 +360,7 @@
       ownerKey = key;
       var list = slides, sig = key + '|' + slideSig() + '|' + (typeof projectTitle === 'string' ? projectTitle : '') + '|' + activeIndex;
       if (sig === lastSavedSig) return;
+      if (!isPristineDeck() && window.__ssRestoreAskDone) window.__ssRestoreAskDone(false);   // v92: edits = new deck kept
       if (isPristineDeck()) {
         // v84: an empty / starting deck («Sarlavha Kiriting») is NEVER saved — and it never deletes anything either.
         // Before, a restored deck that only LOOKED empty for a moment (a failed load, a blank canvas) deleted the
@@ -734,19 +735,32 @@
       // saved it in the last 30 min) just opens it. (sessionStorage is wiped by the storage lock in index.html.)
       var mineHere = !rec.fromCloud || (DEVICE && rec.device === DEVICE) || !!(local && +local.syncedAt && Math.abs((+local.syncedAt) - (+rec.savedAt || 0)) < 2);
       var working = mineHere && (Date.now() - (+rec.savedAt || 0)) < RESTORE_ASK_AFTER_MS;
-      if (!working && !(await askRestore(rec))) {
+      var accept = function () {
+        if (!rec.fromCloud) {                       // this device's own copy (edits not in the cloud yet)
+          cloud.localAt = Math.max(cloud.localAt, +rec.savedAt || 0);
+          cloud.mine = Math.max(cloud.mine, +rec.syncedAt || 0, +rec.cloudAt || 0);
+        }
+        lastSavedSig = '';
+        restoredKeys[key] = true;
+        window.__ssDraftSavedAt = +rec.savedAt || 0;               // v79: Mini App — botdagi taqdimot yangiroqmi?
+        return rec;
+      };
+      var decline = function () {
         cloud.mine = Math.max(cloud.mine, +rec.savedAt || 0, cl ? (+cl.savedAt || 0) : 0);   // not opened again by itself
         window.__ssRestoreDeclined = true;
+      };
+      if (!working && !window.__ssNoRestoreAsk) {
+        // v92: the editor opens fully first (a new deck); the choice is a card INSIDE the page, not a full-screen
+        // window in front of a half-loaded editor. «Ochish» puts the old deck in place of the new one.
+        askRestore(rec).then(async function (ok) {
+          if (!ok) { decline(); return; }
+          if (key !== draftKey()) return;                            // the account changed meanwhile
+          try { if (await window.ssOpenSavedDeck(accept())) { globalHistory = []; historyStep = -1; recordGlobalState(); } }
+          catch (e) { console.warn('[draft] ochilmadi', e); }
+        });
         return null;
       }
-      if (!rec.fromCloud) {                       // this device's own copy (edits not in the cloud yet)
-        cloud.localAt = Math.max(cloud.localAt, +rec.savedAt || 0);
-        cloud.mine = Math.max(cloud.mine, +rec.syncedAt || 0, +rec.cloudAt || 0);
-      }
-      lastSavedSig = '';
-      restoredKeys[key] = true;
-      window.__ssDraftSavedAt = +rec.savedAt || 0;               // v79: Mini App — botdagi taqdimot yangiroqmi?
-      return rec;
+      return accept();
     } catch (e) { return null; }
   };
   var RESTORE_ASK_AFTER_MS = 30 * 60 * 1000;
@@ -764,20 +778,27 @@
         when = (today ? ({ ru: 'сегодня ', en: 'today ' }[L] || 'bugun ') : d.toLocaleDateString() + ' ') + d.toTimeString().slice(0, 5);
       } catch (e) {}
       var ov = document.createElement('div');
-      ov.className = 'ss-restore-ask'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+      ov.className = 'ss-restore-ask'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'false');
       ov.innerHTML = '<div class="ss-ra-card"><b class="ss-ra-h">Oldingi taqdimotingiz bor</b>' +
         '<div class="ss-ra-meta"></div>' +
         '<div class="ss-ra-btns"><button type="button" class="ss-ra-open">Ochish</button>' +
         '<button type="button" class="ss-ra-new">Yangi taqdimot</button></div>' +
-        '<div class="ss-ra-note">«Yangi taqdimot» da ishlay boshlasangiz, eskisining o‘rniga yangisi saqlanadi.</div></div>';
+        '<div class="ss-ra-note">Yangi taqdimotda ishlay boshlasangiz, eskisining o‘rniga yangisi saqlanadi.</div></div>';
       var L2 = (window.SSI18n && SSI18n.lang) || 'uz';
       var cnt = L2 === 'ru' ? n + ' слайд(ов)' : (L2 === 'en' ? n + (n === 1 ? ' slide' : ' slides') : n + ' ta varoq');
       ov.querySelector('.ss-ra-meta').textContent = (t ? '«' + t + '» · ' : '') + cnt + (when ? ' · ' + when : '');
-      var done = function (v) { try { ov.remove(); } catch (e) {} window.__ssRestoreAsking = false; resolve(v); };
+      var done = function (v) {
+        if (!window.__ssRestoreAsking) return;
+        window.__ssRestoreAskDone = null;
+        ov.classList.add('ss-ra-out');
+        setTimeout(function () { try { ov.remove(); } catch (e) {} }, 220);
+        window.__ssRestoreAsking = false; resolve(v);
+      };
+      window.__ssRestoreAskDone = done;           // the user started working on the new deck -> «Yangi taqdimot»
       ov.querySelector('.ss-ra-open').addEventListener('click', function () { done(true); });
       ov.querySelector('.ss-ra-new').addEventListener('click', function () { done(false); });
-      document.body.appendChild(ov);
-      try { ov.querySelector('.ss-ra-open').focus(); } catch (e) {}
+      (document.getElementById('canvasWrapper') || document.body).appendChild(ov);
+      try { ov.querySelector('.ss-ra-open').focus({ preventScroll: true }); } catch (e) {}
     });
   }
   window.ssAskRestore = askRestore;

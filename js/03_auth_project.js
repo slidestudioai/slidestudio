@@ -135,7 +135,7 @@
       const safety = setTimeout(() => {
         console.warn("Safety timeout: loading overlay majburiy yopildi.");
         hideLoading();
-      }, 3000);
+      }, 25000);   // v92: was 3 s — the page showed a half-loaded editor (no slides yet) while the deck was still loading
       try {
         if (document.fonts && document.fonts.ready) {
           try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 1200))]); } catch (e) {}
@@ -677,6 +677,16 @@
       // v40: brauzer yopilib qayta ochilganda oxirgi loyiha IndexedDB'dan tiklanadi
       try {
         const sv = window.ssLoadSavedProject ? await window.ssLoadSavedProject() : null;
+        if (await ssOpenSavedDeck(sv)) return;
+      } catch (e) { console.warn('saqlangan loyiha:', e); }
+      const urlParams = new URLSearchParams(window.location.search);
+      // v38: ?id= bo'yicha bulutdan yuklash yo'q — har safar yangi, RAM dagi loyiha
+      currentProjectId = generateUUID();
+      if (urlParams.get('id')) window.history.replaceState(null, '', window.location.pathname);
+      initDefaultProject();
+    }
+    /** v92: opens a saved deck in the editor (start-up restore, or «Ochish» on the card shown over the new deck). */
+    async function ssOpenSavedDeck(sv) {
         if (sv && Array.isArray(sv.slides) && sv.slides.length) {
           currentProjectId = generateUUID();
           projectTitle = sv.title || projectTitle;
@@ -699,15 +709,11 @@
           if (slides.length > 1 || (sv.slides[0] && String(sv.slides[0].json || '').length > 120)) {
             setTimeout(function () { showToast("Oldingi ishingiz tiklandi ✅"); }, 600);
           }
-          return;
+          return true;
         }
-      } catch (e) { console.warn('saqlangan loyiha:', e); }
-      const urlParams = new URLSearchParams(window.location.search);
-      // v38: ?id= bo'yicha bulutdan yuklash yo'q — har safar yangi, RAM dagi loyiha
-      currentProjectId = generateUUID();
-      if (urlParams.get('id')) window.history.replaceState(null, '', window.location.pathname);
-      initDefaultProject();
+        return false;
     }
+    window.ssOpenSavedDeck = ssOpenSavedDeck;
     function generateUUID() {
       return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
         const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
