@@ -255,3 +255,15 @@ test('the browser storage is full: the deck still goes to the cloud', async ({ p
   await expect.poll(() => JSON.stringify(store.deck || {}), { timeout: 15000 }).toContain('Xotira to‘la');
   await page.evaluate(() => window.__restorePut());
 });
+
+test('a deck opened from the bot («✏️ Muharrirda tahrirlash»): no «Oldingi taqdimot» question, the old draft is not put over it', async ({ page }) => {
+  const store = { saves: [], deck: null, at: 0 };
+  await fakeCloud(page, store);
+  await openEditor(page);
+  await login(page);
+  store.deck = deckOf('draft:u-ali', 'Eski qoralama', Date.now() - 3600000); store.at = Date.now() - 3600000;
+  await page.evaluate(() => { window.__ssTgDeckPending = true; window.dispatchEvent(new CustomEvent('ss-logged-in')); });
+  await page.waitForTimeout(2000);
+  await expect(page.locator('.ss-restore-ask')).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify(slides.map((s) => s.json)))).not.toContain('Eski qoralama');
+});
