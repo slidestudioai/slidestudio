@@ -92,6 +92,7 @@ test('U2: the deck survives a reload; a confirmed logout deletes it', async ({ p
   });
   await page.reload();
   await page.waitForFunction(() => typeof canvas !== 'undefined' && canvas && Array.isArray(slides) && slides.length > 0, null, { timeout: 30000 });
+  await page.locator('.ss-restore-ask .ss-ra-open').click({ timeout: 15000 });   // v93: asked on every new open
   await page.waitForFunction(() => slides.length === 3, null, { timeout: 15000 });
   const s = await page.evaluate(() => ({ n: slides.length, title: projectTitle, txt: slides[1].json.indexOf('Saqlanadigan matn') >= 0 }));
   expect(s).toEqual({ n: 3, title: 'Mening taqdimotim', txt: true });
@@ -107,7 +108,7 @@ test('U2: the deck survives a reload; a confirmed logout deletes it', async ({ p
 test('U2: a draft belongs to its account only', async ({ page }) => {
   await openEditor(page);
   const r = await page.evaluate(async () => {
-    window._ssAuthUid = 'user-A';
+    window._ssAuthUid = 'user-A'; window.__ssNoRestoreAsk = true;   // this test is about the owner, not the question
     slides.push({ json: JSON.stringify({ objects: [], background: '#000000' }), thumb: '', imageNumbers: [] });
     await window.ssPersistNow();
     const mine = await window.ssLoadSavedProject();

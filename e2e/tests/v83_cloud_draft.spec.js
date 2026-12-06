@@ -101,6 +101,7 @@ test('a fresh local draft (under 3 days) still opens after a reload', async ({ p
   await page.evaluate(() => window.ssPersistNow());
   await page.reload();
   await page.waitForFunction(() => typeof canvas !== 'undefined' && canvas && slides.length > 0);
+  await page.locator('.ss-restore-ask .ss-ra-open').click({ timeout: 15000 });   // v93: asked on every open
   await expect.poll(() => page.evaluate(() => JSON.stringify(slides.map((s) => s.json)))).toContain('Yangi qoralama');
 });
 
@@ -110,6 +111,7 @@ test('«Hamma varaqni tozalash» right after the page opened: the old deck does 
   await page.evaluate(() => window.ssPersistNow());
   await page.reload();
   await page.waitForFunction(() => typeof canvas !== 'undefined' && canvas && slides.length > 0);
+  await page.locator('.ss-restore-ask .ss-ra-open').click({ timeout: 15000 });
   await expect.poll(() => page.evaluate(() => JSON.stringify(slides.map((s) => s.json)))).toContain('Eski taqdimot');
   // clear everything at once, right after the restore (the confirm dialog is answered «yes»)
   await page.evaluate(async () => { window.Swal.fire = async () => ({ isConfirmed: true }); await window.ssResetCanvas(); });
@@ -117,6 +119,7 @@ test('«Hamma varaqni tozalash» right after the page opened: the old deck does 
   await page.reload();
   await page.waitForFunction(() => typeof canvas !== 'undefined' && canvas && slides.length > 0);
   await page.waitForTimeout(1500);
+  await expect(page.locator('.ss-restore-ask')).toHaveCount(0);        // nothing left to offer
   expect(await page.evaluate(() => JSON.stringify(slides.map((s) => s.json)))).not.toContain('Eski taqdimot');
 });
 

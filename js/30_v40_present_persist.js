@@ -733,8 +733,10 @@
       // v84: an OLDER deck opens only when the user says so («Ochish» / «Yangi taqdimot»): one from another device
       // (the cloud — also after a logout + sign-in) or one not touched for 30 min. A reload while working (this device
       // saved it in the last 30 min) just opens it. (sessionStorage is wiped by the storage lock in index.html.)
-      var mineHere = !rec.fromCloud || (DEVICE && rec.device === DEVICE) || !!(local && +local.syncedAt && Math.abs((+local.syncedAt) - (+rec.savedAt || 0)) < 2);
-      var working = mineHere && (Date.now() - (+rec.savedAt || 0)) < RESTORE_ASK_AFTER_MS;
+      // v93: the user wants the question on EVERY new open of the site (a reload too), not only after 30 min —
+      // a reload opened the old deck by itself. Asked once per page load.
+      var working = false;
+      if (window.__ssRestoreAsking || window.__ssRestoreDeclined) return null;   // already asked on this page load
       var accept = function () {
         if (!rec.fromCloud) {                       // this device's own copy (edits not in the cloud yet)
           cloud.localAt = Math.max(cloud.localAt, +rec.savedAt || 0);
@@ -763,7 +765,6 @@
       return accept();
     } catch (e) { return null; }
   };
-  var RESTORE_ASK_AFTER_MS = 30 * 60 * 1000;
   function askRestore(rec) {
     if (window.__ssNoRestoreAsk) return Promise.resolve(true);         // tests / embedded uses
     window.__ssRestoreAsking = true;
