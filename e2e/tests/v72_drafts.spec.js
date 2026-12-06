@@ -8,7 +8,7 @@ const keys = (page) => page.evaluate(() => new Promise((r) => {
   q.onsuccess = () => { const k = q.result.transaction('project').objectStore('project').getAllKeys(); k.onsuccess = () => r(k.result); };
 }));
 
-test('boshlang\'ich (tegilmagan) slayd saqlanmaydi; o\'zgartirilsa saqlanadi; hammasi tozalansa qoralama o\'chadi', async ({ page }) => {
+test('boshlang\'ich (tegilmagan) slayd saqlanmaydi; o\'zgartirilsa saqlanadi; qoralamani faqat «tozalash» tugmasi o\'chiradi', async ({ page }) => {
   await openEditor(page);
   expect(await page.evaluate(() => window.ssIsPristineDeck())).toBe(true);
   await page.evaluate(() => window.ssPersistNow());
@@ -18,10 +18,13 @@ test('boshlang\'ich (tegilmagan) slayd saqlanmaydi; o\'zgartirilsa saqlanadi; ha
   expect(await page.evaluate(() => window.ssIsPristineDeck())).toBe(false);
   await page.evaluate(() => window.ssPersistNow());
   expect(await keys(page)).toEqual(['draft:guest']);
-  // hammasini o'chirdi (boshlang'ich holatga qaytdi) -> qoralama ham o'chadi
+  // v84: a deck that only LOOKS empty (objects removed by hand, a failed load) never deletes the saved draft…
   await page.evaluate(() => { canvas.getObjects().filter((o) => o.text === 'Mening slaydim').forEach((o) => canvas.remove(o)); saveCurrentSlideState(); });
   await page.evaluate(() => window.ssPersistNow());
-  expect(await keys(page)).toEqual([]);
+  expect(await keys(page)).toEqual(['draft:guest']);
+  // …clearing on purpose is the «Hamma varaqni tozalash» button
+  await page.evaluate(async () => { window.Swal.fire = async () => ({ isConfirmed: true }); await window.ssResetCanvas(); });
+  await expect.poll(() => keys(page)).toEqual([]);
 });
 
 test('AI\'ga YUBORILGAN matn qayta yuklashdan keyin maydonda qolmaydi; yuborilmagani qoladi', async ({ page }) => {

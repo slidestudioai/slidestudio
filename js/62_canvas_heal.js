@@ -13,17 +13,26 @@
   function cv() { return (typeof canvas !== 'undefined' && canvas) ? canvas : null; }
   function retina(c) { try { return (c.getRetinaScaling && c.getRetinaScaling()) || 1; } catch (e) { return 1; } }
 
+  // fabric's toCanvasElement() (thumbnails, screenshots, exports of the MAIN canvas) renders into another canvas and
+  // for that moment changes width/height, switches retina scaling off and sets contextTop to null. A check made then
+  // took the small export size for «the backing store is wrong» and SHRANK the real canvas — the slide went blank.
+  function exporting(c) {
+    return !c.enableRetinaScaling || !c.contextTop || (c.contextContainer && c.contextContainer.canvas !== c.lowerCanvasEl);
+  }
   // true when something had to be fixed
   function heal(c) {
     c = c || cv();
     if (!c || !c.lowerCanvasEl || !c.contextContainer) return false;
+    if (exporting(c)) return false;
     const r = retina(c);
-    const W = Math.round((c.width || 960) * r), H = Math.round((c.height || 540) * r);
+    // the logical slide size is fixed (960 x 540): never read it from c.width during an export
+    const W = Math.round(960 * r), H = Math.round(540 * r);
     let fixed = false;
     [[c.lowerCanvasEl, c.contextContainer], [c.upperCanvasEl, c.contextTop]].forEach(function (p) {
       const el = p[0], ctx = p[1];
       if (!el || !ctx) return;
-      if (el.width !== W || el.height !== H) { el.width = W; el.height = H; fixed = true; }   // (this also resets ctx)
+      // only a backing store SMALLER than it should be is a lost one; never shrink a canvas here
+      if (el.width < W || el.height < H) { el.width = W; el.height = H; fixed = true; }   // (this also resets ctx)
       let t = null;
       try { t = ctx.getTransform ? ctx.getTransform() : null; } catch (e) { t = null; }
       if (fixed || (t && (Math.abs(t.a - r) > 1e-3 || Math.abs(t.d - r) > 1e-3 || t.b || t.c || t.e || t.f))) {
@@ -31,7 +40,7 @@
       }
     });
     if (fixed) {
-      try { c.contextContainer.clearRect(0, 0, c.width || 960, c.height || 540); } catch (e) {}
+      try { c.contextContainer.clearRect(0, 0, 960, 540); } catch (e) {}
       try { c.calcOffset(); } catch (e) {}
       if (!heal._warned) { heal._warned = true; console.warn('[canvas] chizish masshtabi tiklandi (brauzer kontekstni qayta tikladi)'); }
     }
@@ -52,7 +61,9 @@
     c.__ssHealOn = true;
     // before:render fires after clearContext: when the scale was wrong, the clear missed most of the canvas — heal()
     // clears it again with the right scale
-    c.on('before:render', function () { try { heal(c); } catch (e) {} });
+    c.on('before:render', function (opt) {
+      try { if (!opt || !opt.ctx || opt.ctx === c.contextContainer) heal(c); } catch (e) {}   // only the real render
+    });
     [c.lowerCanvasEl, c.upperCanvasEl].forEach(function (el) {
       if (!el) return;
       el.addEventListener('contextrestored', function () { setTimeout(healAndDraw, 0); });

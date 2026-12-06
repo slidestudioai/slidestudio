@@ -338,10 +338,10 @@
       var list = slides, sig = key + '|' + slideSig() + '|' + (typeof projectTitle === 'string' ? projectTitle : '') + '|' + activeIndex;
       if (sig === lastSavedSig) return;
       if (isPristineDeck()) {
-        // foydalanuvchi o'zi hammasini tozalagan bo'lsa — eski qoralama ham qolmasin; boshqa holatda hech narsa yozilmaydi
-        // v83: also a draft RESTORED in this session (not only one saved in it): «Hamma varaqni tozalash» right after
-        // the page opened left the old draft (here and in the cloud) and it came back after a reload.
-        if (savedKeys[key] || restoredKeys[key]) { await idbDel(key); delete savedKeys[key]; delete restoredKeys[key]; cloudDelete(); }
+        // v84: an empty / starting deck («Sarlavha Kiriting») is NEVER saved — and it never deletes anything either.
+        // Before, a restored deck that only LOOKED empty for a moment (a failed load, a blank canvas) deleted the
+        // account's draft here AND in the cloud — the work of the other device was gone. Clearing on purpose is the
+        // «Hamma varaqni tozalash» button: it deletes both copies itself (window.ssDropDraft).
         lastSavedSig = sig;
         return;
       }
@@ -567,6 +567,14 @@
     catch (e) { local = 0; }
     return Math.max(local, cloud.savedAt || 0, window.__ssDraftSavedAt || 0);
   };
+  /** v84: before a logout the deck goes to the cloud NOW (the cloud save waits 10 s after the last edit — the last
+   *  edits were lost when the local copy was deleted right away). Resolves when done or after `ms`. */
+  window.ssFlushCloud = async function (ms) {
+    try { await persistNow(true); } catch (e) {}
+    if (cloud.pending) { clearTimeout(cloud.timer); cloudFlush(); }
+    var until = Date.now() + (ms || 5000);
+    while ((cloud.busy || cloud.pending) && Date.now() < until) await new Promise(function (r) { setTimeout(r, 100); });
+  };
   /** Logout (confirmed): this account's draft + the guest draft are deleted. The old single 'current' key too. */
   window.ssClearSavedProject = function (uid) {
     lastSavedSig = '';
@@ -597,6 +605,15 @@
         idbPut(key, Object.assign({}, cl, { fromCloud: undefined })).catch(function () {});
       }
       if (!rec) return null;
+      // v84: an OLDER deck opens only when the user says so («Ochish» / «Yangi taqdimot»): one from another device
+      // (the cloud — also after a logout + sign-in) or one not touched for 30 min. A reload while working (this device
+      // saved it in the last 30 min) just opens it. (sessionStorage is wiped by the storage lock in index.html.)
+      var working = !rec.fromCloud && (Date.now() - (+rec.savedAt || 0)) < RESTORE_ASK_AFTER_MS;
+      if (!working && !(await askRestore(rec))) {
+        cloud.mine = Math.max(cloud.mine, +rec.savedAt || 0, cl ? (+cl.savedAt || 0) : 0);   // not opened again by itself
+        window.__ssRestoreDeclined = true;
+        return null;
+      }
       if (!rec.fromCloud) {                       // this device's own copy (newer than the cloud, or no cloud copy)
         cloud.localAt = Math.max(cloud.localAt, +rec.savedAt || 0);
         if (cl) cloud.mine = Math.max(cloud.mine, +cl.savedAt || 0);
@@ -607,6 +624,37 @@
       return rec;
     } catch (e) { return null; }
   };
+  var RESTORE_ASK_AFTER_MS = 30 * 60 * 1000;
+  function askRestore(rec) {
+    if (window.__ssNoRestoreAsk) return Promise.resolve(true);         // tests / embedded uses
+    return new Promise(function (resolve) {
+      var n = (rec.slides || []).length;
+      var t = String(rec.title || '').trim();
+      var when = '';
+      try {
+        var d = new Date(+rec.savedAt || Date.now());
+        var today = new Date().toDateString() === d.toDateString();
+        var L = (window.SSI18n && SSI18n.lang) || 'uz';
+        when = (today ? ({ ru: 'сегодня ', en: 'today ' }[L] || 'bugun ') : d.toLocaleDateString() + ' ') + d.toTimeString().slice(0, 5);
+      } catch (e) {}
+      var ov = document.createElement('div');
+      ov.className = 'ss-restore-ask'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+      ov.innerHTML = '<div class="ss-ra-card"><b class="ss-ra-h">Oldingi taqdimotingiz bor</b>' +
+        '<div class="ss-ra-meta"></div>' +
+        '<div class="ss-ra-btns"><button type="button" class="ss-ra-open">Ochish</button>' +
+        '<button type="button" class="ss-ra-new">Yangi taqdimot</button></div>' +
+        '<div class="ss-ra-note">«Yangi taqdimot» da ishlay boshlasangiz, eskisining o‘rniga yangisi saqlanadi.</div></div>';
+      var L2 = (window.SSI18n && SSI18n.lang) || 'uz';
+      var cnt = L2 === 'ru' ? n + ' слайд(ов)' : (L2 === 'en' ? n + (n === 1 ? ' slide' : ' slides') : n + ' ta varoq');
+      ov.querySelector('.ss-ra-meta').textContent = (t ? '«' + t + '» · ' : '') + cnt + (when ? ' · ' + when : '');
+      var done = function (v) { try { ov.remove(); } catch (e) {} resolve(v); };
+      ov.querySelector('.ss-ra-open').addEventListener('click', function () { done(true); });
+      ov.querySelector('.ss-ra-new').addEventListener('click', function () { done(false); });
+      document.body.appendChild(ov);
+      try { ov.querySelector('.ss-ra-open').focus(); } catch (e) {}
+    });
+  }
+  window.ssAskRestore = askRestore;
   function pTimeoutP(p, ms) { return Promise.race([p, new Promise(function (r) { setTimeout(function () { r(null); }, ms); })]); }
 
   // v83: first sign-in inside the Telegram Mini App (or Google) happens AFTER the start-up restore. If nothing was

@@ -306,6 +306,15 @@
     .ss-ep-adv[open] { display: flex; flex-direction: column; gap: 10px; }
     /* tablet (wider than 768 px) with an on-screen keyboard: the AI panel ends above the keyboard (before only phones) */
     @media (min-width: 769px) { .ss-touch .ai-sidebar.open.keyboard-open { height: var(--ai-panel-avail, var(--ai-panel-h, 55vh)) !important; max-height: var(--ai-panel-avail, var(--ai-panel-h, 55vh)) !important; align-self: flex-start; transition: none !important; } .ss-touch .ai-sidebar.open.keyboard-open .ai-chat-body { min-height: 0; } }
+    .ss-restore-ask { position: fixed; inset: 0; z-index: 9500; background: rgba(15,23,42,.45); display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .ss-ra-card { width: min(420px, 100%); background: #fff; border-radius: 16px; box-shadow: 0 20px 50px rgba(0,0,0,.3); padding: 18px; display: flex; flex-direction: column; gap: 10px; color: #1f2937; }
+    .ss-ra-h { font-size: 16px; }
+    .ss-ra-meta { font-size: 14px; color: #4b5563; overflow-wrap: anywhere; }
+    .ss-ra-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+    .ss-ra-btns button { flex: 1 1 140px; border-radius: 12px; padding: 11px 14px; font-size: 14px; font-weight: 700; cursor: pointer; border: 1px solid #c4b5fd; background: #fff; color: #6d28d9; }
+    .ss-ra-btns .ss-ra-open { background: #7c3aed; color: #fff; border-color: #7c3aed; }
+    .ss-ra-btns button:focus-visible { outline: 3px solid #a78bfa; outline-offset: 2px; }
+    .ss-ra-note { font-size: 12px; color: #6b7280; }
     .ss-sync-bar { position: fixed; left: 50%; transform: translateX(-50%); top: calc(env(safe-area-inset-top, 0px) + 64px); z-index: 9000; width: min(560px, calc(100vw - 24px)); background: #fff; border: 1px solid #ddd6fe; border-radius: 14px; box-shadow: 0 12px 32px rgba(0,0,0,.18); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; color: #1f2937; }
     .ss-sync-btns { display: flex; gap: 8px; flex-wrap: wrap; }
     .ss-sync-btns button { border-radius: 18px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer; border: 1px solid #c4b5fd; background: #fff; color: #6d28d9; }
