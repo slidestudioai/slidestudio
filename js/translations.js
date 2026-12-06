@@ -994,6 +994,7 @@ window.SS_I18N = {
     ["^Fayl joylashtirilmadi: (.+)$", "Файл не вставлен: $1", "The file was not inserted: $1"],
     ["^Bu brauzer (.+) tilini tanimaydi\\. Tilni uzoq bosib almashtiring\\.$", "Этот браузер не распознаёт язык: $1. Смените язык долгим нажатием.", "This browser does not recognise $1. Long-press to change the language."],
     ["^−([\\d.,]+) varaq$", "−$1 стр.", "−$1 pages"],
+    ["^Taqdimot boshqa qurilmalarga yuborilmayapti: (.+)\\. Faqat shu qurilmada saqlanyapti\\.$", "Презентация не отправляется на другие устройства: $1. Она сохраняется только на этом устройстве.", "The presentation is not sent to your other devices: $1. It is saved on this device only."],
     ["^Balans: faqat ([\\d.,]+) varaq qoldi — shuncha slayd yaratiladi\\.$", "На балансе осталось только $1 стр. — будет создано столько слайдов.", "Only $1 pages left — that many slides will be created."],
     ["^✅ \\+(\\d+) varaq qo'shildi!$", "✅ Начислено +$1 стр.!", "✅ +$1 pages added!"],
     ["^(\\d+) ta qidiruv$", "Поисков: $1", "$1 searches"],

@@ -142,3 +142,116 @@ test('logout right after an edit: the edit reaches the cloud before this device 
   await page.evaluate(() => { window.location.reload = () => {}; return handleLogout({ confirmed: true }); });
   expect(JSON.stringify(store.deck && store.deck.slides)).toContain('Oxirgi tahrir');
 });
+
+test('the cloud copy goes without slide thumbnails (smaller), and they come back when it is opened', async ({ page }) => {
+  const store = { saves: [], deck: null, at: 0 };
+  await fakeCloud(page, store);
+  await openEditor(page);
+  await login(page);
+  await page.evaluate(() => { canvas.add(new fabric.Textbox('Rasmchasiz', { left: 100, top: 100, width: 300 })); saveCurrentSlideState(); slides[0].thumb = 'data:image/png;base64,' + 'A'.repeat(50000); });
+  await page.evaluate(() => window.ssPersistNow());
+  await expect.poll(() => store.saves.length, { timeout: 15000 }).toBeGreaterThan(0);
+  expect(store.deck.slides.every((s) => !s.thumb)).toBe(true);
+  expect(JSON.stringify(store.deck.slides)).toContain('Rasmchasiz');
+  expect(await page.evaluate(() => window.ssCloudStatus().ok)).toBeGreaterThan(0);
+});
+
+test('the server has no cloud table: one clear message, no endless retries', async ({ page }) => {
+  let saves = 0;
+  await page.route('**/api/draft/**', (r) => {
+    const op = r.request().url().split('/').pop();
+    if (op === 'save') { saves++; return r.fulfill({ status: 503, json: { error: "cloud_drafts jadvali yo'q — SUPABASE_SCHEMA.sql (21-bo'lim)" } }); }
+    return r.fulfill({ json: op === 'peek' ? { saved_at: 0 } : { deck: null } });
+  });
+  await openEditor(page);
+  await login(page);
+  await page.evaluate(() => { window.__toasts = []; const o = window.showToast; window.showToast = function (m, k) { window.__toasts.push(String(m)); return o && o.apply(this, arguments); }; });
+  await page.evaluate(() => { canvas.add(new fabric.Textbox('Sinov', { left: 100, top: 100, width: 300 })); saveCurrentSlideState(); });
+  await page.evaluate(() => window.ssPersistNow());
+  await expect.poll(() => page.evaluate(() => window.__toasts.join(' | ')), { timeout: 10000 }).toContain('boshqa qurilmalarga yuborilmayapti');
+  await page.evaluate(() => { canvas.add(new fabric.Textbox('Yana', { left: 100, top: 200, width: 300 })); saveCurrentSlideState(); return window.ssPersistNow(); });
+  await page.waitForTimeout(2000);
+  expect(saves).toBe(1);                                                // not tried again
+  expect(await page.evaluate(() => window.ssCloudStatus().error)).toContain('sozlanmagan');
+});
+
+// ---- v84: the cloud is the truth for a signed-in account; this device's copy is only a backup
+const putLocal = (page, rec) => page.evaluate((rec) => new Promise((res) => {
+  const q = indexedDB.open('slide-studio-v40', 1);
+  q.onupgradeneeded = () => q.result.createObjectStore('project');
+  q.onsuccess = () => { const tx = q.result.transaction('project', 'readwrite'); tx.objectStore('project').put(rec, rec.owner); tx.oncomplete = res; };
+}), rec);
+const deckOf = (owner, text, savedAt, extra) => Object.assign({ v: 2, owner, title: text, activeIndex: 0, savedAt,
+  slides: [{ json: JSON.stringify({ background: '#ffffff', objects: [{ type: 'textbox', text, left: 50, top: 50, width: 400 }] }), thumb: '' }] }, extra || {});
+async function restoreNow(page) {
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('ss-logged-in')));
+  const ask = page.locator('.ss-restore-ask .ss-ra-open');
+  try { await ask.click({ timeout: 2500 }); } catch (e) {}
+  await page.waitForTimeout(1200);
+  return page.evaluate(() => JSON.stringify(slides.map((s) => s.json)));
+}
+
+test('this device\'s copy is already in the cloud: the cloud deck opens even if this device\'s clock runs ahead', async ({ page }) => {
+  const store = { saves: [], deck: null, at: 0 };
+  await fakeCloud(page, store);
+  await openEditor(page);
+  await login(page);
+  const now = Date.now();
+  await putLocal(page, deckOf('draft:u-ali', 'Telefondagi eski', now + 5 * 60000, { syncedAt: now + 5 * 60000 }));   // clock 5 min ahead
+  store.deck = deckOf('draft:u-ali', 'Kompyuterdagi yangi', now); store.at = now;
+  expect(await restoreNow(page)).toContain('Kompyuterdagi yangi');
+});
+
+test('edits that never reached the cloud (the site was closed at once) open and are uploaded', async ({ page }) => {
+  const store = { saves: [], deck: null, at: 0 };
+  await fakeCloud(page, store);
+  await openEditor(page);
+  await login(page);
+  await putLocal(page, deckOf('draft:u-ali', 'Yuborilmagan tahrir', Date.now() - 60000));   // no syncedAt
+  expect(await restoreNow(page)).toContain('Yuborilmagan tahrir');
+  await expect.poll(() => JSON.stringify(store.deck || {}), { timeout: 15000 }).toContain('Yuborilmagan tahrir');
+});
+
+test('unsent edits here AND a newer deck from another device: nothing is uploaded until the user chooses', async ({ page }) => {
+  const store = { saves: [], deck: null, at: 0 };
+  await fakeCloud(page, store);
+  await page.route('**/api/draft/peek', (r) => r.fulfill({ json: { saved_at: store.at } }));
+  await openEditor(page);
+  await login(page);
+  const now = Date.now();
+  await putLocal(page, deckOf('draft:u-ali', 'Bu yerdagi tahrir', now - 60000, { syncedAt: now - 120000 }));
+  store.deck = deckOf('draft:u-ali', 'Boshqa qurilma', now - 30000); store.at = now - 30000;
+  expect(await restoreNow(page)).toContain('Bu yerdagi tahrir');
+  await expect(page.locator('.ss-sync-bar')).toBeVisible({ timeout: 5000 });
+  await page.waitForTimeout(5000);                                       // the auto-save runs, the upload waits
+  expect(store.saves.length).toBe(0);
+  await page.locator('.ss-sync-bar .ss-sync-keep').click();
+  await expect.poll(() => JSON.stringify(store.deck || {}), { timeout: 15000 }).toContain('Bu yerdagi tahrir');
+});
+
+test('the cloud copy was cleared on another device: this device\'s synced copy does not bring it back', async ({ page }) => {
+  const store = { saves: [], deck: null, at: 0 };
+  await fakeCloud(page, store);
+  await openEditor(page);
+  await login(page);
+  const t = Date.now() - 60000;
+  await putLocal(page, deckOf('draft:u-ali', 'Tozalangan', t, { syncedAt: t }));
+  expect(await restoreNow(page)).not.toContain('Tozalangan');
+  expect(await page.evaluate(() => window.ssIsPristineDeck())).toBe(true);
+});
+
+test('the browser storage is full: the deck still goes to the cloud', async ({ page }) => {
+  const store = { saves: [], deck: null, at: 0 };
+  await fakeCloud(page, store);
+  await openEditor(page);
+  await login(page);
+  await page.evaluate(() => {
+    const op = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function () { throw new DOMException('full', 'QuotaExceededError'); };
+    window.__restorePut = () => { IDBObjectStore.prototype.put = op; };
+    canvas.add(new fabric.Textbox('Xotira to‘la', { left: 100, top: 100, width: 300 })); saveCurrentSlideState();
+  });
+  await page.evaluate(() => window.ssPersistNow());
+  await expect.poll(() => JSON.stringify(store.deck || {}), { timeout: 15000 }).toContain('Xotira to‘la');
+  await page.evaluate(() => window.__restorePut());
+});
