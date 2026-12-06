@@ -78,7 +78,7 @@ def cache_put(h: str, note: str) -> None:
 
 # «look / check / read / compare» in a message (site + bot): only then the AI is given eyes (each look costs money)
 LOOK_RE = re.compile(
-    r"(ko['‘’ʻ`]?r(ib|ing|gin|di|yap|chi|mi|asan|dingmi)?\b|\bqara(ng|gin|sang)?\b|tekshir|o['‘’ʻ`]?qi(b|ng|gin)?\b|tasvirla|"
+    r"(ko['‘’ʻ`]?r(ib|ing|gin|di|yap|chi|mi|asan|dingmi)?\b|\bkr\b|\bqra\b|tkshr|\bqara(ng|gin|sang)?\b|tekshir|o['‘’ʻ`]?qi(b|ng|gin)?\b|tasvirla|"
     r"solishtir|taqqosla|skrinshot|screenshot|rasm(da|dagi|ni)?\s+nima|nima\s+(bor|yozilgan|tasvirlangan)|mos\s+(kel|em)|"
     r"chiroyli(mi)?|yoqdimi|xato(si|lar)?\b|tushuntir|izohla|tarjima|"
     r"\b(look|see|check|review|read|describe|compare|fits?|match(es)?|explain|translate|what)\b|"
@@ -323,7 +323,8 @@ VIEW_TOOL = {
         "name": "view_images",
         "description": (
             "Look at pictures with your own eyes (an image model describes them, reads their text and checks the "
-            "layout). Call it ONLY when the user asks you to look at / check / read / compare pictures or slides, or "
+            "layout). Call it when the user asks you to look at / check / read / compare / rate pictures or slides (in any "
+            "words, typos included: «hmma vrqni kr» = look at all slides), or "
             "when you really must see a picture to do the task (e.g. choose between search results, check a slide "
             "after the user says it looks wrong). Never for ordinary text edits. Every picture costs the user money. "
             "targets: 'slide:N' (screenshot of slide N), 'slides:1-6' or 'slides:2,5,7' or 'slides:all' (several slides "

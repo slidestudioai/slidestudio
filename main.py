@@ -4123,9 +4123,9 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                     # «ko'rib chiq / ayt / taklif qil»: the user asked for an opinion, not for edits
                     messages[-1] = {"role": "user", "content": (messages[-1].get("content") or "") + _REVIEW_ONLY_NOTE}
                     t.review_cut = t.review_cut or _ReviewCut()
+                # The AI decides when to look (agent): offered on every site turn, not only on a keyword (typos had no eyes)
                 _vis_tool_on = (_vision.available() and model != "deepseek-reasoner" and mode not in ("plan", "generate")
-                                and not _new_deck and bool((data or {}).get("vision_capable"))
-                                and (tools_on or _wants_eyes(prompt or "")))
+                                and not _new_deck and bool((data or {}).get("vision_capable")))
                 msgs = messages
                 _bad_chunk_logged = False
                 t.n_searches = int(_pre_stats.get("searches") or 0)
@@ -4581,8 +4581,9 @@ async def ws_chat(websocket: WebSocket):
                             continue
                         uid, email = who
                     except Exception as e:
-                        await websocket.send_json({"type": "error", "code": "invalid_token",
-                                                   "message": "Kirishni tekshirib bo'lmadi. Qayta kiring."})
+                        print(f"[AUTH] tekshirib bo'lmadi (token yomon emas — «qayta urining»): {type(e).__name__}: {str(e)[:120]}")
+                        await websocket.send_json({"type": "error", "code": "AUTH_UNAVAILABLE",
+                                                   "message": "Kirishni hozir tekshirib bo'lmadi. Birozdan keyin qayta yuboring."})
                         continue
                 _wait = _user_rate_hit(str(uid), "plan" if mode == "plan" else ("generate" if mode == "generate" else "chat"))
                 if _wait:

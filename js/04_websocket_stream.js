@@ -276,12 +276,22 @@
           }
           if (data.type === 'error' &&
               (data.code === 'invalid_token' ||
-               data.message.includes('token is expired') || data.message.includes('invalid JWT'))) {
+               String(data.message || '').includes('token is expired') || String(data.message || '').includes('invalid JWT'))) {
             // v63: avval jimgina yangilaymiz — qizil ogohlantirish faqat haqiqatan kira olmasa
             let ok = await refreshSupabaseToken();
             if (!ok && typeof window.ssLateSession === 'function') {
               const s2 = await window.ssLateSession();
               if (s2) { supabaseToken = s2.access_token; ok = true; }
+            }
+            // the server did not start the AI for this message: with a fresh token it is sent again ONCE, the user
+            // does not have to type it again (before: «Javob boshlanmasdan uzildi (sessiya muddati tugadi)»)
+            const _lp = window._ssLastAiPayload;
+            if (ok && _lp && !_lp._authRetried && isAiStreaming && isSocketReady()
+                && (!data.request_id || data.request_id === _lp.request_id)) {
+              _lp._authRetried = true;
+              _lp.token = supabaseToken;
+              try { socket.send(JSON.stringify(_lp)); if (typeof bumpAiWatchdog === 'function') bumpAiWatchdog(); return; }
+              catch (e) { console.warn('[auth] qayta yuborilmadi', e); }
             }
             if (!ok) {
               updateAuthUI();
