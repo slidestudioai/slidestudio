@@ -250,6 +250,29 @@
   }
   function idbGet(key) { return openDb().then(function (db) { return new Promise(function (res, rej) { var r = db.transaction(STORE).objectStore(STORE).get(key); r.onsuccess = function () { res(r.result || null); }; r.onerror = function () { rej(r.error); }; }); }); }
   function idbPut(key, v) { return openDb().then(function (db) { return new Promise(function (res, rej) { var tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).put(v, key); tx.oncomplete = res; tx.onerror = function () { rej(tx.error); }; }); }); }
+  function idbKeys() { return openDb().then(function (db) { return new Promise(function (res) { try { var r = db.transaction(STORE).objectStore(STORE).getAllKeys(); r.onsuccess = function () { res(r.result || []); }; r.onerror = function () { res([]); }; } catch (e) { res([]); } }); }); }
+  // v84: the browser storage never fills up with old decks: other accounts' copies that are already in the cloud,
+  // expired ones and the old single 'current' key are removed (at start-up, and when a save says «storage full»)
+  async function cleanupOthers(keep) {
+    try {
+      var keys = await idbKeys();
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        if (k === keep) continue;
+        var r = null;
+        try { r = await idbGet(k); } catch (e) { r = null; }
+        var expired = !r || Date.now() - (+r.savedAt || 0) > DRAFT_TTL_MS;
+        var inCloud = r && +r.syncedAt && +r.syncedAt >= (+r.savedAt || 0);
+        if (k === 'current' || expired || inCloud) await idbDel(k).catch(function () {});
+      }
+    } catch (e) {}
+  }
+  // this device's copy is in the cloud now (savedAt of that copy) — it may be replaced by the cloud copy next time
+  function markSynced(key, savedAt) {
+    idbGet(key).then(function (r) {
+      if (r && +r.savedAt === +savedAt) { r.syncedAt = +savedAt; return idbPut(key, r); }
+    }).catch(function () {});
+  }
   function idbDel(key) { return openDb().then(function (db) { return new Promise(function (res) { var tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).delete(key); tx.oncomplete = res; tx.onerror = res; }); }); }
 
   // blob: URL -> data: URL cache. Before, entries were never removed: every converted video/image stayed in RAM
@@ -357,7 +380,14 @@
       // this device is behind
       var rec = { v: 2, owner: key, title: projectTitle, activeIndex: activeIndex, slides: out, savedAt: Math.max(Date.now(), cloud.forceAt || 0) };
       cloud.forceAt = 0;
-      await idbPut(key, rec);
+      try { await idbPut(key, rec); }
+      catch (eq) {
+        // v84: the browser storage is full: old copies are removed and it is tried once more; the CLOUD save below
+        // goes on anyway (before, the error skipped it and the deck stayed nowhere)
+        console.warn('[draft] brauzer xotirasiga yozilmadi — eski nusxalar tozalanadi', eq);
+        await cleanupOthers(key);
+        try { await idbPut(key, rec); } catch (eq2) { console.warn('[draft] brauzer xotirasi to‘la — faqat bulutga saqlanadi'); }
+      }
       savedKeys[key] = true;
       lastSavedSig = sig;
       cloudQueue(rec, force);                     // v83: the same draft goes to the account's cloud copy
@@ -425,7 +455,8 @@
     if (cloud.tooBig || cloud.disabled) return;
     cloud.pending = { rec: rec, key: draftKey() };
     clearTimeout(cloud.timer);
-    cloud.timer = setTimeout(cloudFlush, now ? 0 : 10000);
+    if (cloud.hold) return;                       // a conflict is waiting for the user's choice: nothing is uploaded
+    cloud.timer = setTimeout(cloudFlush, now ? 0 : 4000);   // v84: 4 s after the last edit (was 10 s)
   }
   async function cloudFlush() {
     var job = cloud.pending;
@@ -449,7 +480,7 @@
         if (status.ok === 1) console.info('[draft] bulutga saqlandi (' + Math.round(body.length / 1024) + ' KB)');
         cloud.savedAt = Math.max(cloud.savedAt, +j.saved_at || job.rec.savedAt);
         if (j.kept_newer) onNewerElsewhere(+j.saved_at || 0);    // another device of this account saved a newer deck
-        else cloud.mine = Math.max(cloud.mine, +j.saved_at || job.rec.savedAt);
+        else { cloud.mine = Math.max(cloud.mine, +j.saved_at || job.rec.savedAt); markSynced(job.key, job.rec.savedAt); }
       } else {
         var msg = '';
         try { msg = String((await r.json()).error || ''); } catch (e) {}
@@ -474,9 +505,11 @@
   async function cloudLoad() {
     if (!cloudOn()) return null;
     try {
+      cloud.loadOk = false;
       var r = await fetch('/api/draft/load', { method: 'POST', headers: await cloudAuth(), body: '{}' });
       if (!r.ok) { console.warn('[draft] bulutdan o‘qib bo‘lmadi (' + r.status + ')'); return null; }
       var j = await r.json();
+      cloud.loadOk = true;                        // the cloud answered (also «no deck»): it is the account's truth
       var d = j && j.deck;
       if (!d || !Array.isArray(d.slides) || !d.slides.length) return null;
       var at = +j.saved_at || 0;
@@ -536,7 +569,7 @@
       safe(function () { updateSlideCounterUI(); });
       cloud.mine = Math.max(cloud.mine, +d.savedAt || 0);
       cloud.localAt = cloud.mine;
-      idbPut(draftKey(), Object.assign({}, d, { fromCloud: undefined })).catch(function () {});
+      idbPut(draftKey(), Object.assign({}, d, { fromCloud: undefined, syncedAt: +d.savedAt || 0 })).catch(function () {});
       lastSavedSig = sigNow();                 // the opened deck is not «a new edit» to upload again
       return true;
     } finally { syncBusy = false; }
@@ -551,10 +584,12 @@
       '<button type="button" class="ss-sync-keep">Shu qurilmadagini qoldirish</button></div>';
     syncBar.querySelector('.ss-sync-open').addEventListener('click', async function () {
       hideSyncBar();
+      cloud.hold = false; cloud.pending = null;
       if (await applyCloudDeck()) toast('Boshqa qurilmadagi oxirgi taqdimot ochildi ✅');
     });
     syncBar.querySelector('.ss-sync-keep').addEventListener('click', function () {
       hideSyncBar();
+      cloud.hold = false;
       cloud.mine = Math.max(cloud.mine, at);    // do not ask again about this version
       cloud.forceAt = at + 1;
       lastSavedSig = '';                          // save this deck now: it becomes the newest one
@@ -562,8 +597,8 @@
     });
     document.body.appendChild(syncBar);
   }
-  async function onNewerElsewhere(at) {
-    if (!at || at <= cloud.mine || syncBusy) return;
+  async function onNewerElsewhere(at, force) {
+    if (!at || (!force && at <= cloud.mine) || syncBusy) return;
     if (aiBusy() || canvasBusy()) return;          // not in the middle of an AI answer or a drag: the next check decides
     if (!localUnsaved()) {
       if (await applyCloudDeck()) toast('Boshqa qurilmadagi oxirgi o‘zgarishlar ochildi ✅');
@@ -625,30 +660,50 @@
       ownerKey = draftKey();
       var key = draftKey();
       var pair = await Promise.all([pTimeoutP(idbGet(key), 3000), pTimeoutP(cloudLoad(), 7000)]);
-      var rec = pair[0], cl = pair[1];
-      if (rec && (rec.owner !== key || !Array.isArray(rec.slides) || !rec.slides.length)) rec = null;
-      if (rec && Date.now() - (+rec.savedAt || 0) > DRAFT_TTL_MS) {          // v83: 3 days passed — not opened again
+      var local = pair[0], cl = pair[1], rec = null;
+      if (local && (local.owner !== key || !Array.isArray(local.slides) || !local.slides.length)) local = null;
+      if (local && Date.now() - (+local.savedAt || 0) > DRAFT_TTL_MS) {      // v83: 3 days passed — not opened again
         idbDel(key).catch(function () {});
-        rec = null;
+        local = null;
       }
-      if (cl && (!rec || (+cl.savedAt || 0) > (+rec.savedAt || 0))) {
-        rec = cl;                                                           // v83: newer on another device of this account
+      setTimeout(function () { cleanupOthers(key); }, 5000);
+      // v84: for a signed-in account the CLOUD is the truth. This device's copy opens only when it has edits the
+      // cloud does not have yet (saved here, the upload did not finish — e.g. the site was closed at once); they are
+      // uploaded then. A copy already in the cloud is never preferred over the cloud (device clocks may differ).
+      var unsynced = !!(local && !(+local.syncedAt && +local.syncedAt >= (+local.savedAt || 0)));
+      if (cloudOn() && cloud.loadOk) {
+        if (unsynced) {
+          rec = local;
+          if (cl && (+cl.savedAt || 0) > (+local.syncedAt || 0)) {
+            // edits here AND a newer deck from another device: nothing is uploaded until the user chooses
+            cloud.hold = true;
+            setTimeout(function () { onNewerElsewhere(+cl.savedAt || 0, true); }, 1500);
+          }
+        } else {
+          rec = cl;
+          if (!cl && local) idbDel(key).catch(function () {});              // removed / expired in the cloud
+        }
+      } else {
+        rec = (cl && (!local || (+cl.savedAt || 0) > (+local.savedAt || 0))) ? cl : local;   // guest / no answer
+      }
+      if (rec && rec === cl) {
         cloud.mine = Math.max(cloud.mine, +cl.savedAt || 0);
-        idbPut(key, Object.assign({}, cl, { fromCloud: undefined })).catch(function () {});
+        idbPut(key, Object.assign({}, cl, { fromCloud: undefined, syncedAt: +cl.savedAt || 0 })).catch(function () {});
       }
       if (!rec) return null;
       // v84: an OLDER deck opens only when the user says so («Ochish» / «Yangi taqdimot»): one from another device
       // (the cloud — also after a logout + sign-in) or one not touched for 30 min. A reload while working (this device
       // saved it in the last 30 min) just opens it. (sessionStorage is wiped by the storage lock in index.html.)
-      var working = !rec.fromCloud && (Date.now() - (+rec.savedAt || 0)) < RESTORE_ASK_AFTER_MS;
+      var mineHere = !rec.fromCloud || !!(local && +local.syncedAt && Math.abs((+local.syncedAt) - (+rec.savedAt || 0)) < 2);
+      var working = mineHere && (Date.now() - (+rec.savedAt || 0)) < RESTORE_ASK_AFTER_MS;
       if (!working && !(await askRestore(rec))) {
         cloud.mine = Math.max(cloud.mine, +rec.savedAt || 0, cl ? (+cl.savedAt || 0) : 0);   // not opened again by itself
         window.__ssRestoreDeclined = true;
         return null;
       }
-      if (!rec.fromCloud) {                       // this device's own copy (newer than the cloud, or no cloud copy)
+      if (!rec.fromCloud) {                       // this device's own copy (edits not in the cloud yet)
         cloud.localAt = Math.max(cloud.localAt, +rec.savedAt || 0);
-        if (cl) cloud.mine = Math.max(cloud.mine, +cl.savedAt || 0);
+        cloud.mine = Math.max(cloud.mine, +rec.syncedAt || 0);
       }
       lastSavedSig = '';
       restoredKeys[key] = true;
