@@ -228,3 +228,13 @@ def test_tool_accepts_slide_ranges_and_sheets_are_explained():
     assert "SHEET" in vz._SYS and "S3:" in vz._SYS
     notes, _ = vz.parse_reply("I1 :: S1: title slide; S2: chart, text cut on the right; S3: photo of Tashkent", 1)
     assert notes[1].startswith("S1: title slide") and "S3:" in notes[1]
+
+
+def test_failed_look_tells_the_ai_it_saw_nothing(eyes, client):
+    # v92: the picture model failed, but the AI then wrote «the picture on slide 3 moved down» — invented
+    eyes["tool_targets"] = ["slide:2"]
+    eyes["vision_error"] = "Error code: 404 - model not found"
+    got = _turn(client, "slaydlarni tekshir", vision_capable=True)
+    assert got[-1]["type"] == "end"
+    tool_msg = [m for m in eyes["calls"][-1]["messages"] if m.get("role") == "tool"][0]
+    assert "did NOT see" in tool_msg["content"] and "invent" in tool_msg["content"]
