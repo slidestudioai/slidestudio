@@ -76,6 +76,10 @@ Boshqa serverlarda (Railway, VPS): `pip install -r requirements.txt` → `.env` 
 > MAJBURIY emas. Ulangach: bitta balans, bitta oxirgi taqdimot (saytda ham), Mini App Google akkaunt bilan ochiladi.
 > Namoyish: har tahrir ko'rinadi (to'liq xesh) va GIF / rasmlar muharrir xotirasidan olinadi — qayta yuklanmaydi.
 >
+> v84: `SUPABASE_SCHEMA.sql` ni qayta ishga tushiring (23-bo'lim: `ai_turn_locks`, `ai_turn_lock`, `ai_turn_unlock`) —
+> bitta akkauntda bir vaqtda bitta AI javobi (sayt, Mini App, bot, barcha server jarayonlari). Ishga tushirilmasa ham sayt ishlaydi
+> (eski, faqat jarayon ichidagi himoya qoladi).
+>
 > v82.5: **Refund atomik** — `SUPABASE_SCHEMA.sql` 20-bo'lim (`apply_refund`): bir vaqtda kelgan refundlar sotib olinganidan ortiq kredit yechmaydi.
 > v82: **Supabase limiti himoyasi.** `SUPABASE_SCHEMA.sql` ni qayta ishga tushiring (19-bo'lim: `housekeep`, `db_size_mb`).
 > Server har soatda keraksiz yozuvlarni o'zi o'chiradi (eski AI javoblari, muddati o'tgan kodlar, 180 kun ochilmagan bot

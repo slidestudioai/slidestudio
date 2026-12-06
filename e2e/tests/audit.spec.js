@@ -79,7 +79,7 @@ test('M6: server error codes become clear texts; queue position is shown', async
   ]);
   expect(t[0]).toContain('Varaq yechilmadi');
   expect(t[1]).toContain('12 soniyadan');
-  expect(t[2]).toContain('hali bajarilmoqda');
+  expect(t[2]).toContain('javob yozyapti');                     // v84: also another window or device of the account
   expect(t[3]).toBe('eski server matni');
 
   await login(page);

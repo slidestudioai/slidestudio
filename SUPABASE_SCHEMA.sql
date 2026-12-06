@@ -1050,3 +1050,48 @@ $$;
 revoke all on function public.funnel_bump(date, text, int) from public, anon, authenticated;
 grant execute on function public.funnel_bump(date, text, int) to service_role;
 
+
+
+-- ============================================================================
+-- 23) v84: bitta AKKAUNTDA bir vaqtda bitta AI javobi — barcha server jarayonlari va qurilmalar uchun umumiy.
+--     backend/services/turn_lock.py. Oldin himoya faqat bitta jarayon xotirasida edi: telefon va kompyuter ikki xil
+--     jarayonga tushsa, ikki javob bir vaqtda ishlardi (balans tekshiruvidan ikkalasi ham o'tardi).
+--     Qulf o'zi tugaydi (p_seconds) — server javob o'rtasida o'chsa ham akkaunt qotib qolmaydi.
+-- ============================================================================
+create table if not exists public.ai_turn_locks (
+  user_id text primary key,
+  holder  text not null,
+  until   timestamptz not null
+);
+alter table public.ai_turn_locks enable row level security;
+
+create or replace function public.ai_turn_lock(p_user_id text, p_holder text, p_seconds int)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare n int;
+begin
+  insert into public.ai_turn_locks (user_id, holder, until)
+  values (p_user_id, p_holder, now() + make_interval(secs => greatest(10, least(p_seconds, 1800))))
+  on conflict (user_id) do update
+     set holder = excluded.holder, until = excluded.until
+   where public.ai_turn_locks.until < now() or public.ai_turn_locks.holder = excluded.holder;
+  get diagnostics n = row_count;
+  return n > 0;
+end;
+$$;
+
+create or replace function public.ai_turn_unlock(p_user_id text, p_holder text)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  delete from public.ai_turn_locks where user_id = p_user_id and holder = p_holder;
+$$;
+revoke all on function public.ai_turn_lock(text, text, int) from public, anon, authenticated;
+revoke all on function public.ai_turn_unlock(text, text) from public, anon, authenticated;
+grant execute on function public.ai_turn_lock(text, text, int) to service_role;
+grant execute on function public.ai_turn_unlock(text, text) to service_role;

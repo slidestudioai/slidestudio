@@ -3752,6 +3752,7 @@ async def _refuse_deep(websocket, usage: dict, bill_mode: str) -> bool:
 # (or spam "Generate") and start N turns that all pass the balance check at the same moment.
 # NOTE: the counter is per worker process. For a hard cross-worker guarantee set REDIS_URL (see AUDIT_REPORT.md).
 MAX_AI_INFLIGHT_PER_USER = _env_i("MAX_AI_INFLIGHT_PER_USER", 1)
+from backend.services import turn_lock as _turn_lock     # noqa: E402  v84: the same guard across workers / devices
 _AI_INFLIGHT: Dict[str, int] = {}
 
 def _ai_inflight_acquire(uid: str) -> bool:
@@ -3767,6 +3768,22 @@ def _ai_inflight_release(uid: str) -> None:
         _AI_INFLIGHT[uid] = n
     else:
         _AI_INFLIGHT.pop(uid, None)
+    _turn_lock.release(lambda: supabase, uid)          # v84: the account-wide lock (all workers, all devices)
+
+
+async def _ai_turn_acquire(uid: str, model: str) -> bool:
+    """One turn per ACCOUNT: this worker's counter + the database lock shared by every worker and device."""
+    if not _ai_inflight_acquire(uid):
+        return False
+    ttl = int((AI_TURN_DEADLINE_DEEP if model == "deepseek-reasoner" else AI_TURN_DEADLINE_FAST) + 60)
+    if MAX_AI_INFLIGHT_PER_USER > 1 or await _turn_lock.acquire(lambda: supabase, uid, ttl):   # >1: more turns allowed
+        return True
+    n = _AI_INFLIGHT.get(uid, 0) - 1                   # not ours: give back only the worker counter
+    if n > 0:
+        _AI_INFLIGHT[uid] = n
+    else:
+        _AI_INFLIGHT.pop(uid, None)
+    return False
 
 
 class _Turn:
@@ -4640,10 +4657,10 @@ async def ws_chat(websocket: WebSocket):
                     plan_slides=plan_slides, plan_index=plan_index, scope=scope, active_slide=active_slide,
                     images_meta=images_meta, deck_state=deck_state, chat_history=chat_history, prompt=prompt,
                     max_ctx=_max_ctx_cfg(), image_pool_block=_ipool.prompt_block(_pkey, _pb.sanitize_inline))
-                if not _ai_inflight_acquire(str(uid)):
+                if not await _ai_turn_acquire(str(uid), model):
                     _metrics.inc("ai_turns_total", {"result": "busy"})
                     await websocket.send_json({"type": "error", "code": "AI_BUSY",
-                                               "message": "Oldingi so'rovingiz hali bajarilmoqda (boshqa oynada ham bo'lishi mumkin). Tugashini kuting."})
+                                               "message": "Bu akkauntda AI hali javob yozyapti (boshqa oyna yoki qurilmada ham bo'lishi mumkin). Tugashini kuting."})
                     continue
                 _held_uid = str(uid)
                 _rid = _resume.valid_request_id(data.get("request_id"))       # Audit H5

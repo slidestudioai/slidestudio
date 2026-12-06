@@ -573,7 +573,7 @@ window.SS_I18N = {
     "O'chirilsinmi?": ["Удалить?", "Delete?"],
     "O'chirib bo'lmadi": ["Не удалось удалить", "Could not delete"],
     /* ---------- Audit H5 / M6: xato va holat matnlari ---------- */
-    "Oldingi so'rovingiz hali bajarilmoqda. U tugagach qayta yuboring.": ["Ваш предыдущий запрос ещё выполняется. Отправьте снова, когда он завершится.", "Your previous request is still running. Send again when it finishes."],
+    "Bu akkauntda AI hali javob yozyapti (boshqa oyna yoki qurilmada ham bo'lishi mumkin). U tugagach qayta yuboring.": ["В этом аккаунте AI ещё пишет ответ (возможно, в другом окне или на другом устройстве). Отправьте снова, когда он закончит.", "The AI is still answering in this account (maybe in another window or on another device). Send again when it finishes."],
     "AI javobi juda uzoq davom etdi. Varaq yechilmadi — so'rovni qisqaroq qilib qayta yuboring.": ["Ответ AI занял слишком много времени. Страницы не списаны — сократите запрос и отправьте снова.", "The AI answer took too long. No pages were charged — make the request shorter and send it again."],
     "AI xizmati hozir juda band. Bir daqiqadan so'ng «Qayta urinish»ni bosing.": ["Сервис AI сейчас перегружен. Через минуту нажмите «Повторить».", "The AI service is very busy now. Press “Retry” in a minute."],
     "AI serveri band. Bir daqiqadan so'ng «Qayta urinish»ni bosing.": ["Сервер AI занят. Через минуту нажмите «Повторить».", "The AI server is busy. Press “Retry” in a minute."],
