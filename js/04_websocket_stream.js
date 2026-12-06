@@ -237,7 +237,7 @@
     function _ssErrText(data) {
       data = data || {};
       switch (data.code) {
-        case 'AI_BUSY': return "Oldingi so'rovingiz hali bajarilmoqda. U tugagach qayta yuboring.";
+        case 'AI_BUSY': return "Bu akkauntda AI hali javob yozyapti (boshqa oyna yoki qurilmada ham bo'lishi mumkin). U tugagach qayta yuboring.";
         case 'RATE_LIMITED': return "Juda tez-tez so'rov yuboryapsiz. " + (data.retry_after | 0 || 30) + " soniyadan keyin qayta urinib ko'ring.";
         case 'AI_TIMEOUT': return "AI javobi juda uzoq davom etdi. Varaq yechilmadi — so'rovni qisqaroq qilib qayta yuboring.";
         case 'AI_UPSTREAM_LIMIT': return "AI xizmati hozir juda band. Bir daqiqadan so'ng «Qayta urinish»ni bosing.";

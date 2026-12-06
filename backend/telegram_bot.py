@@ -14,6 +14,7 @@ Jadvallar: SUPABASE_SCHEMA.sql
 from __future__ import annotations
 
 from backend.services import smalltalk as _smalltalk   # v83: salom/rahmat/xayr — AI tokenisiz
+from backend.services import turn_lock as _turn_lock   # v84: bitta akkauntda bir vaqtda bitta AI javobi (sayt ham)
 import asyncio
 import base64
 import gc
@@ -3376,6 +3377,7 @@ async def _run_generate(chat_id: int, user: dict, topic: str, n: int, photo: Opt
         return
     _set_busy(st)
     msg_id: Optional[int] = None
+    _locked_uid = ""
     try:
         mode = st.get("mode", "fast")
         sent = await _send(chat_id, _steps(0))
@@ -3386,6 +3388,12 @@ async def _run_generate(chat_id: int, user: dict, topic: str, n: int, photo: Opt
         if usage.get("blocked"):
             await _edit(chat_id, msg_id, "⛔ Akkauntingiz bloklangan.")
             return
+        # v84: the same account may be working on the site / another device right now — one AI answer at a time
+        if not await _turn_lock.acquire(_sb, str(uid), 900):
+            await _edit(chat_id, msg_id, "⏳ Bu akkauntda AI hozir boshqa joyda (saytda yoki boshqa qurilmada) javob "
+                                         "yozyapti. Tugagach qayta yuboring — hech narsa yechilmadi.")
+            return
+        _locked_uid = str(uid)
         deep_note = ""
         if mode == "deep" and not _deep_ok_usage(usage):          # v83: balans tushib ketgan bo'lsa ham — Tez AI
             mode = st["mode"] = "fast"
@@ -3486,6 +3494,8 @@ async def _run_generate(chat_id: int, user: dict, topic: str, n: int, photo: Opt
         await _edit(chat_id, msg_id, "⚠️ Xatolik yuz berdi. Hech narsa yechilmadi — birozdan keyin qayta urinib ko'ring.")
     finally:
         st["busy"] = False
+        if _locked_uid:
+            _turn_lock.release(_sb, _locked_uid)
 
 
 def _guess_lang(text: str) -> str:

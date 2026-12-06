@@ -90,7 +90,15 @@ def check_new_account(sb: Any, uid: str, row: Dict[str, Any], ip: str, secret: s
             note = (str(row.get("admin_note") or "") + "\n" + NOTE).strip()
             patch.update({"daily_units_override": 0, "free_credits": 0,
                           "slide_credits": int(row.get("paid_credits") or 0), "admin_note": note[:1000]})
-        sb.table("user_usage").update(patch).eq("user_id", str(uid)).execute()
+        q = sb.table("user_usage").update(patch).eq("user_id", str(uid))
+        if limited:
+            # only while the row still has no paid pages: a purchase arriving at this very moment must not be hidden
+            # behind a stale slide_credits (and the free pages of a buyer are not taken away)
+            q = q.eq("paid_credits", int(row.get("paid_credits") or 0))
+        w = q.execute()
+        if limited and not (w.data or []):
+            limited = False
+            sb.table("user_usage").update({"signup_ip_hash": h}).eq("user_id", str(uid)).execute()
         if limited:
             print(f"[ABUSE] {str(uid)[:8]}: bir IP'dan 24 soatda {others} ta boshqa yangi akkaunt — bepul varaq berilmadi")
         return limited

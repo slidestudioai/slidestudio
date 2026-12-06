@@ -227,6 +227,9 @@ PHRASES: List[Tuple[str, str, str]] = BUTTONS + [
     ("⏳ Hozir so'rovlar juda ko'p. 1–2 daqiqadan keyin qayta urinib ko'ring — hech narsa yechilmadi.", "⏳ Сейчас слишком много запросов. Попробуйте через 1–2 минуты — ничего не списано.", "⏳ Too many requests right now. Try again in 1–2 minutes — nothing was charged."),
     ("⏳ Juda tez bosildi — 2–3 soniyadan keyin qayta bosing.", "⏳ Слишком быстро — нажмите ещё раз через 2–3 секунды.", "⏳ Too fast — tap again in 2–3 seconds."),
     ("⏳ Oldingi so'rov hali bajarilmoqda — biroz kuting.", "⏳ Предыдущий запрос ещё выполняется — подождите немного.", "⏳ The previous request is still running — please wait."),
+    ("⏳ Bu akkauntda AI hozir boshqa joyda (saytda yoki boshqa qurilmada) javob yozyapti. Tugagach qayta yuboring — hech narsa yechilmadi.",
+     "⏳ В этом аккаунте AI сейчас отвечает в другом месте (на сайте или на другом устройстве). Отправьте снова, когда он закончит — ничего не списано.",
+     "⏳ The AI is answering in this account somewhere else right now (on the site or another device). Send again when it finishes — nothing was charged."),
     ("⏳ Oldingi so'rov bajarilmoqda, biroz kuting.", "⏳ Предыдущий запрос выполняется, подождите немного.", "⏳ The previous request is running, please wait."),
     # ---- tayyor karta / fayllar ----
     ("<i>✏️ O'zgartirish kerak bo'lsa — «Tahrirlash» ni bosing, keyin AI'ga oddiy yozing (u slaydni ko'rib turadi).</i>", "<i>✏️ Нужно изменить — нажмите «Изменить» и просто напишите AI (он видит слайды).</i>", "<i>✏️ Need changes? Tap «Edit» and just write to the AI (it sees the slides).</i>"),
