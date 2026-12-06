@@ -656,6 +656,8 @@
     if (typeof indexedDB === 'undefined') return null;
     // a fresh guest deck carried through the Google login wins (45_v63_guest_carry.js restores it)
     try { if (window.__ssAuthStorage && window.__ssAuthStorage.getItem('ss-auth-v39-guest')) return null; } catch (e) {}
+    // v84: the bot opens a deck of its own («✏️ Muharrirda tahrirlash», 36_v45_tgdeck.js): no old draft, no question
+    if (window.__ssTgDeckPending) return null;
     try {
       ownerKey = draftKey();
       var key = draftKey();
@@ -714,6 +716,7 @@
   var RESTORE_ASK_AFTER_MS = 30 * 60 * 1000;
   function askRestore(rec) {
     if (window.__ssNoRestoreAsk) return Promise.resolve(true);         // tests / embedded uses
+    window.__ssRestoreAsking = true;
     return new Promise(function (resolve) {
       var n = (rec.slides || []).length;
       var t = String(rec.title || '').trim();
@@ -734,7 +737,7 @@
       var L2 = (window.SSI18n && SSI18n.lang) || 'uz';
       var cnt = L2 === 'ru' ? n + ' слайд(ов)' : (L2 === 'en' ? n + (n === 1 ? ' slide' : ' slides') : n + ' ta varoq');
       ov.querySelector('.ss-ra-meta').textContent = (t ? '«' + t + '» · ' : '') + cnt + (when ? ' · ' + when : '');
-      var done = function (v) { try { ov.remove(); } catch (e) {} resolve(v); };
+      var done = function (v) { try { ov.remove(); } catch (e) {} window.__ssRestoreAsking = false; resolve(v); };
       ov.querySelector('.ss-ra-open').addEventListener('click', function () { done(true); });
       ov.querySelector('.ss-ra-new').addEventListener('click', function () { done(false); });
       document.body.appendChild(ov);

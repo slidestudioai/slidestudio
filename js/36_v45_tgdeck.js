@@ -51,6 +51,9 @@
   // (Before it was removed at once, so the page opened in Chrome had no token and the user had to start again.)
   if (linkTok) lsSet('tglink', JSON.stringify({ t: linkTok, exp: tokExp(linkTok) }));
   if (!deckTok) { try { var dk = JSON.parse(lsGet('tgdeck') || 'null'); if (dk && dk.t && dk.exp > Date.now()) deckTok = dk.t; else lsDel('tgdeck'); } catch (e) {} }
+  // v84: the bot's «✏️ Muharrirda tahrirlash» opens THIS deck — the start-up «Oldingi taqdimotingiz bor?» question is
+  // not asked then (its «Ochish» used to put the old draft over the deck that came from the bot)
+  if (deckTok) window.__ssTgDeckPending = true;
   linkTok = linkTok || storedLink();
   function linkFinished() { lsDel('tglink'); stripParams(['tglink', 'src']); }
   // Telegram's own in-app browser (not the Mini App): Google refuses to sign in there
@@ -91,12 +94,13 @@
     for (var a = 0; a < 3; a++) {
       try {
         var r = await fetch('/api/telegram/deck-file?t=' + encodeURIComponent(deckTok));
-        if (r.status === 410 || r.status === 404) { lsDel('tgdeck'); toast('Havola eskirgan yoki slayd o‘chirilgan. Botdan «Muharrirda ochish» ni qayta bosing.', 'error'); return; }
+        if (r.status === 410 || r.status === 404) { lsDel('tgdeck'); window.__ssTgDeckPending = false; toast('Havola eskirgan yoki slayd o‘chirilgan. Botdan «Muharrirda ochish» ni qayta bosing.', 'error'); return; }
         if (!r.ok) throw new Error('HTTP ' + r.status);
         var blob = await r.blob();
         var f = new File([blob], 'slayd.pptx', { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
         lsDel('tgdeck');
         await window.importPptxClient(f, { quiet: true });      // v83: no file dialogs — it is just «your deck»
+        window.__ssTgDeckPending = false;
         toast('✅ Oxirgi taqdimotingiz ochildi');
         try { if (window.ssPersistNow) window.ssPersistNow(); } catch (e) {}   // -> the account's cloud copy at once
         return;
@@ -152,7 +156,8 @@
     // v81: saytda ham (Google bilan kirgan, Telegram'i ulangan) — botdagi oxirgi taqdimot shu yerda ham eng oxirgisi
     if (!inTg && !(await waitFor(logged, 20000, 500))) return;
     var ready = await waitFor(function () {
-      return window.importPptxClient && window.JSZip && typeof slides !== 'undefined' && slides && slides.length && window.__ssRestoreChecked;
+      return window.importPptxClient && window.JSZip && typeof slides !== 'undefined' && slides && slides.length && window.__ssRestoreChecked
+        && !window.__ssRestoreAsking;                 // v84: never two questions at once
     }, 45000);
     if (!ready) return;
     var j = null;
