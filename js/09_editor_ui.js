@@ -273,68 +273,82 @@
         else if (e.deltaY < 0) prevPresentationSlide();
       }, { passive: false });
     }
-    function handleSnapping(target) {
+    // v92: magnet to the slide edges and centre lines. Each line pulls only ONCE per drag: after the user drags the
+    // object (or a corner / side while resizing) past it, it lets go until the mouse is released — before, it kept
+    // pulling the object back, so it could not be put a little past a line. Alt held = no magnet at all.
+    const SNAP_PULL = Math.min(SNAP_MARGIN, 8);
+    let _snapDrag = { snapped: {}, released: {} };
+    function _snapReset() { _snapDrag = { snapped: {}, released: {} }; }
+    function _snapPick(edges, lines, kind) {
+      // edges: [{k, at}], lines: [..] -> nearest {k, d, line} within the pull that was not let go in this drag
+      let best = null;
+      edges.forEach(function (ed) {
+        lines.forEach(function (ln) {
+          const key = kind + ed.k + '@' + ln, d = ln - ed.at;
+          if (_snapDrag.snapped[key] && Math.abs(d) >= SNAP_PULL) _snapDrag.released[key] = true;   // pulled past it
+          if (_snapDrag.released[key] || Math.abs(d) >= SNAP_PULL) return;
+          if (!best || Math.abs(d) < Math.abs(best.d)) best = { key: key, d: d, line: ln };
+        });
+      });
+      return best;
+    }
+    function _showGuide(g, axis, at) { g.style[axis] = at + 'px'; g.style.display = 'block'; }
+    function handleSnapping(target, ev) {
       if (!target) return;
-      const snapThreshold = SNAP_MARGIN;
-      const canvasWidth = canvas.getWidth() || 960;
-      const canvasHeight = canvas.getHeight() || 540;
-
-      target.setCoords();
-      const br = target.getBoundingRect(true);
-
-      const left = br.left;
-      const top = br.top;
-      const width = br.width;
-      const height = br.height;
-      const cx = left + width / 2;
-      const cy = top + height / 2;
       guideV.style.display = 'none';
       guideH.style.display = 'none';
-      let snapped = false;
-
-      if (Math.abs(cx - canvasWidth / 2) < snapThreshold) {
-        const dx = (canvasWidth / 2) - cx;
-        target.set({ left: (target.left || 0) + dx });
-        guideV.style.left = (canvasWidth / 2) + 'px';
-        guideV.style.display = 'block';
-        snapped = true;
-      }
-
-      if (Math.abs(cy - canvasHeight / 2) < snapThreshold) {
-        const dy = (canvasHeight / 2) - cy;
-        target.set({ top: (target.top || 0) + dy });
-        guideH.style.top = (canvasHeight / 2) + 'px';
-        guideH.style.display = 'block';
-        snapped = true;
-      }
-
-      if (Math.abs(left) < snapThreshold) {
-        target.set({ left: (target.left || 0) - left });
-        guideV.style.left = '0px';
-        guideV.style.display = 'block';
-        snapped = true;
-      } else if (Math.abs(left + width - canvasWidth) < snapThreshold) {
-        const dx = canvasWidth - (left + width);
-        target.set({ left: (target.left || 0) + dx });
-        guideV.style.left = canvasWidth + 'px';
-        guideV.style.display = 'block';
-        snapped = true;
-      }
-
-      if (Math.abs(top) < snapThreshold) {
-        target.set({ top: (target.top || 0) - top });
-        guideH.style.top = '0px';
-        guideH.style.display = 'block';
-        snapped = true;
-      } else if (Math.abs(top + height - canvasHeight) < snapThreshold) {
-        const dy = canvasHeight - (top + height);
-        target.set({ top: (target.top || 0) + dy });
-        guideH.style.top = canvasHeight + 'px';
-        guideH.style.display = 'block';
-        snapped = true;
-      }
-      if (snapped) target.setCoords();
+      if (ev && ev.altKey) return;
+      const W = canvas.getWidth() || 960, H = canvas.getHeight() || 540;
+      target.setCoords();
+      const br = target.getBoundingRect(true);
+      const bx = _snapPick([{ k: 'l', at: br.left }, { k: 'c', at: br.left + br.width / 2 }, { k: 'r', at: br.left + br.width }],
+                           [0, W / 2, W], 'mx');
+      const by = _snapPick([{ k: 't', at: br.top }, { k: 'c', at: br.top + br.height / 2 }, { k: 'b', at: br.top + br.height }],
+                           [0, H / 2, H], 'my');
+      if (bx) { target.set({ left: (target.left || 0) + bx.d }); _snapDrag.snapped[bx.key] = true; _showGuide(guideV, 'left', bx.line); }
+      if (by) { target.set({ top: (target.top || 0) + by.d }); _snapDrag.snapped[by.key] = true; _showGuide(guideH, 'top', by.line); }
+      if (bx || by) target.setCoords();
     }
+    function handleScaleSnap(e) {
+      const t = e && e.target, tr = e && e.transform;
+      guideV.style.display = 'none';
+      guideH.style.display = 'none';
+      if (!t || !tr || (e.e && e.e.altKey) || t.type === 'activeSelection') return;
+      if ((((t.angle || 0) % 360) + 360) % 360 > 0.01) return;          // rotated: its sides are not on these lines
+      const corner = String(tr.corner || '');
+      if (!corner || corner === 'mtr') return;
+      const W = canvas.getWidth() || 960, H = canvas.getHeight() || 540;
+      t.setCoords();
+      const br = t.getBoundingRect(true);
+      if (br.width < 4 || br.height < 4) return;
+      const L = /l/.test(corner), R = /r/.test(corner), T = /t/.test(corner), B = /b/.test(corner);
+      const sx = L || R ? _snapPick([{ k: L ? 'l' : 'r', at: L ? br.left : br.left + br.width }], [0, W / 2, W], 'sx') : null;
+      const sy = T || B ? _snapPick([{ k: T ? 't' : 'b', at: T ? br.top : br.top + br.height }], [0, H / 2, H], 'sy') : null;
+      if (!sx && !sy) return;
+      const rx = sx ? (br.width + (L ? -sx.d : sx.d)) / br.width : 1;
+      const ry = sy ? (br.height + (T ? -sy.d : sy.d)) / br.height : 1;
+      const o = tr.original || {};
+      const uniform = (L || R) && (T || B) && !!(o.scaleX && o.scaleY) &&
+        Math.abs((t.scaleX / t.scaleY) - (o.scaleX / o.scaleY)) < 1e-3;   // a corner drag that keeps the shape
+      let fx = rx, fy = ry, useX = !!sx, useY = !!sy;
+      if (uniform) {                                                   // keep the picture's shape: the nearer line wins
+        const pickX = sx && (!sy || Math.abs(sx.d) <= Math.abs(sy.d));
+        fx = fy = pickX ? rx : ry; useX = pickX; useY = !pickX;
+      }
+      if (!(fx > 0.05) || !(fy > 0.05)) return;
+      const ox = tr.originX || 'left', oy = tr.originY || 'top';
+      const anchor = t.translateToOriginPoint(t.getCenterPoint(), ox, oy);
+      if (t.type === 'textbox' && Math.abs((t.scaleX || 1) - 1) < 1e-6 && Math.abs((t.scaleY || 1) - 1) < 1e-6) {
+        if (fx !== 1) { t.set({ width: Math.max(20, t.width * fx) }); t.initDimensions(); }   // text: the box, not the letters
+      } else {
+        t.set({ scaleX: t.scaleX * fx, scaleY: t.scaleY * fy });
+      }
+      t.setPositionByOrigin(anchor, ox, oy);
+      t.setCoords();
+      if (useX && sx) { _snapDrag.snapped[sx.key] = true; _showGuide(guideV, 'left', sx.line); }
+      if (useY && sy) { _snapDrag.snapped[sy.key] = true; _showGuide(guideH, 'top', sy.line); }
+    }
+    window.ssSnap = { move: handleSnapping, scale: handleScaleSnap, reset: _snapReset, pull: SNAP_PULL };
     const ANGLE_SNAP_STEP = 45;
     const ANGLE_SNAP_THRESHOLD = 6;
     function handleRotationSnap(target) {
@@ -355,8 +369,9 @@
     let _eventListenersBound = false;
     function setupEventListeners() {
       if (_eventListenersBound) return;
+      canvas.on('mouse:down', _snapReset);
       canvas.on('object:moving', (e) => {
-        handleSnapping(e.target);
+        handleSnapping(e.target, e.e);
         try { GifOverlay.updateObject(e.target); } catch (err) {}
       });
       canvas.on('object:rotating', (e) => {
@@ -364,9 +379,11 @@
         try { GifOverlay.updateObject(e.target); } catch (err) {}
       });
       canvas.on('object:scaling', (e) => {
+        try { handleScaleSnap(e); } catch (err) {}
         try { GifOverlay.updateObject(e.target); } catch (err) {}
       });
       canvas.on('mouse:up', () => {
+        _snapReset();
         guideV.style.display = 'none';
         guideH.style.display = 'none';
         try { GifOverlay.scheduleSync(); } catch (err) {}
