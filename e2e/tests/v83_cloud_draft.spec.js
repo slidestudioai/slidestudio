@@ -44,7 +44,36 @@ test('a deck made on one device opens by itself on another device of the same ac
   expect(await b.evaluate(() => window.ssIsPristineDeck())).toBe(true);
   await login(b);
   await b.evaluate(() => window.dispatchEvent(new CustomEvent('ss-logged-in')));
+  // v84: a deck from another device opens only after one question
+  await b.locator('.ss-restore-ask .ss-ra-open').click({ timeout: 15000 });
   await expect.poll(() => b.evaluate(() => JSON.stringify(slides.map((s) => s.json))), { timeout: 15000 }).toContain('Bulutdagi slayd');
+  await b.close();
+});
+
+test('«Yangi taqdimot» keeps the empty deck and the cloud deck does not open by itself later', async ({ browser }) => {
+  const store = { saves: [], deck: null, at: 0 };
+  const a = await browser.newPage();
+  await fakeCloud(a, store);
+  await openEditor(a);
+  await login(a);
+  await a.evaluate(() => { canvas.add(new fabric.Textbox('Eski ish', { left: 100, top: 100, width: 300 })); saveCurrentSlideState(); });
+  await a.evaluate(() => window.ssPersistNow());
+  await expect.poll(() => store.saves.length, { timeout: 15000 }).toBeGreaterThan(0);
+  await a.close();
+  const b = await browser.newPage();
+  await fakeCloud(b, store);
+  await openEditor(b);
+  await login(b);
+  await b.evaluate(() => window.dispatchEvent(new CustomEvent('ss-logged-in')));
+  const ask = b.locator('.ss-restore-ask');
+  await expect(ask).toContainText(/1 (ta varoq|slide|слайд)/);
+  await b.screenshot({ path: 'test-results/v84-restore-ask.png' });
+  await ask.locator('.ss-ra-new').click();
+  await expect(ask).toHaveCount(0);
+  await b.evaluate(() => window.ssCheckCloudDeck && window.ssCheckCloudDeck());   // the minute check
+  await b.waitForTimeout(1500);
+  expect(await b.evaluate(() => window.ssIsPristineDeck())).toBe(true);
+  expect(await b.evaluate(() => JSON.stringify(slides.map((s) => s.json)))).not.toContain('Eski ish');
   await b.close();
 });
 
@@ -101,4 +130,15 @@ test('clearing the deck also removes the cloud copy of the account', async ({ pa
   await expect.poll(() => store.deck, { timeout: 15000 }).not.toBeNull();
   await page.evaluate(async () => { window.Swal.fire = async () => ({ isConfirmed: true }); await window.ssResetCanvas(); });
   await expect.poll(() => store.deck).toBeNull();
+});
+
+test('logout right after an edit: the edit reaches the cloud before this device forgets the deck', async ({ page }) => {
+  const store = { saves: [], deck: null, at: 0 };
+  await fakeCloud(page, store);
+  await openEditor(page);
+  await login(page);
+  await page.evaluate(() => { canvas.add(new fabric.Textbox('Oxirgi tahrir', { left: 100, top: 100, width: 300 })); saveCurrentSlideState(); });
+  // no wait for the 10 s cloud timer: log out at once
+  await page.evaluate(() => { window.location.reload = () => {}; return handleLogout({ confirmed: true }); });
+  expect(JSON.stringify(store.deck && store.deck.slides)).toContain('Oxirgi tahrir');
 });

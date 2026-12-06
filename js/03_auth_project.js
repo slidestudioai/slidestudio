@@ -584,6 +584,9 @@
         const ok = await ssConfirmLogout();
         if (!ok) return false;
       }
+      // v84: the latest edits go to the account's cloud copy FIRST (it is opened again after the next sign-in);
+      // only then this device's copy is deleted — before, the edits of the last 10 s were lost
+      try { if (window.ssFlushCloud) await window.ssFlushCloud(5000); } catch (e) {}
       // the draft of THIS account is deleted only here (confirmed logout) — before the user id is forgotten
       try { if (window.ssClearSavedProject) await window.ssClearSavedProject(window._ssAuthUid || ''); } catch (e) {}
       window.__ssUserLogout = true;

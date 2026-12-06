@@ -35,3 +35,19 @@ test('after the context is reset (tab in the background), the slide is drawn ove
   expect(await corner(page)).toBe(255);
   expect(errors).toEqual([]);
 });
+
+test('a thumbnail / screenshot of the main canvas does not shrink it (the slide went blank after #109)', async ({ page }) => {
+  const errors = await openEditor(page);
+  const r = await page.evaluate(async () => {
+    canvas.setBackgroundColor('#ff0000', () => {}); canvas.renderAll();
+    const w0 = canvas.lowerCanvasEl.width;
+    canvas.toDataURL({ format: 'png', multiplier: 0.3 });              // fabric renders into another canvas meanwhile
+    canvas.toDataURL({ format: 'jpeg', multiplier: 1 });
+    canvas.renderAll();
+    const el = canvas.lowerCanvasEl, g = el.getContext('2d');
+    return { w0, w1: el.width, corner: g.getImageData(el.width - 8, el.height - 8, 1, 1).data[3] };
+  });
+  expect(r.w1).toBe(r.w0);
+  expect(r.corner).toBe(255);
+  expect(errors).toEqual([]);
+});
