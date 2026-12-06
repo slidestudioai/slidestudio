@@ -92,7 +92,11 @@
           var asked = n, left = balanceLeft();
           if (left !== null && n > left) n = Math.max(0, left);
           if (n === 0) { guard = null; return balanceHint(asked, 0, left); }
-          var target = (isAddIntent(prompt) || !isBlankDeck()) ? before + n : n;
+          // «5 ta varoq qilib» = the deck has 5 slides in TOTAL; only «yana 5 ta» / «5 ta qo'sh» adds 5. Before, any
+          // non-empty deck counted as «add»: 2 slides + «5 ta varoq qilib» -> the AI was told «JAMI 7» and made 7.
+          var add = isAddIntent(prompt);
+          var target = add ? before + n : n;
+          if (!add && !isBlankDeck() && n <= before) { guard = null; return ''; }   // nothing is missing: no count rule
           guard = { target: target, before: before, tries: 0, asked: asked, n: n, left: left, limited: asked > n };
           return buildHint();
         }

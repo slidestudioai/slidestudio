@@ -129,6 +129,28 @@
           finishThink(true);
         },
         chipEl: function () { return chip && chip.isConnected ? chip : null; },
+        // Agent log: one line per step the AI does (looks at slides, changes a slide, prepares a fix) — before, only
+        // picture searches were shown and the chat looked frozen while the AI worked. state: run | ok | fail | wait
+        step: function (id, text, state) {
+          const c = ensure();
+          if (!c) return;
+          let r = null;
+          c.querySelectorAll('.ai-search-row[data-step]').forEach(function (x) { if (x.dataset.step === id) r = x; });
+          if (!r) {
+            r = document.createElement('div');
+            r.dataset.step = id;
+            r.innerHTML = '<span class="material-symbols-outlined"></span><span class="asr-text"></span>';
+            c.appendChild(r);
+          }
+          const ic = { run: 'progress_activity', ok: 'check_circle', fail: 'error', wait: 'edit_note' }[state] || 'check_circle';
+          r.className = 'ai-search-row ss-step ' + (state === 'run' ? 'searching' : (state === 'fail' ? 'none' : 'ok'));
+          const i = r.querySelector('.material-symbols-outlined');
+          i.textContent = ic;
+          i.classList.toggle('spin', state === 'run');
+          r.querySelector('.asr-text').textContent = _t(String(text || ''));
+          const log = document.getElementById('aiChatBody');
+          try { if (log && log.scrollHeight - log.scrollTop - log.clientHeight < 160) log.scrollTop = log.scrollHeight; } catch (e) {}
+        },
       };
     })();
     window.AiSearchUI = AiSearchUI;

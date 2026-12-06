@@ -391,7 +391,21 @@
                 stored = findStored(c);
                 if (stored) { num = c; break; }
               }
-              const src = stored ? (stored.base64 || stored.src) : null;
+              let src = stored ? (stored.base64 || stored.src) : null;
+              if (!src) {
+                // the picture is already on a slide (placed earlier, found on the internet, a GIF): place a COPY of it.
+                // Before, «put #2 on slides 3-7» failed here with «#2 rasm topilmadi» and the slides stayed empty.
+                for (const c of candidates) {
+                  const onSlide = findObjectByImageNumber(c);
+                  const o = onSlide && onSlide.obj;
+                  const s2 = o && (o.gifUrl || o.ssSrcUrl || o.src);
+                  if (s2) {
+                    src = s2; num = null;              // a new number for the copy (the original keeps its own)
+                    if (o.isGif || o.type === 'gifImage' || o.gifUrl) cmd.isGif = true;
+                    break;
+                  }
+                }
+              }
               if (!src) { showToast(`#${num} rasm topilmadi`, 'error'); break; }
               consumePendingImageByNumber(num);
               const already = (num != null) ? findObjectByImageNumber(num) : null;

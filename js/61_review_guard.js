@@ -40,6 +40,31 @@
     return !DO_RE.test(t);
   }
 
+  // the user asked to change / create something (then the AI may edit after looking at the slides)
+  const NEW_DECK_RE = /\d+\s*-?\s*(ta\s*)?(slayd|slyd|var[ao]q|vrq|slide|слайд)|taqdimot|prezentats|presentation|deck|презентац/i;
+  function editIntent(text) {
+    const t = String(text || '');
+    return DO_RE.test(t) || APPLY_RE.test(t) || DELETE_RE.test(t) || NEW_DECK_RE.test(t);
+  }
+  function lookedNow() {
+    // the AI looked at slides on its own and the user did not ask for a change: its edits wait for «✅ Tuzat»
+    if (cur.on || cur.done || editIntent(cur.prompt)) return;
+    begin(true, cur.prompt);
+  }
+  function stepLog(id, text, st) { try { if (window.AiSearchUI && AiSearchUI.step) AiSearchUI.step(id, text, st); } catch (e) {} }
+  function slidesOf(commands) {
+    const out = new Set();
+    let structural = false;
+    commands.forEach((c) => {
+      if (!c || !c.action) return;
+      if (/create_slides|reset_deck|insert_slide|add_slide/.test(String(c.action))) structural = true;
+      const n = +c.slide || +c.slide_index || +c.index;
+      if (n > 0) out.add(n);
+    });
+    const nums = Array.from(out).sort((a, b) => a - b);
+    return (structural ? 'yangi varoqlar' : '') + (structural && nums.length ? ', ' : '') + (nums.length ? nums.join(', ') + '-varoq' : (structural ? '' : 'varoq'));
+  }
+
   let cur = { on: false, list: [], sigs: new Set(), prompt: '' };
   let lastPrompt = '';
   let allowDel = false;                 // this turn may delete pictures (the user or the plan being applied says so)
@@ -234,10 +259,18 @@
           const k = sig(c);
           if (!state.sigs.has(k)) { state.sigs.add(k); state.list.push(c); }
         });
+        stepLog('held', '📝 Tuzatish tayyorlandi (' + slidesOf(state.list) + ') — hali qo\'llanmadi', 'wait');
         return Promise.resolve(null);
       }
       const self = this, args = arguments;
-      return keepPictures(commands, () => orig.apply(self, args));
+      const acts = commands.filter((c) => c && c.action);
+      const live = streaming() && acts.length;
+      const sid = 'edit-' + slidesOf(acts);
+      if (live) stepLog(sid, '✏️ O\'zgartiryapman: ' + slidesOf(acts) + '…', 'run');
+      const p = keepPictures(commands, () => orig.apply(self, args));
+      if (live) Promise.resolve(p).then(() => stepLog(sid, '✅ O\'zgartirildi: ' + slidesOf(acts), 'ok'),
+        () => stepLog(sid, '⚠️ O\'zgartirib bo\'lmadi: ' + slidesOf(acts), 'fail'));
+      return p;
     };
     wrapped.__ssReview = true;
     Object.keys(orig).forEach((k) => { try { wrapped[k] = orig[k]; } catch (e) {} });
@@ -249,5 +282,5 @@
     const iv = setInterval(() => { if (install() || ++n > 40) clearInterval(iv); }, 250);
   }
 
-  window.SSReview = { reviewOnly, begin, picDeletePlan: (t) => PIC_DEL_RE.test(String(t || '')), _state: () => cur };
+  window.SSReview = { reviewOnly, begin, lookedNow, editIntent, picDeletePlan: (t) => PIC_DEL_RE.test(String(t || '')), _state: () => cur };
 })();

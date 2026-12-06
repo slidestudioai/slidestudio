@@ -691,7 +691,9 @@
           renderSidebar();
           await loadSlideCanvasAsync(activeIndex);
           updateSlideCounterUI();
-          setTimeout(function () { try { slides.forEach(function (s, i) { if (!s.thumb) refreshSlideThumb(i); }); } catch (e) {} }, 400);
+          // every thumbnail is drawn again: a saved one can be stale (e.g. made while the AI was still building the
+          // slide — the sidebar showed a grey skeleton for a finished slide)
+          setTimeout(function () { try { slides.forEach(function (s, i) { setTimeout(function () { try { refreshSlideThumb(i); } catch (e) {} }, i * 120); }); } catch (e) {} }, 400);
           try { recalculateGlobalImageCounter(); } catch (e) {}
           window.__ssDraftRestored = slides.length;
           if (slides.length > 1 || (sv.slides[0] && String(sv.slides[0].json || '').length > 120)) {
