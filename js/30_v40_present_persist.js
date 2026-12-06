@@ -401,9 +401,28 @@
     try { t = window.ssFreshToken ? await window.ssFreshToken(false) : supabaseToken; } catch (e) { t = (typeof supabaseToken !== 'undefined') ? supabaseToken : ''; }
     return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + t };
   }
+  // v84: what happened to the cloud copy — visible in the console and in Settings (ssCloudStatus), and a toast when
+  // it keeps failing. Before, a failing save was silent: every device just kept its own deck.
+  var status = { ok: 0, fail: 0, lastOkAt: 0, error: '', off: '' };
+  window.ssCloudStatus = function () { return Object.assign({ on: cloudOn(), mine: cloud.mine, cloudAt: cloud.savedAt }, status); };
+  function cloudFailed(reason, code) {
+    status.fail++; status.error = reason + (code ? ' (' + code + ')' : '');
+    console.warn('[draft] bulutga saqlanmadi: ' + status.error);
+    if (status.fail === 3) toast('Taqdimot boshqa qurilmalarga yuborilmayapti: ' + reason + '. Faqat shu qurilmada saqlanyapti.', 'error');
+  }
+  // the cloud copy without the slide thumbnails (they are made again when the deck is opened): much smaller,
+  // so decks with pictures fit under the size limit more often
+  function cloudCopy(rec) {
+    return Object.assign({}, rec, { slides: (rec.slides || []).map(function (x) { return Object.assign({}, x, { thumb: '' }); }) });
+  }
   function cloudQueue(rec, now) {
     cloud.localAt = Math.max(cloud.localAt, +rec.savedAt || 0);
-    if (!cloudOn() || cloud.tooBig) return;
+    if (!cloudOn()) {
+      var signedIn = safe(function () { return !!(supabaseToken && supabaseToken !== 'dev-token'); }, false);
+      if (signedIn && status.off !== 'no-uid') { status.off = 'no-uid'; console.warn('[draft] bulut o‘chiq: akkaunt ID hali ma’lum emas'); }
+      return;
+    }
+    if (cloud.tooBig || cloud.disabled) return;
     cloud.pending = { rec: rec, key: draftKey() };
     clearTimeout(cloud.timer);
     cloud.timer = setTimeout(cloudFlush, now ? 0 : 10000);
@@ -414,24 +433,37 @@
     if (job.key !== draftKey() || window.__ssUserLogout || window.__ssAcctSwitch) { cloud.pending = null; return; }
     cloud.pending = null; cloud.busy = true;
     try {
-      var body = JSON.stringify({ deck: job.rec, saved_at: job.rec.savedAt });
+      var body = JSON.stringify({ deck: cloudCopy(job.rec), saved_at: job.rec.savedAt });
       // keepalive: a small deck saved while the tab is closing still reaches the server (limit 64 KB)
       var r = await fetch('/api/draft/save', { method: 'POST', headers: await cloudAuth(), keepalive: body.length < 60000, body: body });
       if (r.status === 429) {
         if (!cloud.pending) cloud.pending = job;                 // saved too often — try again in a moment
       } else if (r.status === 413) {
         cloud.tooBig = true;
+        status.error = 'too_large ' + Math.round(body.length / 1048576 * 10) / 10 + ' MB';
+        console.warn('[draft] bulutga saqlanmadi: ' + status.error);
         toast('Taqdimot juda katta (ko‘p rasm/video) — faqat shu qurilmada saqlandi.', 'info');
       } else if (r.ok) {
         var j = await r.json().catch(function () { return {}; });
+        status.ok++; status.fail = 0; status.error = ''; status.lastOkAt = Date.now();
+        if (status.ok === 1) console.info('[draft] bulutga saqlandi (' + Math.round(body.length / 1024) + ' KB)');
         cloud.savedAt = Math.max(cloud.savedAt, +j.saved_at || job.rec.savedAt);
         if (j.kept_newer) onNewerElsewhere(+j.saved_at || 0);    // another device of this account saved a newer deck
         else cloud.mine = Math.max(cloud.mine, +j.saved_at || job.rec.savedAt);
-      } else if (r.status >= 500 && !cloud.pending) {
-        cloud.pending = job; cloud.retryIn = 15000;              // server down for a moment (502/503): try again
+      } else {
+        var msg = '';
+        try { msg = String((await r.json()).error || ''); } catch (e) {}
+        if (r.status === 401 || /cloud_drafts|SUPABASE_SCHEMA|Supabase/i.test(msg)) {
+          cloud.disabled = true;                                   // not configured / not signed in: no endless retries
+          status.fail = 2;                                         // -> the toast comes at once (no retries follow)
+          cloudFailed(r.status === 401 ? 'akkaunt tasdiqlanmadi' : 'serverda bulut sozlanmagan', r.status);
+        } else {
+          cloudFailed(r.status >= 500 ? 'server vaqtincha javob bermadi' : 'saqlab bo‘lmadi', r.status);
+          if (r.status >= 500 && !cloud.pending) { cloud.pending = job; cloud.retryIn = 15000; }   // try again
+        }
       }
     } catch (e) {
-      console.warn('[draft] bulutga saqlanmadi', e);
+      cloudFailed('internet yo‘q', 0);
       if (!cloud.pending) { cloud.pending = job; cloud.retryIn = 15000; }      // no network: try again
     }
     finally {
@@ -443,7 +475,7 @@
     if (!cloudOn()) return null;
     try {
       var r = await fetch('/api/draft/load', { method: 'POST', headers: await cloudAuth(), body: '{}' });
-      if (!r.ok) return null;
+      if (!r.ok) { console.warn('[draft] bulutdan o‘qib bo‘lmadi (' + r.status + ')'); return null; }
       var j = await r.json();
       var d = j && j.deck;
       if (!d || !Array.isArray(d.slides) || !d.slides.length) return null;

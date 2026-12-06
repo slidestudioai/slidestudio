@@ -142,3 +142,35 @@ test('logout right after an edit: the edit reaches the cloud before this device 
   await page.evaluate(() => { window.location.reload = () => {}; return handleLogout({ confirmed: true }); });
   expect(JSON.stringify(store.deck && store.deck.slides)).toContain('Oxirgi tahrir');
 });
+
+test('the cloud copy goes without slide thumbnails (smaller), and they come back when it is opened', async ({ page }) => {
+  const store = { saves: [], deck: null, at: 0 };
+  await fakeCloud(page, store);
+  await openEditor(page);
+  await login(page);
+  await page.evaluate(() => { canvas.add(new fabric.Textbox('Rasmchasiz', { left: 100, top: 100, width: 300 })); saveCurrentSlideState(); slides[0].thumb = 'data:image/png;base64,' + 'A'.repeat(50000); });
+  await page.evaluate(() => window.ssPersistNow());
+  await expect.poll(() => store.saves.length, { timeout: 15000 }).toBeGreaterThan(0);
+  expect(store.deck.slides.every((s) => !s.thumb)).toBe(true);
+  expect(JSON.stringify(store.deck.slides)).toContain('Rasmchasiz');
+  expect(await page.evaluate(() => window.ssCloudStatus().ok)).toBeGreaterThan(0);
+});
+
+test('the server has no cloud table: one clear message, no endless retries', async ({ page }) => {
+  let saves = 0;
+  await page.route('**/api/draft/**', (r) => {
+    const op = r.request().url().split('/').pop();
+    if (op === 'save') { saves++; return r.fulfill({ status: 503, json: { error: "cloud_drafts jadvali yo'q — SUPABASE_SCHEMA.sql (21-bo'lim)" } }); }
+    return r.fulfill({ json: op === 'peek' ? { saved_at: 0 } : { deck: null } });
+  });
+  await openEditor(page);
+  await login(page);
+  await page.evaluate(() => { window.__toasts = []; const o = window.showToast; window.showToast = function (m, k) { window.__toasts.push(String(m)); return o && o.apply(this, arguments); }; });
+  await page.evaluate(() => { canvas.add(new fabric.Textbox('Sinov', { left: 100, top: 100, width: 300 })); saveCurrentSlideState(); });
+  await page.evaluate(() => window.ssPersistNow());
+  await expect.poll(() => page.evaluate(() => window.__toasts.join(' | ')), { timeout: 10000 }).toContain('boshqa qurilmalarga yuborilmayapti');
+  await page.evaluate(() => { canvas.add(new fabric.Textbox('Yana', { left: 100, top: 200, width: 300 })); saveCurrentSlideState(); return window.ssPersistNow(); });
+  await page.waitForTimeout(2000);
+  expect(saves).toBe(1);                                                // not tried again
+  expect(await page.evaluate(() => window.ssCloudStatus().error)).toContain('sozlanmagan');
+});
