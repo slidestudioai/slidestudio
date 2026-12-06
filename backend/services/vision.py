@@ -53,6 +53,35 @@ _DATA_URL_RE = re.compile(r"^data:(image/[a-z0-9.+-]+);base64,", re.I)
 _cache: "OrderedDict[str, Tuple[float, str]]" = OrderedDict()
 _down_until = 0.0                  # model said «no images» / does not exist -> do not try again for a while
 _down_reason = ""
+# What the picture model did last (shown at /healthz, no secrets): before, a failing model was visible only as
+# «AI rasmni ko'ra olmadi» in the browser and one line in the server log.
+_last = {"ok_at": 0.0, "error": "", "error_at": 0.0}
+
+# The pictures can go to ANOTHER OpenAI-compatible provider (VISION_BASE_URL + VISION_API_KEY, e.g. OpenAI, Gemini's
+# OpenAI endpoint, OpenRouter) when the main AI provider has no picture model. Empty = the main AI client is used.
+VISION_BASE_URL = (os.environ.get("VISION_BASE_URL") or "").strip()
+VISION_API_KEY = (os.environ.get("VISION_API_KEY") or "").strip()
+_own_client = {"c": None}
+
+
+def _client_for(main_client):
+    if not (VISION_BASE_URL and VISION_API_KEY):
+        return main_client
+    if _own_client["c"] is None:
+        from openai import AsyncOpenAI
+        _own_client["c"] = AsyncOpenAI(api_key=VISION_API_KEY, base_url=VISION_BASE_URL, timeout=VISION_TIMEOUT, max_retries=1)
+    return _own_client["c"]
+
+
+def status() -> dict:
+    """For /healthz: is the picture model on, which one, and its last result."""
+    return {"on": available(), "model": VISION_MODEL, "own_provider": bool(VISION_BASE_URL and VISION_API_KEY),
+            "down": down_reason(), "last_ok_ago_s": int(time.time() - _last["ok_at"]) if _last["ok_at"] else None,
+            "last_error": _last["error"], "last_error_ago_s": int(time.time() - _last["error_at"]) if _last["error_at"] else None}
+
+
+def _fail(err: str) -> None:
+    _last["error"], _last["error_at"] = err[:200], time.time()
 
 
 # ------------------------------------------------------------------ cache
@@ -278,12 +307,13 @@ async def analyze(client, items: List[Item], question: str, *, user_id: str = ""
     content.append({"type": "text", "text": f"User's request (data): {q}" + (f"\nUser language: {lang_hint}" if lang_hint else "")})
     kwargs = {"model": VISION_MODEL, "temperature": 0.2, "max_tokens": 900 + 150 * len(todo),
               "messages": [{"role": "system", "content": _SYS}, {"role": "user", "content": content}]}
-    if user_id:
+    if user_id and not VISION_BASE_URL:
         kwargs["extra_body"] = {"user_id": str(user_id)[:64]}
     try:
-        r = await asyncio.wait_for(client.chat.completions.create(**kwargs), timeout=VISION_TIMEOUT)
+        r = await asyncio.wait_for(_client_for(client).chat.completions.create(**kwargs), timeout=VISION_TIMEOUT)
         text = (r.choices[0].message.content or "") if r and r.choices else ""
     except asyncio.TimeoutError:
+        _fail(f"timeout after {VISION_TIMEOUT:.0f}s")
         return "", 0, "timeout"
     except Exception as e:
         msg = str(e)
@@ -292,10 +322,13 @@ async def analyze(client, items: List[Item], question: str, *, user_id: str = ""
                 or "unknown model" in low or ("400" in low and "image" in low)):
             mark_down(f"model: {msg[:120]}")
         print(f"[VISION] {type(e).__name__}: {msg[:200]}")
+        _fail(f"{type(e).__name__}: {msg[:160]}")
         return "", 0, "error"
     notes, answer = parse_reply(text, len(todo))
     if not notes and not answer:
+        _fail("empty reply: " + " ".join(str(text or "").split())[:120])
         return "", 0, "empty"
+    _last["ok_at"] = time.time()
     for i, it in enumerate(todo, 1):
         note = notes.get(i, "")
         if note:

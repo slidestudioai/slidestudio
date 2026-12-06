@@ -100,6 +100,9 @@
     "посмотр", "провер", "прочит", "опиши", "сравни", "что (на|в) (картинк|фото|слайд|изображ)", "\\bвзгляни", "оцени"
   ].join('|'), 'i');
   function lookIntent(t) { return LOOK_RE.test(String(t || '')); }
+  // «yuklangan rasmlardagi Cisco qurilmasini slaydga joyla»: the AI must SEE the uploads to pick the right one
+  const PLACE_RE = /(yuklan|yukla(gan|dim)|rasm(lar)?(im|ni|dagi|ingizni)|surat|picture|image|photo|картин|фото|загруж)[\s\S]{0,80}(joyla|qo['‘’ʻ`]?y|slaydga|varoqqa|place|put|insert|add|встав|помест|добав)|(joyla|qo['‘’ʻ`]?y|place|put|insert|встав)[\s\S]{0,60}(rasm|surat|picture|image|photo|картин|фото)/i;
+  function placeIntent(t) { return PLACE_RE.test(String(t || '')); }
   function mentionedSlides(t) {
     t = String(t || '');
     if (/(hamma|hmma|xamma|barcha|butun|har bir)\s+(slayd|slyd|sld|var[ao]q|vrq|varq)|all\s+(the\s+)?slides|every\s+slide|все\s+слайд|каждый\s+слайд/i.test(t)) return 'all';
@@ -234,6 +237,11 @@
       const p = byNum.get(n);
       if (p && look) add({ key: 'img:' + n, label: 'Picture #' + n + (p.slide ? ' on slide ' + p.slide : ' (uploaded)'), kind: 'pic', pic: p });
     });
+    if (!look && placeIntent(text)) {
+      // the user asks to place an uploaded picture: the AI looks at the ones it has not seen (memory notes for the rest)
+      pics.filter((p) => p.where === 'pending' && !noteOf(p.num, p.src)).slice(-MAX_SEND)
+        .forEach((p) => add({ key: 'img:' + p.num, label: 'Picture #' + p.num + ' (uploaded, not on a slide yet)', kind: 'pic', pic: p }));
+    }
     if (look) {
       // uploaded (top «+») pictures the AI has not seen yet
       pics.filter((p) => p.where === 'pending' && !noteOf(p.num, p.src)).slice(-4)
@@ -269,6 +277,14 @@
 
   // ------------------------------------------------------------------ server requests (view_images tool)
   async function capture(targets) {
+    // the AI often places a picture and then looks at the slide: wait until its edits are really on the slides
+    for (let i = 0; i < 40; i++) {
+      let busy = false;
+      try { busy = !!isAiApplyingCommands || ((typeof _aiQueuePending !== 'undefined') && _aiQueuePending > 0); } catch (e) {}
+      if (!busy) break;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    try { if (typeof saveCurrentSlideState === 'function') saveCurrentSlideState(); } catch (e) {}
     const want = [];
     const keys = new Set();
     const add = (x) => { if (want.length < MAX_SEND && !keys.has(x.key)) { keys.add(x.key); want.push(x); } };
@@ -304,12 +320,21 @@
 
   function onMessage(data) {
     try { if (typeof bumpAiWatchdog === 'function') bumpAiWatchdog(); } catch (e) {}
+    const step = (txt, st) => { try { if (window.AiSearchUI && AiSearchUI.step) AiSearchUI.step('vision', txt, st); } catch (e) {} };
+    const what = (t) => arr(t).map((x) => String(x || '').replace(/^slides?:/, 'varoq ').replace(/^image:/, 'rasm #')
+      .replace(/^pending$/, 'yuklangan rasmlar').replace(/^https?:\/\/.*/, 'qidiruv natijasi')).slice(0, 4).join(', ');
+    if (data.type === 'vision_request' || data.type === 'vision_start') {
+      // the AI decided to look: from now on its edits wait for «✅ Tuzat» unless the user asked to change something
+      try { if (window.SSReview && SSReview.lookedNow) SSReview.lookedNow(); } catch (e) {}
+    }
     if (data.type === 'vision_request') {
+      step('👁 Ko\'ryapman: ' + (what(data.targets) || 'varoqlar') + '…', 'run');
       botStatus('👁 AI slayd/rasmga qarayapti…');
       capture(data.targets).then((images) => {
         try { sendOverSocket({ type: 'vision_capture', id: data.id, images: images }); } catch (e) {}
       });
     } else if (data.type === 'vision_start') {
+      step('👁 ' + (data.count || 1) + ' ta rasmni ko\'ryapman…', 'run');
       botStatus('👁 AI ' + (data.count || 1) + ' ta rasmni ko\'ryapti…');
     } else if (data.type === 'vision_notes') {
       let changed = false;
@@ -322,6 +347,9 @@
         }
       });
       if (changed) save();
+      if (data.error) step(data.error === 'budget' ? "👁 Ko'ra olmadim — rasm ko'rish uchun balans yetmadi"
+        : (data.error === 'off' ? "👁 Ko'ra olmadim — rasm ko'rish o'chirilgan" : "👁 Ko'ra olmadim — rasm modeli javob bermadi"), 'fail');
+      else step('👁 Ko\'rdim: ' + (arr(data.notes).length || data.charged_images || 1) + ' ta rasm', 'ok');
       if (data.error) {
         const msg = data.error === 'off'
           ? "AI hozir rasmlarni ko'ra olmaydi (rasm modeli o'chirilgan)."
@@ -330,7 +358,7 @@
       }
     }
   }
-  window.SSVision = { onMessage, lookIntent, mentionedSlides, mentionedImages, notesForPayload, plan, capture, groupSlides,
+  window.SSVision = { onMessage, lookIntent, placeIntent, mentionedSlides, mentionedImages, notesForPayload, plan, capture, groupSlides,
                       parseSlideList, renderSheet, setSel: (s) => setSel(s), openPicker: () => openPicker(), armed: () => armed(),
                       addSlide: (n) => addSlide(n), removeSlide: (n) => removeSlide(n),
                       _notes: () => notes };
@@ -343,6 +371,8 @@
       try {
         payload.vision_capable = true;
         payload.image_notes = notesForPayload();
+        // did the user ask to CHANGE something? If not, a look ends in a suggestion + «✅ Tuzat» (server tells the AI)
+        if (window.SSReview && SSReview.editIntent) payload.edit_intent = !!SSReview.editIntent(payload.prompt);
       } catch (e) {}
       // «ko'rib chiq / ayt / taklif qil» — an opinion, not an edit: the server tells the AI not to edit, and
       // 61_review_guard.js holds any edits it still sends until the user presses «Tuzatishlarni qo'llash»

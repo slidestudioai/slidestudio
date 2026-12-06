@@ -75,9 +75,10 @@ test('👁 button, slide screenshot and uploaded picture are seen; notes are rem
   await page.click('#eyeBtnSidebar');
   await expect(page.locator('#ssSlidePreviews .ss-sp-card')).toHaveCount(1);
   await expect(page.locator('#eyeBtnSidebar')).toHaveClass(/on/);
+  const shown = await page.evaluate(() => activeIndex + 1);          // the slide on screen when the message is sent
   await ask(page, 'yaxshimi?');
   p = await lastTurn(page);
-  expect((p.vision || []).map((v) => v.key)).toContain('slide:' + (await page.evaluate(() => activeIndex + 1)));
+  expect((p.vision || []).map((v) => v.key)).toContain('slide:' + shown);
   await expect(page.locator('#eyeBtnSidebar')).not.toHaveClass(/on/);
   expect(errors).toEqual([]);
 });

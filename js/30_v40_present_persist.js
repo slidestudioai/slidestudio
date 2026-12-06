@@ -378,7 +378,11 @@
       pruneBlobMap();
       // «Shu qurilmadagini qoldirish»: this deck must count as newer than the other device's one even when the clock of
       // this device is behind
-      var rec = { v: 2, owner: key, title: projectTitle, activeIndex: activeIndex, slides: out, savedAt: Math.max(Date.now(), cloud.forceAt || 0) };
+      // cloudAt: the saved_at of the cloud copy this device already has (uploaded or opened). Before, a new local
+      // save dropped it: when the last upload had not finished (too big, page closed), the account's OWN older cloud
+      // copy looked like «a newer deck from another device» on the next start and replaced the newer local deck.
+      var rec = { v: 2, owner: key, title: projectTitle, activeIndex: activeIndex, slides: out, savedAt: Math.max(Date.now(), cloud.forceAt || 0),
+                  cloudAt: cloud.mine || 0, device: DEVICE };
       cloud.forceAt = 0;
       try { await idbPut(key, rec); }
       catch (eq) {
@@ -416,6 +420,16 @@
   // Before, the deck lived only in THIS browser: the Mini App and the computer each had a different one.
   // Saved ~10 s after the last change (at once when the page is hidden); the newest copy wins when opening.
   // =====================================================================
+  // this browser's own id: a cloud copy saved from HERE is never «a newer deck from another device» (before, a reload
+  // asked «На другом устройстве есть более новая презентация» about this computer's own save)
+  var DEVICE = (function () {
+    try {
+      var d = localStorage.getItem('ss-device-id');
+      if (!d) { d = 'dv' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); localStorage.setItem('ss-device-id', d); }
+      return d;
+    } catch (e) { return ''; }
+  })();
+  window.ssDeviceId = function () { return DEVICE; };
   var cloud = { timer: null, pending: null, busy: false, tooBig: false, savedAt: 0,
                 mine: 0,        // saved_at of the deck this device has in sync with the cloud (saved or opened)
                 localAt: 0 };   // saved_at of this device's last local save
@@ -600,7 +614,7 @@
   async function onNewerElsewhere(at, force) {
     if (!at || (!force && at <= cloud.mine) || syncBusy) return;
     if (aiBusy() || canvasBusy()) return;          // not in the middle of an AI answer or a drag: the next check decides
-    if (!localUnsaved()) {
+    if (!force && !localUnsaved()) {               // a known conflict (force) is always the user's choice
       if (await applyCloudDeck()) toast('Boshqa qurilmadagi oxirgi o‘zgarishlar ochildi ✅');
       return;
     }
@@ -676,10 +690,23 @@
       if (cloudOn() && cloud.loadOk) {
         if (unsynced) {
           rec = local;
-          if (cl && (+cl.savedAt || 0) > (+local.syncedAt || 0)) {
-            // edits here AND a newer deck from another device: nothing is uploaded until the user chooses
+          var knownCloud = Math.max(+local.cloudAt || 0, +local.syncedAt || 0);
+          cloud.mine = Math.max(cloud.mine, knownCloud);
+          if (cl && DEVICE && cl.device === DEVICE) {
+            // both copies are from THIS browser: the newer one simply opens, nothing to ask
+            if ((+cl.savedAt || 0) > (+local.savedAt || 0)) rec = cl;
+            cloud.mine = Math.max(cloud.mine, +cl.savedAt || 0);
+          } else if (cl && (+cl.savedAt || 0) > knownCloud + 500) {
+            // edits here AND a newer deck from another device: nothing is uploaded until the user chooses — after the
+            // «Oldingi taqdimotingiz bor» question is answered (before, this ran behind the open question)
             cloud.hold = true;
-            setTimeout(function () { onNewerElsewhere(+cl.savedAt || 0, true); }, 1500);
+            var clAt = +cl.savedAt || 0;
+            var askLater = function () {
+              if (window.__ssRestoreAsking) return setTimeout(askLater, 800);
+              if (window.__ssRestoreDeclined) { cloud.hold = false; return; }    // «Yangi taqdimot»: nothing to merge
+              onNewerElsewhere(clAt, true);
+            };
+            setTimeout(askLater, 1500);
           }
         } else {
           rec = cl;
@@ -696,7 +723,7 @@
       // v84: an OLDER deck opens only when the user says so («Ochish» / «Yangi taqdimot»): one from another device
       // (the cloud — also after a logout + sign-in) or one not touched for 30 min. A reload while working (this device
       // saved it in the last 30 min) just opens it. (sessionStorage is wiped by the storage lock in index.html.)
-      var mineHere = !rec.fromCloud || !!(local && +local.syncedAt && Math.abs((+local.syncedAt) - (+rec.savedAt || 0)) < 2);
+      var mineHere = !rec.fromCloud || (DEVICE && rec.device === DEVICE) || !!(local && +local.syncedAt && Math.abs((+local.syncedAt) - (+rec.savedAt || 0)) < 2);
       var working = mineHere && (Date.now() - (+rec.savedAt || 0)) < RESTORE_ASK_AFTER_MS;
       if (!working && !(await askRestore(rec))) {
         cloud.mine = Math.max(cloud.mine, +rec.savedAt || 0, cl ? (+cl.savedAt || 0) : 0);   // not opened again by itself
@@ -705,7 +732,7 @@
       }
       if (!rec.fromCloud) {                       // this device's own copy (edits not in the cloud yet)
         cloud.localAt = Math.max(cloud.localAt, +rec.savedAt || 0);
-        cloud.mine = Math.max(cloud.mine, +rec.syncedAt || 0);
+        cloud.mine = Math.max(cloud.mine, +rec.syncedAt || 0, +rec.cloudAt || 0);
       }
       lastSavedSig = '';
       restoredKeys[key] = true;
