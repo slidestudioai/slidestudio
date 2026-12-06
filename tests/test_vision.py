@@ -238,3 +238,23 @@ def test_failed_look_tells_the_ai_it_saw_nothing(eyes, client):
     assert got[-1]["type"] == "end"
     tool_msg = [m for m in eyes["calls"][-1]["messages"] if m.get("role") == "tool"][0]
     assert "did NOT see" in tool_msg["content"] and "invent" in tool_msg["content"]
+
+
+def test_thinking_vision_model_answer_is_read(eyes, client, monkeypatch):
+    # v92: the live model returned empty `content` (healthz: «empty reply») — the text was in reasoning_content,
+    # or the thinking used up max_tokens. Both are handled now.
+    calls = []
+
+    class _C:
+        async def create(self, **kw):
+            calls.append(kw["max_tokens"])
+            if len(calls) == 1:
+                return NS(choices=[NS(finish_reason="length", message=NS(content="", reasoning_content=""))])
+            return NS(choices=[NS(finish_reason="stop", message=NS(content=None,
+                                                                    reasoning_content="I1 :: green slide"))])
+    it = vz.Item("img:1", "Picture #1", b"think-test")
+    monkeypatch.setattr(vz, "_client_for", lambda c: NS(chat=NS(completions=_C())))
+    import asyncio
+    ans, n, err = asyncio.run(vz.analyze(None, [it], "ko'r"))
+    assert err == "" and n == 1 and it.note == "green slide"
+    assert calls[1] > calls[0]
