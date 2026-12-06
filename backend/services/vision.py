@@ -288,6 +288,23 @@ async def prepare(raw_items: List[Any], fetch_sync=None, limit: int = VISION_MAX
     return out
 
 
+def _reply_text(r: Any) -> Tuple[str, str]:
+    """(text, finish_reason). v92: some vision models put the whole answer in `reasoning_content` and leave
+    `content` empty — the live model answered «empty reply» every time; the notes are read from there too."""
+    try:
+        ch = r.choices[0]
+    except Exception:
+        return "", "none"
+    msg = getattr(ch, "message", None)
+    text = str(getattr(msg, "content", "") or "")
+    if not text.strip():
+        rc = getattr(msg, "reasoning_content", None)
+        if rc is None and isinstance(getattr(msg, "model_extra", None), dict):
+            rc = msg.model_extra.get("reasoning_content")
+        text = str(rc or "")
+    return text, str(getattr(ch, "finish_reason", "") or "")
+
+
 async def analyze(client, items: List[Item], question: str, *, user_id: str = "", force: bool = False,
                   lang_hint: str = "") -> Tuple[str, int, str]:
     """Fills item.note for every item (one model call for all NEW pictures).
@@ -311,7 +328,12 @@ async def analyze(client, items: List[Item], question: str, *, user_id: str = ""
         kwargs["extra_body"] = {"user_id": str(user_id)[:64]}
     try:
         r = await asyncio.wait_for(_client_for(client).chat.completions.create(**kwargs), timeout=VISION_TIMEOUT)
-        text = (r.choices[0].message.content or "") if r and r.choices else ""
+        text, why = _reply_text(r)
+        if not text.strip() and why == "length":
+            # a "thinking" model used the whole budget for its thoughts: once more with room for the answer
+            kwargs["max_tokens"] = max(4000, kwargs["max_tokens"] * 4)
+            r = await asyncio.wait_for(_client_for(client).chat.completions.create(**kwargs), timeout=VISION_TIMEOUT)
+            text, why = _reply_text(r)
     except asyncio.TimeoutError:
         _fail(f"timeout after {VISION_TIMEOUT:.0f}s")
         return "", 0, "timeout"
@@ -326,7 +348,7 @@ async def analyze(client, items: List[Item], question: str, *, user_id: str = ""
         return "", 0, "error"
     notes, answer = parse_reply(text, len(todo))
     if not notes and not answer:
-        _fail("empty reply: " + " ".join(str(text or "").split())[:120])
+        _fail(f"empty reply (finish={why}): " + " ".join(str(text or "").split())[:120])
         return "", 0, "empty"
     _last["ok_at"] = time.time()
     for i, it in enumerate(todo, 1):

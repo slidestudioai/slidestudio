@@ -693,6 +693,7 @@
               const rtMatch = s.match(/"reply_text"\s*:\s*"((?:[^"\\]|\\.)*)"/);
               if (rtMatch) { try { reply = JSON.parse('"' + rtMatch[1] + '"'); } catch (e) { reply = rtMatch[1]; } }
               console.warn(`[JSON repair] Buzilgan blokdan ${objs.length} ta action tiklandi.`);
+              window._ssJsonRepaired = objs.length;          // v92: the chat says so (the user saw a half-done edit)
               return { reply_text: reply, actions: objs };
             }
           }

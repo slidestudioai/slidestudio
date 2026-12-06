@@ -498,7 +498,16 @@
       } else {
         var msg = '';
         try { msg = String((await r.json()).error || ''); } catch (e) {}
-        if (r.status === 401 || /cloud_drafts|SUPABASE_SCHEMA|Supabase/i.test(msg)) {
+        var fresh = '';
+        if (r.status === 401 && !job.authRetry && window.ssFreshToken) {
+          try { fresh = await window.ssFreshToken(true); } catch (e) { fresh = ''; }
+        }
+        if (fresh) {
+          // v92: the token had run out (tab asleep): refresh it and send the same deck once more,
+          // instead of turning the cloud off for the whole session
+          job.authRetry = true;
+          if (!cloud.pending) { cloud.pending = job; cloud.retryIn = 500; }
+        } else if (r.status === 401 || /cloud_drafts|SUPABASE_SCHEMA|Supabase/i.test(msg)) {
           cloud.disabled = true;                                   // not configured / not signed in: no endless retries
           status.fail = 2;                                         // -> the toast comes at once (no retries follow)
           cloudFailed(r.status === 401 ? 'akkaunt tasdiqlanmadi' : 'serverda bulut sozlanmagan', r.status);

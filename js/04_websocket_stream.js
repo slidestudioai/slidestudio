@@ -1156,9 +1156,16 @@
         const blockHash = jsonStr.length + ':' + jsonStr.substring(0, 120) + ':' + jsonStr.substring(Math.max(0, jsonStr.length - 80));
         if (processedJsonBlocks.has(blockHash)) continue;
         try {
+          window._ssJsonRepaired = 0;
           const parsedData = repairAndParseJson(jsonStr);
           if (!parsedData) throw new Error('JSON tiklanmadi');
           processedJsonBlocks.add(blockHash);
+          if (window._ssJsonRepaired) {
+            // v92: the AI's block was broken: only the parts that could be read are applied — say it in the chat
+            try { AiSearchUI.step('repair', '⚠️ AI javobida xato bor edi: faqat ' + window._ssJsonRepaired +
+              " ta o'zgarish o'qildi va qo'llandi. Natijani tekshiring yoki qayta so'rang.", 'fail'); } catch (e) {}
+            window._ssJsonRepaired = 0;
+          }
           if (twoPassState && twoPassState.active &&
               parsedData && Array.isArray(parsedData.plan) && parsedData.plan.length) {
             const rtPlan = extractReplyText(parsedData);

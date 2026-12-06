@@ -19,7 +19,8 @@
     var v = /^\d+$/.test(m[1]) ? parseInt(m[1], 10) : (WORDS[m[1]] || 0);
     return (v >= 1 && v <= 50) ? v : 0;
   }
-  function isAddIntent(text) { return /qo'sh|qosh|\badd\b|yana|ko'paytir|more|insert|oxiriga|keyingi/.test(norm(text)); }
+  // «yana 2 ta qo'sh» / «2 ta slayd yarat» add slides; «5 ta varoq qil(ib)» = the deck has 5 in total
+  function isAddIntent(text) { return /qo'sh|qosh|\badd\b|yana|ko'paytir|more|insert|oxiriga|keyingi|yarat|yasa|\bcreate\b|\bgenerate\b|созда|добав|ещё|еще/.test(norm(text)); }
   function isComplaint(text) { return /faqat|only|\bkam\b|yetm|yetarli emas|qani|ta bor|hali|to'liq emas|tugallan|bajarma|qolgan|qo'shmading|qoshmading|yana/.test(norm(text)); }
 
   // v57: yangi loyihadagi «Sarlavha Kiriting» kabi namuna matn — bo'sh slayd hisoblanadi
@@ -94,7 +95,7 @@
           if (n === 0) { guard = null; return balanceHint(asked, 0, left); }
           // «5 ta varoq qilib» = the deck has 5 slides in TOTAL; only «yana 5 ta» / «5 ta qo'sh» adds 5. Before, any
           // non-empty deck counted as «add»: 2 slides + «5 ta varoq qilib» -> the AI was told «JAMI 7» and made 7.
-          var add = isAddIntent(prompt);
+          var add = isAddIntent(prompt) && !isBlankDeck();            // an empty deck: N is always the total
           var target = add ? before + n : n;
           if (!add && !isBlankDeck() && n <= before) { guard = null; return ''; }   // nothing is missing: no count rule
           guard = { target: target, before: before, tries: 0, asked: asked, n: n, left: left, limited: asked > n };
