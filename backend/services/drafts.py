@@ -255,6 +255,20 @@ def register_drafts(app: FastAPI, ctx: Dict[str, Any]) -> None:
         except DraftError as e:
             return _err(e)
 
+    @app.post("/api/draft/peek")
+    async def draft_peek(request: Request):
+        """Only WHEN the account's cloud deck was saved (no deck): an open tab checks whether another device of the
+        same account has a newer deck, without downloading megabytes every minute."""
+        body = await _body(request)
+        uid = await _uid(request, body)
+        if not uid:
+            return {"saved_at": 0}
+        try:
+            p = await asyncio.to_thread(peek, uid)
+        except Exception:
+            p = None
+        return JSONResponse({"saved_at": int((p or {}).get("saved_ms") or 0)}, headers={"Cache-Control": "no-store"})
+
     @app.post("/api/draft/delete")
     async def draft_delete(request: Request):
         body = await _body(request)

@@ -353,7 +353,10 @@
       }
       if (window.__ssUserLogout) return;
       pruneBlobMap();
-      var rec = { v: 2, owner: key, title: projectTitle, activeIndex: activeIndex, slides: out, savedAt: Date.now() };
+      // «Shu qurilmadagini qoldirish»: this deck must count as newer than the other device's one even when the clock of
+      // this device is behind
+      var rec = { v: 2, owner: key, title: projectTitle, activeIndex: activeIndex, slides: out, savedAt: Math.max(Date.now(), cloud.forceAt || 0) };
+      cloud.forceAt = 0;
       await idbPut(key, rec);
       savedKeys[key] = true;
       lastSavedSig = sig;
@@ -383,7 +386,9 @@
   // Before, the deck lived only in THIS browser: the Mini App and the computer each had a different one.
   // Saved ~10 s after the last change (at once when the page is hidden); the newest copy wins when opening.
   // =====================================================================
-  var cloud = { timer: null, pending: null, busy: false, tooBig: false, savedAt: 0 };
+  var cloud = { timer: null, pending: null, busy: false, tooBig: false, savedAt: 0,
+                mine: 0,        // saved_at of the deck this device has in sync with the cloud (saved or opened)
+                localAt: 0 };   // saved_at of this device's last local save
   function cloudOn() {
     try {
       if (typeof window.fetch !== 'function') return false;
@@ -397,6 +402,7 @@
     return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + t };
   }
   function cloudQueue(rec, now) {
+    cloud.localAt = Math.max(cloud.localAt, +rec.savedAt || 0);
     if (!cloudOn() || cloud.tooBig) return;
     cloud.pending = { rec: rec, key: draftKey() };
     clearTimeout(cloud.timer);
@@ -418,10 +424,20 @@
         toast('Taqdimot juda katta (ko‘p rasm/video) — faqat shu qurilmada saqlandi.', 'info');
       } else if (r.ok) {
         var j = await r.json().catch(function () { return {}; });
-        cloud.savedAt = +j.saved_at || job.rec.savedAt;
+        cloud.savedAt = Math.max(cloud.savedAt, +j.saved_at || job.rec.savedAt);
+        if (j.kept_newer) onNewerElsewhere(+j.saved_at || 0);    // another device of this account saved a newer deck
+        else cloud.mine = Math.max(cloud.mine, +j.saved_at || job.rec.savedAt);
+      } else if (r.status >= 500 && !cloud.pending) {
+        cloud.pending = job; cloud.retryIn = 15000;              // server down for a moment (502/503): try again
       }
-    } catch (e) { console.warn('[draft] bulutga saqlanmadi', e); }
-    finally { cloud.busy = false; if (cloud.pending) { clearTimeout(cloud.timer); cloud.timer = setTimeout(cloudFlush, 3000); } }
+    } catch (e) {
+      console.warn('[draft] bulutga saqlanmadi', e);
+      if (!cloud.pending) { cloud.pending = job; cloud.retryIn = 15000; }      // no network: try again
+    }
+    finally {
+      cloud.busy = false;
+      if (cloud.pending) { clearTimeout(cloud.timer); cloud.timer = setTimeout(cloudFlush, cloud.retryIn || 3000); cloud.retryIn = 0; }
+    }
   }
   async function cloudLoad() {
     if (!cloudOn()) return null;
@@ -442,6 +458,96 @@
     cloudAuth().then(function (h) { return fetch('/api/draft/delete', { method: 'POST', headers: h, body: '{}' }); }).catch(function () {});
   }
   window.ssCloudSavedAt = function () { return cloud.savedAt; };
+
+  // ---------------------------------------------------------------- same account, several devices
+  // Before, the cloud copy was read only when the page opened: a tab left open on the computer kept its old deck,
+  // never saw the phone's newer one, and the two devices showed different slides. Now an open tab looks at the time of
+  // the cloud copy when it comes back to the screen and every minute. Newer and nothing unsaved here -> it is opened;
+  // edits on both devices -> the user chooses.
+  var syncBar = null, syncBusy = false;
+  async function cloudPeek() {
+    if (!cloudOn()) return 0;
+    try {
+      var r = await fetch('/api/draft/peek', { method: 'POST', headers: await cloudAuth(), body: '{}' });
+      if (!r.ok) return 0;
+      var j = await r.json();
+      return +j.saved_at || 0;
+    } catch (e) { return 0; }
+  }
+  function localUnsaved() {
+    // edits here that the cloud does not have: saved locally after the last sync, or not saved at all yet
+    if (cloud.localAt > cloud.mine + 500) return true;
+    try { return !!(window.ssDraftDirty && sigNow() !== lastSavedSig && !isPristineDeck()); } catch (e) { return false; }
+  }
+  function sigNow() {
+    return draftKey() + '|' + slideSig() + '|' + (typeof projectTitle === 'string' ? projectTitle : '') + '|' + activeIndex;
+  }
+  async function applyCloudDeck() {
+    if (syncBusy) return false;
+    syncBusy = true;
+    try {
+      var d = await cloudLoad();
+      if (!d || !Array.isArray(d.slides) || !d.slides.length) return false;
+      safe(function () { projectTitle = d.title || projectTitle; var te = $('presentationTitle'); if (te) te.innerText = projectTitle; });
+      slides.length = 0;
+      d.slides.forEach(function (x) {
+        var o = { json: x.json || '{}', thumb: x.thumb || '', imageNumbers: x.imageNumbers || [], transition: x.transition || '', transDur: x.transDur || 0, transAuto: x.transAuto || 0 };
+        if (x.bgType) { o.bgType = x.bgType; o.bgVal = x.bgVal; }
+        slides.push(o);
+      });
+      activeIndex = Math.max(0, Math.min(slides.length - 1, d.activeIndex || 0));
+      safe(function () { bumpObjectIdCounterFromSlides(); });
+      safe(function () { recalculateGlobalImageCounter(); });
+      safe(function () { _lastRenderedSlideIndex = -1; });
+      safe(function () { renderSidebar(); });
+      try { await loadSlideCanvasAsync(activeIndex); } catch (e) {}
+      safe(function () { updateSlideCounterUI(); });
+      cloud.mine = Math.max(cloud.mine, +d.savedAt || 0);
+      cloud.localAt = cloud.mine;
+      idbPut(draftKey(), Object.assign({}, d, { fromCloud: undefined })).catch(function () {});
+      lastSavedSig = sigNow();                 // the opened deck is not «a new edit» to upload again
+      return true;
+    } finally { syncBusy = false; }
+  }
+  function hideSyncBar() { if (syncBar) { syncBar.remove(); syncBar = null; } }
+  function showSyncBar(at) {
+    hideSyncBar();
+    syncBar = document.createElement('div');
+    syncBar.className = 'ss-sync-bar'; syncBar.setAttribute('role', 'alert');
+    syncBar.innerHTML = '<span>Bu akkauntda <b>boshqa qurilmada</b> yangiroq taqdimot bor. Qaysi birini qoldiramiz?</span>' +
+      '<div class="ss-sync-btns"><button type="button" class="ss-sync-open">Yangisini ochish</button>' +
+      '<button type="button" class="ss-sync-keep">Shu qurilmadagini qoldirish</button></div>';
+    syncBar.querySelector('.ss-sync-open').addEventListener('click', async function () {
+      hideSyncBar();
+      if (await applyCloudDeck()) toast('Boshqa qurilmadagi oxirgi taqdimot ochildi ✅');
+    });
+    syncBar.querySelector('.ss-sync-keep').addEventListener('click', function () {
+      hideSyncBar();
+      cloud.mine = Math.max(cloud.mine, at);    // do not ask again about this version
+      cloud.forceAt = at + 1;
+      lastSavedSig = '';                          // save this deck now: it becomes the newest one
+      persistNow(true);
+    });
+    document.body.appendChild(syncBar);
+  }
+  async function onNewerElsewhere(at) {
+    if (!at || at <= cloud.mine || syncBusy) return;
+    if (aiBusy() || canvasBusy()) return;          // not in the middle of an AI answer or a drag: the next check decides
+    if (!localUnsaved()) {
+      if (await applyCloudDeck()) toast('Boshqa qurilmadagi oxirgi o‘zgarishlar ochildi ✅');
+      return;
+    }
+    showSyncBar(at);
+  }
+  async function checkCloud() {
+    if (!cloudOn() || document.visibilityState !== 'visible' || !window.__ssRestoreChecked) return;
+    var at = await cloudPeek();
+    if (at > Math.max(cloud.mine, cloud.localAt) + 500) onNewerElsewhere(at);
+  }
+  window.ssCheckCloudDeck = checkCloud;
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') setTimeout(checkCloud, 400); });
+  window.addEventListener('focus', function () { setTimeout(checkCloud, 400); });
+  setInterval(checkCloud, 60000);
   /** v83: «Hamma varaqni tozalash» — this account's draft is removed here AND in the cloud at once (no reload surprise). */
   window.ssDropDraft = function () {
     var key = draftKey();
@@ -487,9 +593,14 @@
       }
       if (cl && (!rec || (+cl.savedAt || 0) > (+rec.savedAt || 0))) {
         rec = cl;                                                           // v83: newer on another device of this account
+        cloud.mine = Math.max(cloud.mine, +cl.savedAt || 0);
         idbPut(key, Object.assign({}, cl, { fromCloud: undefined })).catch(function () {});
       }
       if (!rec) return null;
+      if (!rec.fromCloud) {                       // this device's own copy (newer than the cloud, or no cloud copy)
+        cloud.localAt = Math.max(cloud.localAt, +rec.savedAt || 0);
+        if (cl) cloud.mine = Math.max(cloud.mine, +cl.savedAt || 0);
+      }
       lastSavedSig = '';
       restoredKeys[key] = true;
       window.__ssDraftSavedAt = +rec.savedAt || 0;               // v79: Mini App — botdagi taqdimot yangiroqmi?

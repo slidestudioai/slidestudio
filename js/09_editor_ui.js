@@ -406,7 +406,10 @@
           const vv = window.visualViewport;
           if (!vv) return;
           const full = window.innerHeight || document.documentElement.clientHeight;
-          const kbOpen = vv.height < full * 0.85;
+          // only a touch screen has an on-screen keyboard (a pinch-zoom on a laptop also makes vv.height smaller)
+          let touch = true;
+          try { touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window; } catch (e) {}
+          const kbOpen = touch && vv.height < full * 0.85;
           if (kbOpen) {
             if (!document.body.classList.contains('ai-keyboard-lock')) {
               document.body.dataset.prevScrollY = String(window.scrollY || 0);
@@ -415,6 +418,12 @@
             }
             const h = Math.max(220, Math.floor(vv.height));
             document.documentElement.style.setProperty('--ai-panel-h', h + 'px');
+            // tablet: the panel starts below the top bars, not at the top of the screen — it may use only the part
+            // between its own top and the keyboard
+            try {
+              const y = ai.getBoundingClientRect().top;
+              document.documentElement.style.setProperty('--ai-panel-avail', Math.max(220, Math.floor((vv.offsetTop || 0) + vv.height - y - 6)) + 'px');
+            } catch (e) {}
             // iPhone: the visible part may be shifted (offsetTop) — the panel follows it exactly, no jump
             document.documentElement.style.setProperty('--ai-panel-top', Math.max(0, Math.floor(vv.offsetTop || 0)) + 'px');
             ai.classList.add('keyboard-open');
@@ -427,6 +436,7 @@
             }
             ai.classList.remove('keyboard-open');
             document.documentElement.style.removeProperty('--ai-panel-h');
+            document.documentElement.style.removeProperty('--ai-panel-avail');
             document.documentElement.style.removeProperty('--ai-panel-top');
           }
         };
