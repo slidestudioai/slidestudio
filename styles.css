@@ -1458,3 +1458,9 @@ button, .tb-btn, .modal-btn { -webkit-tap-highlight-color: transparent; }
 /* undo / redo: dimmed when there is nothing to undo / redo (08_canvas_slides.js updateUndoRedoUI) */
 .ss-hist-off { opacity: .38; }
 .ss-hist-off:hover { opacity: .55; }
+
+    /* v93: «✏️ Tahrirlash» banner — below the toolbar, with its own buttons */
+    #editPreviewBanner { position: fixed; top: 112px; left: 50%; transform: translateX(-50%); z-index: 9000; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: min(720px, 94vw); padding: 8px 10px 8px 16px; border-radius: 14px; background: #fff7ed; color: #9a3412; border: 1px solid #fdba74; box-shadow: 0 6px 18px rgba(0,0,0,.15); font-size: 13px; font-weight: 600; }
+    #editPreviewBanner .epb-text { flex: 1 1 260px; }
+    #editPreviewBanner button { border-radius: 10px; padding: 6px 12px; font-size: 13px; font-weight: 700; cursor: pointer; border: 1px solid #fdba74; background: #fff; color: #9a3412; }
+    #editPreviewBanner .epb-cancel { background: #ea580c; border-color: #ea580c; color: #fff; }

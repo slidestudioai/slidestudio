@@ -1560,18 +1560,23 @@ function resetChatOnLoad() {
         if (banner) return;
         banner = document.createElement('div');
         banner.id = 'editPreviewBanner';
-        banner.style.cssText = [
-          'position:fixed', 'top:64px', 'left:50%', 'transform:translateX(-50%)',
-          'z-index:99999', 'background:rgba(255,152,0,0.96)', 'color:#fff',
-          'padding:8px 16px', 'border-radius:20px', 'font-size:12px',
-          'font-weight:600', 'box-shadow:0 4px 14px rgba(0,0,0,0.25)',
-          'display:flex', 'align-items:center', 'gap:8px', 'pointer-events:none',
-          'max-width:90vw', 'text-align:center'
-        ].join(';');
-        banner.textContent = "⚠️ Vaqtinchalik ko'rinish: prompt yuborilgan paytdagi holat. Saqlash yoki Bekor qilishni tanlang.";
+        banner.setAttribute('role', 'status');
+        // v93: the banner says what this is and has the buttons itself (before: «choose Save or Cancel» with no buttons
+        // in sight — they were inside the chat message, often scrolled away)
+        banner.innerHTML = '<span class="epb-text">✏️ Xabarni tahrirlayapsiz. Slaydlar — shu xabar yuborilgan paytdagi holatda ' +
+          '(vaqtinchalik). Oxirgi holatingiz yo‘qolmaydi.</span>' +
+          '<button type="button" class="epb-go">Xabarga o‘tish</button>' +
+          '<button type="button" class="epb-cancel">Bekor qilish</button>';
+        const box = () => document.querySelector('#aiChatBody .ai-edit-box');
+        banner.querySelector('.epb-go').onclick = () => {
+          const b = box(); if (!b) return;
+          try { b.scrollIntoView({ block: 'center', behavior: 'smooth' }); const t = b.querySelector('textarea'); if (t) t.focus({ preventScroll: true }); } catch (e) {}
+        };
+        banner.querySelector('.epb-cancel').onclick = () => { const b = box(); const c = b && b.querySelector('.ai-edit-cancel'); if (c) c.click(); else showTemporaryEditBanner(false); };
         document.body.appendChild(banner);
       }
       window.showTemporaryEditBanner = showTemporaryEditBanner;
+      window.ssInEditPreview = () => !!isInEditPreview;   // v93: the autosave must not store this temporary view
       function editUserMessage(msgDiv) {
         if (isAiStreaming) { showToast("AI hali javob bermoqda...", 'error'); return; }
         if (msgDiv.querySelector('.ai-edit-box')) return;

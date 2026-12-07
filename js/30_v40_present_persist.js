@@ -352,6 +352,9 @@
     if (!slides || !slides.length) return;
     if (safe(function () { return Date.now() < _canvasLoadingUntil; }, false)) return;   // half-loaded canvas: never save it
     if (!force && (aiBusy() || canvasBusy())) return;
+    // v93: «✏️ Tahrirlash» shows the slides as they were when the message was sent — only a temporary view. Saving
+    // it would put the OLD slides in place of the newest ones (also in the cloud) if the tab is closed meanwhile.
+    if (window.ssInEditPreview && window.ssInEditPreview()) return;
     saving = true;
     try {
       if (!canvasBusy()) safe(function () { saveCurrentSlideState(); });
