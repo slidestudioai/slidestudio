@@ -153,6 +153,8 @@ window.SS_I18N = {
     "Yangisini ochish": ["Открыть новую", "Open the newer one"],
     "Oldingi taqdimotingiz bor": ["У вас есть прошлая презентация", "You have an earlier presentation"],
     "Yangi taqdimot": ["Новая презентация", "New presentation"],
+    "✏️ Xabarni tahrirlayapsiz. Slaydlar — shu xabar yuborilgan paytdagi holatda (vaqtinchalik). Oxirgi holatingiz yo‘qolmaydi.": ["✏️ Вы редактируете сообщение. Слайды показаны такими, какими были при отправке (временно). Последняя версия не потеряется.", "✏️ You are editing a message. The slides are shown as they were when it was sent (temporary). Your latest version is not lost."],
+    "Xabarga o‘tish": ["К сообщению", "Go to message"],
     "Yangi taqdimotda ishlay boshlasangiz, eskisining o‘rniga yangisi saqlanadi.": ["Если начнёте работать в новой презентации, она сохранится вместо старой.", "If you start working on the new presentation, it is saved instead of the old one."],
     "Shu qurilmadagini qoldirish": ["Оставить эту", "Keep this one"],
     "Boshqa qurilmadagi oxirgi taqdimot ochildi ✅": ["Открыта последняя презентация с другого устройства ✅", "The latest presentation from your other device is open ✅"],
