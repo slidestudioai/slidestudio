@@ -640,8 +640,15 @@
         // (100+ MB) was uploaded first and only then refused — minutes lost on a slow connection.
         const SERVER_PDF_MAX = 40 * 1024 * 1024, tooBig = buf.byteLength > SERVER_PDF_MAX;
         stage(tooBig ? "Sahifalar shu kompyuterda ochilmoqda…" : 'Sahifalar tahlil qilinmoqda: matn, rasm va shakllar alohida (katta faylda 10–40 soniya)…');
+        // v96: why the server step failed is shown to the user (status, time): "only a picture" alone told nothing
+        let why = '';
+        const t0 = Date.now();
         if (!tooBig) try {
           const sres = await fetch('/api/import/pdf', { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: buf });
+          if (!sres.ok) {
+            let d = ''; try { d = ((await sres.json()) || {}).detail || ''; } catch (e) {}
+            why = 'server javobi ' + sres.status + (d ? ': ' + d : '');
+          }
           if (sres.ok) {
             const sj = await sres.json();
             if (sj && Array.isArray(sj.slides) && sj.slides.length && window.ssApplyImportedSlides) {
@@ -655,8 +662,10 @@
               Swal.fire({ icon: 'success', title: 'PDF ochildi', text: list.length + ' ta sahifa: shakl, rasm va matnlar alohida tahrirlanadi.' + (sj.fallback_pages ? ' (' + sj.fallback_pages + ' ta murakkab sahifa fon rasmi bilan)' : ''), timer: 2800, showConfirmButton: false });
               return;
             }
+            why = 'server bo\'sh javob qaytardi';
           }
-        } catch (e) { console.warn('PDF server import:', e); }
+        } catch (e) { console.warn('PDF server import:', e); why = why || ('xato: ' + ((e && e.message) || e)); }
+        if (why) { why += ', ' + Math.round((Date.now() - t0) / 1000) + ' s'; console.warn('PDF server import failed:', why); }
         // v94: the server could not open the PDF (too big, server busy): every page opens as ONE clean picture.
         // Before, the page text was also put on top again as Arial text boxes — with the wrong size and place
         // (Canva: one box per letter, piled up in the corner) and the page picture was saved at full size twice.
@@ -695,7 +704,7 @@
         const mb = Math.round(buf.byteLength / 1048576);
         Swal.fire({ icon: 'info', title: 'PDF rasm sifatida ochildi', text: tooBig
           ? n + " ta sahifa. Fayl juda katta (" + mb + " MB, chegara 40 MB), shuning uchun sahifalar kompyuteringizning o'zida rasm qilib ochildi va matnlarni tahrirlab bo'lmaydi. Tahrirlash uchun PDF ni kichikroq qilib saqlang (Canva: «PDF Standard», «Siqish» belgisi bilan)."
-          : n + " ta sahifa. Server hozir PDF ni bo'laklarga ajrata olmadi, shuning uchun matnlarni tahrirlab bo'lmaydi. Birozdan keyin qayta ochib ko'ring.", showConfirmButton: true });
+          : n + " ta sahifa. Server hozir PDF ni bo'laklarga ajrata olmadi, shuning uchun matnlarni tahrirlab bo'lmaydi. Birozdan keyin qayta ochib ko'ring." + (why ? ' (Sabab: ' + why + ')' : ''), showConfirmButton: true });
       } catch (e) {
         Swal.fire('PDF xato', e.message || String(e), 'error');
       }

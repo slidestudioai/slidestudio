@@ -1656,7 +1656,9 @@ async def import_pdf(request: Request):
     try:
         from backend import pdf_import
         async with _PDF_SEM:
+            _t0 = time.time()
             res = await asyncio.to_thread(pdf_import.convert, data)
+            print(f"[PDF-IMPORT] {len(data) // 1048576} MB, {len(res.get('slides') or [])} pages, {time.time() - _t0:.1f} s")
     except ImportError:
         raise HTTPException(status_code=501, detail="PDF import serverda o'rnatilmagan")
     except Exception as e:
