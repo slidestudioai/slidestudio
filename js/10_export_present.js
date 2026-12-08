@@ -476,7 +476,12 @@
           }
         } catch (earlyErr) { console.warn('early meta:', earlyErr); }
 
-        try {
+        // v95: pdf-lib parses EVERY object of the file in JavaScript — a 100+ MB Canva PDF hung here for
+        // 10+ minutes ("Editable metadata qidirilmoqda…"). Slide Studio PDFs carry the project copy at the
+        // end of the file (read above, in a moment); a big file only gets pdf.js' own attachment check below.
+        const heavy = buf.byteLength > 15 * 1024 * 1024;
+        const stage = (t) => { try { const el = Swal.getHtmlContainer && Swal.getHtmlContainer(); if (el) el.textContent = t; } catch (e) {} };
+        if (!heavy) try {
           if (window.PDFLib && window.PDFLib.PDFDocument) {
             const { PDFDocument } = window.PDFLib;
             const pdfDoc = await PDFDocument.load(buf, { ignoreEncryption: true, updateMetadata: false });
@@ -565,7 +570,7 @@
           console.warn('pdf-lib attachment read:', e);
         }
 
-        try {
+        if (!heavy) try {
           const asText = new TextDecoder('latin1').decode(buf);
           const marker = '"format":"slide-studio-layout"';
           const idx = asText.indexOf(marker);
@@ -631,7 +636,11 @@
           }
         } catch (e) { console.warn('pdf.js attachments:', e); }
         // v49: PDF ni serverda tahlil qilamiz — shakl, rasm va matn ALOHIDA, tahrirlanadigan obyektlar bo'lib ochiladi
-        try {
+        // v95: the server opens PDFs up to 40 MB. A bigger file is not sent at all: before, the whole file
+        // (100+ MB) was uploaded first and only then refused — minutes lost on a slow connection.
+        const SERVER_PDF_MAX = 40 * 1024 * 1024, tooBig = buf.byteLength > SERVER_PDF_MAX;
+        stage(tooBig ? "Sahifalar shu kompyuterda ochilmoqda…" : 'Sahifalar tahlil qilinmoqda: matn, rasm va shakllar alohida (katta faylda 10–40 soniya)…');
+        if (!tooBig) try {
           const sres = await fetch('/api/import/pdf', { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: buf });
           if (sres.ok) {
             const sj = await sres.json();
@@ -654,6 +663,7 @@
         const n = pdf.numPages;
         const newSlides = [];
         for (let i = 1; i <= n; i++) {
+          stage('Sahifa ' + i + ' / ' + n + '…');
           const page = await pdf.getPage(i);
           const base = page.getViewport({ scale: 1 });
           const scale = Math.min(3, 1920 / base.width);
@@ -682,7 +692,10 @@
         try { updateAllImageBadges(); } catch(e) {}
         recordGlobalState();
         try { slides.forEach(function (_, i) { setTimeout(function () { try { refreshSlideThumb(i); } catch (e) {} }, 120 * i); }); } catch (e) {}
-        Swal.fire({ icon: 'info', title: 'PDF rasm sifatida ochildi', text: n + " ta sahifa. Server hozir PDF ni bo'laklarga ajrata olmadi, shuning uchun matnlarni tahrirlab bo'lmaydi. Birozdan keyin qayta ochib ko'ring.", showConfirmButton: true });
+        const mb = Math.round(buf.byteLength / 1048576);
+        Swal.fire({ icon: 'info', title: 'PDF rasm sifatida ochildi', text: tooBig
+          ? n + " ta sahifa. Fayl juda katta (" + mb + " MB, chegara 40 MB), shuning uchun sahifalar kompyuteringizning o'zida rasm qilib ochildi va matnlarni tahrirlab bo'lmaydi. Tahrirlash uchun PDF ni kichikroq qilib saqlang (Canva: «PDF Standard», «Siqish» belgisi bilan)."
+          : n + " ta sahifa. Server hozir PDF ni bo'laklarga ajrata olmadi, shuning uchun matnlarni tahrirlab bo'lmaydi. Birozdan keyin qayta ochib ko'ring.", showConfirmButton: true });
       } catch (e) {
         Swal.fire('PDF xato', e.message || String(e), 'error');
       }
