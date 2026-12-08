@@ -209,4 +209,50 @@
     }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', loadFonts); else loadFonts();
+
+  // v94: a font that is not in the list (a PDF / PPTX from Canva uses «Mr Dafoe», «Caudex»…) is loaded from Google
+  // Fonts by its name the first time a text with it appears — before, it was drawn in the browser's default font.
+  const tried = {};
+  const SYS = /^(arial|times new roman|courier new|georgia|impact|calibri|cambria|verdana|tahoma|segoe ui|helvetica|sans-serif|serif|monospace|cursive)$/i;
+  function relayout(fam) {
+    try { fabric.util.clearFabricFontCache(fam); } catch (e) {}
+    try {
+      canvas.getObjects().forEach(function (o) {
+        if (o && o.fontFamily === fam && typeof o.initDimensions === 'function') { o.initDimensions(); o.setCoords(); o.dirty = true; }
+      });
+      canvas.requestRenderAll();
+    } catch (e) {}
+    try {
+      const needle = '"fontFamily":"' + fam + '"';
+      (slides || []).forEach(function (sl, i) { if (sl && String(sl.json || '').indexOf(needle) >= 0) setTimeout(function () { try { refreshSlideThumb(i); } catch (e) {} }, 60 * i); });
+    } catch (e) {}
+  }
+  function ensureFont(fam) {
+    fam = String(fam || '').trim();
+    if (!fam || tried[fam] || SYS.test(fam) || !/^[A-Za-z][A-Za-z0-9 ]{1,40}$/.test(fam)) return;
+    tried[fam] = 1;
+    if (window.SS_FONTS && window.SS_FONTS.indexOf(fam) >= 0) return;          // already in the big font link
+    const l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = 'https://fonts.googleapis.com/css2?family=' + fam.replace(/ /g, '+') + '&display=swap';
+    l.onload = function () {
+      try {
+        document.fonts.load('32px "' + fam + '"').then(function (f) {
+          if (!f || !f.length) return;
+          relayout(fam);
+          const sel = document.getElementById('fontFamily');
+          if (sel && !Array.from(sel.options).some(function (o) { return o.value === fam; })) {
+            const op = document.createElement('option'); op.value = fam; op.textContent = fam; op.style.fontFamily = '"' + fam + '"'; sel.appendChild(op);
+          }
+        }).catch(function () {});
+      } catch (e) {}
+    };
+    document.head.appendChild(l);
+  }
+  window.ssEnsureFont = ensureFont;
+  function hook() {
+    if (typeof canvas === 'undefined' || !canvas || !canvas.on) return setTimeout(hook, 400);
+    canvas.on('object:added', function (e) { const o = e && e.target; if (o && o.fontFamily) ensureFont(o.fontFamily); });
+  }
+  hook();
 })();

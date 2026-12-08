@@ -1166,7 +1166,7 @@ def _rate_limited(ip: str, path: str) -> bool:
                 _RL.pop(k, None)
     return False
 
-MAX_REQUEST_BODY_BYTES = max(1, _env_int("MAX_REQUEST_BODY_MB", 25)) * 1024 * 1024
+MAX_REQUEST_BODY_BYTES = max(1, _env_int("MAX_REQUEST_BODY_MB", 45)) * 1024 * 1024   # v94: PDF import up to 40 MB
 
 
 @app.middleware("http")
@@ -1616,6 +1616,7 @@ def public_config():
 
 # ---- v52: yuklash cheklovlari (hajm + format). Fayl RAMga TO'LIQ o'qilishidan OLDIN tekshiriladi ----
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024          # 10 MB
+MAX_PDF_IMPORT_BYTES = 40 * 1024 * 1024      # v94: Canva PDFs are 15-20 MB
 _PDF_SEM = asyncio.Semaphore(2)              # PDF konvertatsiya CPU og'ir — bir vaqtda 2 ta
 _IMG_MAGIC = ((b"\x89PNG\r\n\x1a\n", "png"), (b"\xff\xd8\xff", "jpeg"), (b"GIF87a", "gif"), (b"GIF89a", "gif"))
 ALLOWED_IMAGE_MIME = ("image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif")
@@ -1642,11 +1643,12 @@ def _is_image_bytes(b: bytes) -> bool:
 
 @app.post("/api/import/pdf")
 async def import_pdf(request: Request):
-    """PDF -> tahrirlanadigan slaydlar (shakl, rasm, matn alohida obyekt). Fayl saqlanmaydi. Maks 10 MB."""
+    """PDF -> tahrirlanadigan slaydlar (shakl, rasm, matn alohida obyekt). Fayl saqlanmaydi. Maks 40 MB
+    (v94: was 10 MB — a Canva PDF is 15-20 MB, it was refused and opened as flat page pictures in the browser)."""
     ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
     if ctype and ctype not in ("application/pdf", "application/octet-stream"):
         raise HTTPException(status_code=415, detail="Faqat PDF fayl qabul qilinadi")
-    data = await _read_body_limited(request)
+    data = await _read_body_limited(request, MAX_PDF_IMPORT_BYTES)
     if not data:
         raise HTTPException(status_code=400, detail="Fayl bo'sh")
     if not data.startswith(b"%PDF"):

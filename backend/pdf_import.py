@@ -50,6 +50,32 @@ def _stroke_color(raw, obj) -> Tuple[int, int, int, int]:
     return r.value, g.value, b.value, a.value
 
 
+_STYLE_RE = re.compile(r"[-_,]?(?:(?:semi|demi|extra|ultra)?bold|black|heavy|light|thin|medium|regular|book|roman|"
+                       r"italic|oblique|condensed|narrow|bd|it|mt|psmt|ps)+$", re.I)
+_SYSTEM_FONTS = (("arial", "Arial"), ("helvetica", "Arial"), ("times", "Times New Roman"), ("liberationserif", "Times New Roman"),
+                 ("courier", "Courier New"), ("georgia", "Georgia"), ("impact", "Impact"), ("calibri", "Calibri"),
+                 ("cambria", "Cambria"), ("verdana", "Verdana"), ("tahoma", "Tahoma"), ("segoe", "Segoe UI"))
+
+
+def _family_of(name: str, weight: int = 400, italic_angle: int = 0) -> Tuple[str, bool, bool]:
+    """«AAAAAA+MrDafoe-Regular» -> («Mr Dafoe», bold, italic). v94: the real family name is kept (Canva / Google fonts
+    are loaded by the editor by this name); before, every font that was not on a short list became Arial."""
+    name = re.sub(r"^[A-Z]{6}\+", "", name or "").strip()
+    low = name.lower()
+    bold = weight >= 600 or bool(re.search(r"bold|black|heavy", low))
+    italic = italic_angle != 0 or bool(re.search(r"italic|oblique", low))
+    flat = re.sub(r"[^a-z]", "", low)
+    for key, val in _SYSTEM_FONTS:
+        if flat.startswith(key):
+            return val, bold, italic
+    base = name.split("-")[0].split(",")[0]
+    base = _STYLE_RE.sub("", base) or base
+    fam = re.sub(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", base).strip()
+    if not fam or not re.match(r"^[A-Za-z][A-Za-z0-9 ]{1,40}$", fam):
+        fam = "Arial"
+    return fam, bold, italic
+
+
 def _font_info(raw, obj) -> Tuple[str, bool, bool]:
     """(family, bold, italic)"""
     try:
@@ -62,16 +88,7 @@ def _font_info(raw, obj) -> Tuple[str, bool, bool]:
         raw.FPDFFont_GetItalicAngle(font, ang)
     except Exception:
         return "Arial", False, False
-    name = re.sub(r"^[A-Z]{6}\+", "", name)
-    low = name.lower()
-    bold = weight >= 600 or bool(re.search(r"bold|black|heavy|semibold|demi", low))
-    italic = ang.value != 0 or bool(re.search(r"italic|oblique", low))
-    fam = "Arial"
-    for key, val in _SITE_FONTS.items():
-        if key in low:
-            fam = val
-            break
-    return fam, bold, italic
+    return _family_of(name, weight, ang.value)
 
 
 def _text_of(raw, obj, textpage) -> str:
@@ -84,17 +101,39 @@ def _text_of(raw, obj, textpage) -> str:
 
 
 def _eff_matrix(obj):
+    """Object -> page matrix. v94: an object inside a group (form XObject) is placed by the group's matrix too —
+    pypdfium2 names the group `container` (`parent` is the PAGE, so before the groups were never applied: Canva
+    pictures inside groups came out huge, in the wrong place and upside down)."""
     m = obj.get_matrix()
-    p = getattr(obj, "parent", None)
+    p = getattr(obj, "container", None)
     guard = 0
     while p is not None and guard < 8:
         try:
             m = m.multiply(p.get_matrix())
         except Exception:
             break
-        p = getattr(p, "parent", None)
+        p = getattr(p, "container", None)
         guard += 1
     return m
+
+
+def _container_linear(obj) -> Optional[Tuple[float, float, float, float]]:
+    """The groups' own turn/flip (2x2 part) on top of the picture's matrix, or None when there is no group."""
+    p = getattr(obj, "container", None)
+    if p is None:
+        return None
+    try:
+        m = p.get_matrix()
+        p = getattr(p, "container", None)
+        guard = 0
+        while p is not None and guard < 8:
+            m = m.multiply(p.get_matrix())
+            p = getattr(p, "container", None)
+            guard += 1
+        a, b, c, d, _, _ = m.get()
+        return a, b, c, d
+    except Exception:
+        return None
 
 
 def _segments(raw, obj) -> List[Tuple[int, float, float, bool]]:
@@ -114,6 +153,7 @@ class _Page:
         self.ox = (TW - w * self.s) / 2.0
         self.oy = (TH - h * self.s) / 2.0
         self.h = h
+        self.pw, self.ph = w, h
 
     def X(self, x: float) -> float:
         return self.ox + x * self.s
@@ -206,44 +246,130 @@ def _shape_from_path(raw, obj, pg: _Page) -> Optional[dict]:
                  pathOffset={"x": x0 + w / 2, "y": y0 + h / 2}, **common)
 
 
-def _image_obj(obj, pg: _Page, budget: List[int]) -> Optional[dict]:
+IMG_ZOOM = 2.0          # pixels per canvas unit (sharp on a 2x screen at 100 % zoom)
+IMG_MAX_SIDE = 1920     # never bigger than this
+IMG_BUDGET = 40 * 1024 * 1024
+
+
+def _img_key(raw, obj, W: float, H: float) -> Optional[str]:
+    """The same picture used on many pages (Canva repeats its backgrounds) is encoded only once."""
     try:
-        bmp = obj.get_bitmap(render=True)
-        pil = bmp.to_pil()
+        n = raw.FPDFImageObj_GetImageDataRaw(obj.raw, None, 0)
+        if not n:
+            return None
+        buf = (ctypes.c_ubyte * n)()
+        raw.FPDFImageObj_GetImageDataRaw(obj.raw, buf, n)
+        import hashlib
+        return "%s|%d|%d|%d" % (hashlib.md5(bytes(buf)).hexdigest(), n, round(W), round(H))
     except Exception:
-        try:
-            pil = obj.get_bitmap().to_pil()
-        except Exception:
-            return None
+        return None
+
+
+def _webp_ok() -> bool:
     try:
-        l, bt, r, tp = obj.get_bounds()
-        m = _eff_matrix(obj)
-        if m is not None and getattr(obj, "level", 0):
-            a, b, c, d, e, f = m.get()
-            l, r = e, e + a
-            bt, tp = f, f + d
-        W = abs(pg.X(r) - pg.X(l))
-        H = abs(pg.Y(bt) - pg.Y(tp))
-        left, top = min(pg.X(l), pg.X(r)), min(pg.Y(bt), pg.Y(tp))
-        from PIL import Image
-        iw, ih = pil.size
-        k = min(1.0, 1400.0 / max(iw, ih))
-        if k < 1.0:
-            pil = pil.resize((max(1, int(iw * k)), max(1, int(ih * k))), Image.LANCZOS)
-            iw, ih = pil.size
-        has_alpha = pil.mode in ("RGBA", "LA") or "transparency" in pil.info
-        buf = io.BytesIO()
-        if has_alpha:
-            pil.convert("RGBA").save(buf, "PNG", optimize=True)
-            mime = "image/png"
+        from PIL import features
+        return bool(features.check("webp"))
+    except Exception:
+        return False
+
+
+def _encode_image(pil, W: float, H: float) -> Tuple[str, int, int]:
+    """v94: the picture is made only as big as it is SHOWN on the slide (x2 for sharp screens); a picture with real
+    transparency is a WebP (5-10x smaller than PNG; the PPTX export turns it into PNG). Before: up to 1400 px PNG of
+    every picture on every page — a 12-page Canva PDF became 26 MB, in the editor over 100 MB."""
+    from PIL import Image
+    iw, ih = pil.size
+    k = min(1.0, (max(W, 1.0) * IMG_ZOOM) / iw, (max(H, 1.0) * IMG_ZOOM) / ih, IMG_MAX_SIDE / max(iw, ih))
+    if pil.mode not in ("RGB", "RGBA"):
+        pil = pil.convert("RGBA" if ("transparency" in pil.info or pil.mode in ("P", "LA", "PA")) else "RGB")
+    if k < 0.999:
+        pil = pil.resize((max(1, int(iw * k)), max(1, int(ih * k))), Image.LANCZOS)
+    has_alpha = pil.mode == "RGBA"
+    if has_alpha:
+        hist = pil.getchannel("A").histogram()
+        if sum(hist[:250]) <= 0.003 * pil.size[0] * pil.size[1]:
+            has_alpha = False               # an alpha channel that hides (almost) nothing: JPEG
+    buf = io.BytesIO()
+    if has_alpha and _webp_ok():
+        pil.save(buf, "WEBP", quality=84, method=4)
+        mime = "image/webp"
+    elif has_alpha:
+        pil.save(buf, "PNG", compress_level=6)
+        mime = "image/png"
+    else:
+        pil.convert("RGB").save(buf, "JPEG", quality=84, optimize=True, progressive=True)
+        mime = "image/jpeg"
+    return "data:%s;base64,%s" % (mime, base64.b64encode(buf.getvalue()).decode()), pil.size[0], pil.size[1]
+
+
+def _crop_to_page(pil, left: float, top: float, W: float, H: float, pg: "_Page", pw: float, ph: float):
+    """The part of a picture outside the slide is never seen: it is cut off (Canva backgrounds hang over the edges)."""
+    x0, y0 = pg.ox, pg.oy
+    x1, y1 = pg.ox + pw * pg.s, pg.oy + ph * pg.s
+    L, T, R, B = max(left, x0), max(top, y0), min(left + W, x1), min(top + H, y1)
+    if R - L < 1 or B - T < 1:
+        return None, left, top, W, H
+    if L <= left + 0.5 and T <= top + 0.5 and R >= left + W - 0.5 and B >= top + H - 0.5:
+        return pil, left, top, W, H
+    iw, ih = pil.size
+    box = (int((L - left) / W * iw), int((T - top) / H * ih), int(round((R - left) / W * iw)), int(round((B - top) / H * ih)))
+    if box[2] - box[0] < 1 or box[3] - box[1] < 1:
+        return None, left, top, W, H
+    return pil.crop(box), L, T, R - L, B - T
+
+
+def _apply_group_turn(pil, lin):
+    """The rendered picture already has its own turn/flip; a group around it can flip or turn it once more."""
+    if not lin:
+        return pil
+    import math
+    from PIL import Image
+    a, b, c, d = lin
+    if a * d - b * c < 0:                     # a mirror: in PDF space (y up) flip y, then the rest is a pure turn
+        pil = pil.transpose(Image.FLIP_TOP_BOTTOM)
+        c, d = -c, -d
+    ang = math.degrees(math.atan2(b, a))
+    if abs(ang) > 0.5:
+        q = round(ang / 90.0)
+        if abs(ang - q * 90) < 0.5:
+            pil = {1: lambda: pil.transpose(Image.ROTATE_90), 2: lambda: pil.transpose(Image.ROTATE_180),
+                   -1: lambda: pil.transpose(Image.ROTATE_270), -2: lambda: pil.transpose(Image.ROTATE_180)}.get(q, lambda: pil)()
         else:
-            pil.convert("RGB").save(buf, "JPEG", quality=86)
-            mime = "image/jpeg"
-        data = buf.getvalue()
-        budget[0] += len(data)
-        if budget[0] > 18 * 1024 * 1024:
+            pil = pil.convert("RGBA").rotate(ang, resample=Image.BICUBIC, expand=True)
+    return pil
+
+
+def _image_obj(obj, pg: _Page, budget: List[int], cache: Optional[dict] = None) -> Optional[dict]:
+    _, raw = _pdfium()
+    try:
+        a, b, c, d, e, f = _eff_matrix(obj).get()                 # the picture is the unit square under this matrix
+        xs = [e, a + e, c + e, a + c + e]
+        ys = [f, b + f, d + f, b + d + f]
+        left, right = pg.X(min(xs)), pg.X(max(xs))
+        top, bottom = pg.Y(max(ys)), pg.Y(min(ys))
+        W, H = right - left, bottom - top
+        if W < 1 or H < 1:
             return None
-        src = "data:%s;base64,%s" % (mime, base64.b64encode(data).decode())
+        key = _img_key(raw, obj, W, H) if cache is not None else None
+        if key:
+            key += "|%d|%d" % (round(left), round(top))
+        hit = cache.get(key) if key else None
+        if hit is None:
+            try:
+                pil = obj.get_bitmap(render=True).to_pil()
+            except Exception:
+                pil = obj.get_bitmap().to_pil()
+            pil = _apply_group_turn(pil, _container_linear(obj))
+            pil, l2, t2, W2, H2 = _crop_to_page(pil, left, top, W, H, pg, pg.pw, pg.ph)
+            if pil is None:
+                return None
+            hit = _encode_image(pil, W2, H2) + (l2, t2, W2, H2)
+            budget[0] += len(hit[0])
+            if key:
+                cache[key] = hit
+        if budget[0] > IMG_BUDGET:
+            return None
+        src, iw, ih, left, top, W, H = hit
         return _base(type="image", left=left, top=top, width=iw, height=ih, scaleX=W / iw, scaleY=H / ih,
                      src=src, crossOrigin=None, filters=[])
     except Exception:
@@ -268,10 +394,15 @@ def _flush_group(group: List[dict], out: List[dict]) -> None:
             r_edges = [g["left"] + g["w"] for g in group]
             if max(r_edges) - min(r_edges) <= 3:
                 align = "right"
+    if align == "left" and len(group) > 2:              # v94: justified paragraph (left AND right edges line up)
+        lefts = [g["left"] for g in group]
+        r_edges = [g["left"] + g["w"] for g in group[:-1]]
+        if max(lefts) - min(lefts) <= 3 and max(r_edges) - min(r_edges) <= 3 and group[-1]["left"] + group[-1]["w"] < max(r_edges) - 2:
+            align = "justify"
     pitch = (group[-1]["base"] - g0["base"]) / (len(group) - 1) if len(group) > 1 else fs * 1.2
     line_h = max(0.8, min(2.4, pitch / (fs * 1.13)))
     top = g0["base"] - 0.879 * fs - (line_h - 1.0) * 0.0
-    width = (right - left) * 1.1 + 8
+    width = (right - left) + 4 if align == "justify" else (right - left) * 1.1 + 8
     if align == "center":
         left = (left + right) / 2 - width / 2
     elif align == "right":
@@ -282,7 +413,124 @@ def _flush_group(group: List[dict], out: List[dict]) -> None:
                      splitByGrapheme=False, height=fs * 1.13 * line_h * len(group)))
 
 
-def _convert_page(pdf, page, pg_index: int, budget: List[int]) -> Tuple[dict, dict]:
+def _text_lines(raw, textpage, pg: _Page) -> List[dict]:
+    """v94: text is read character by character from the text page and put together into lines here. Before, every
+    PDF text OBJECT became a text box: Canva writes one object per letter (and draws each letter 2-4 times for its
+    shadow / effects) -> «O r o l» became hundreds of one-letter boxes, the size came out 4x too big (452 px)."""
+    n = raw.FPDFText_CountChars(textpage.raw)
+    l, r, b, t = ctypes.c_double(), ctypes.c_double(), ctypes.c_double(), ctypes.c_double()
+    ox, oy = ctypes.c_double(), ctypes.c_double()
+    fbuf = ctypes.create_string_buffer(160)
+    flags = ctypes.c_int(0)
+    fonts: Dict[Tuple[str, int], Tuple[str, bool, bool]] = {}
+    chars: List[dict] = []
+    seen: Dict[str, List[int]] = {}
+    space = brk = False
+    for i in range(n):
+        u = raw.FPDFText_GetUnicode(textpage.raw, i)
+        ch = chr(u) if 0 < u < 0x110000 else ""
+        if ch in ("\r", "\n"):
+            brk = True
+            continue
+        if not ch or ch.isspace() or u in (0xFFFE, 0xFFFF, 0x2):
+            space = True
+            continue
+        fs = float(raw.FPDFText_GetFontSize(textpage.raw, i) or 0)
+        if fs < 1:
+            continue
+        try:                                  # the size is scaled by the text matrix (Canva: 45 pt x 1.59 = 72 pt)
+            fm = raw.FS_MATRIX()
+            if raw.FPDFText_GetMatrix(textpage.raw, i, fm):
+                k = abs(fm.a * fm.d - fm.b * fm.c) ** 0.5
+                if 0.05 < k < 50:
+                    fs *= k
+        except Exception:
+            pass
+        raw.FPDFText_GetCharBox(textpage.raw, i, l, r, b, t)
+        raw.FPDFText_GetCharOrigin(textpage.raw, i, ox, oy)
+        x0, x1, base = l.value, r.value, oy.value
+        dup = False
+        for j in reversed(seen.get(ch, [])[-40:]):          # the same letter drawn again on (almost) the same spot
+            c = chars[j]
+            if (abs(c["fs"] - fs) <= 0.06 * fs and abs(c["ox"] - ox.value) <= 0.05 * fs and abs(c["base"] - base) <= 0.12 * fs
+                    and abs((c["x1"] - c["x0"]) - (max(x1, ox.value) - min(x0, ox.value))) <= 0.05 * fs):
+                dup = True
+                break
+        if dup:
+            continue
+        raw.FPDFText_GetFontInfo(textpage.raw, i, fbuf, 160, flags)
+        fname = fbuf.value.decode("latin1", "ignore")
+        weight = int(raw.FPDFText_GetFontWeight(textpage.raw, i) or 400)
+        fk = (fname, weight)
+        if fk not in fonts:
+            fonts[fk] = _family_of(fname, weight)
+        seen.setdefault(ch, []).append(len(chars))
+        chars.append({"ch": ch, "x0": min(x0, ox.value), "x1": max(x1, ox.value), "ox": ox.value, "base": base, "fs": fs,
+                      "font": fonts[fk], "sp": space, "br": brk})
+        space = brk = False
+    lines: List[dict] = []
+    cur = None
+    for c in chars:
+        if cur is not None:
+            fs = cur["fs"]
+            gap = c["x0"] - cur["x1"]
+            # script fonts: a letter's box can reach far over the next one, so the pen position (origin) decides
+            same = (abs(c["base"] - cur["base"]) <= 0.3 * fs and 0.75 <= c["fs"] / fs <= 1.33
+                    and c["ox"] >= cur["ox"] - 0.25 * fs and (gap <= 1.6 * fs or (c["sp"] and gap <= 6 * fs)))   # justified
+            if same:
+                if c["sp"] or gap > 0.45 * fs:          # the text page puts the real spaces in («1 960» before)
+                    cur["text"] += " "
+                cur["text"] += c["ch"]
+                cur["x1"] = max(cur["x1"], c["x1"])
+                cur["ox"] = c["ox"]
+                continue
+            lines.append(cur)
+        cur = {"text": c["ch"], "x0": c["x0"], "x1": c["x1"], "ox": c["ox"], "base": c["base"], "fs": c["fs"], "font": c["font"]}
+    if cur is not None:
+        lines.append(cur)
+    out = []
+    for ln in lines:
+        fam, bold, italic = ln["font"]
+        fs = ln["fs"] * pg.s
+        out.append({"text": ln["text"].strip(), "left": pg.X(ln["x0"]), "w": max(4.0, (ln["x1"] - ln["x0"]) * pg.s),
+                    "base": pg.Y(ln["base"]), "fs": fs, "fam": fam, "bold": bold, "italic": italic, "color": "#000000"})
+    return [x for x in out if x["text"] and x["fs"] >= 4.0]      # smaller than 4 px: a texture, not text to edit
+
+
+def _hide_text(raw, objs) -> None:
+    for o in objs:
+        if o.type == raw.FPDF_PAGEOBJ_TEXT:
+            try:
+                raw.FPDFTextObj_SetTextRenderMode(o.raw, raw.FPDF_TEXTRENDERMODE_INVISIBLE)
+            except Exception:
+                pass
+
+
+def _color_lines(lines: List[dict], with_text, without_text, pg: _Page) -> List[dict]:
+    """v94: the colour of each line is taken from the page as it is drawn (page with text vs. without it). Canva
+    fills titles with a pattern/effect that has no plain fill colour — it was read as black or invisible."""
+    from PIL import ImageChops, ImageStat
+    W, H = with_text.size
+    keep = []
+    for ln in lines:
+        x0 = max(0, int(ln["left"] - pg.ox)); x1 = min(W, int(ln["left"] - pg.ox + ln["w"]) + 1)
+        y0 = max(0, int(ln["base"] - pg.oy - 0.95 * ln["fs"])); y1 = min(H, int(ln["base"] - pg.oy + 0.3 * ln["fs"]) + 1)
+        if x1 - x0 < 1 or y1 - y0 < 1:
+            continue
+        a = with_text.crop((x0, y0, x1, y1))
+        d = ImageChops.difference(a, without_text.crop((x0, y0, x1, y1))).convert("L")
+        hi = d.getextrema()[1]
+        if hi < 40:
+            continue                         # not visible on the page (hidden / white-on-white text): no box for it
+        thr = max(40, int(hi * 0.6))
+        mask = d.point(lambda v, t=thr: 255 if v >= t else 0)
+        med = ImageStat.Stat(a, mask).median
+        ln["color"] = "#%02x%02x%02x" % tuple(int(v) for v in med[:3])
+        keep.append(ln)
+    return keep
+
+
+def _convert_page(pdf, page, pg_index: int, budget: List[int], cache: Optional[dict] = None) -> Tuple[dict, dict]:
     pdfium, raw = _pdfium()
     w, h = page.get_size()
     pg = _Page(w, h)
@@ -294,99 +542,80 @@ def _convert_page(pdf, page, pg_index: int, budget: List[int]) -> Tuple[dict, di
     out: List[dict] = []
     bg = "#ffffff"
     bg_image = None
-
     complex_page = n_shade > 0 or n_paths > MAX_OBJS
-    if complex_page:
-        stats["fallback"] = True
-        try:                                       # matnsiz fon rasmi: matn obyektlarini olib tashlab chizamiz
-            for o in objs:
-                if o.type == raw.FPDF_PAGEOBJ_TEXT:
-                    try:
-                        page.remove_obj(o)
-                    except Exception:
-                        pass
+    if not complex_page:
+        for o in objs:
+            t = o.type
             try:
-                page.gen_content()
+                if t == raw.FPDF_PAGEOBJ_PATH:
+                    sh = _shape_from_path(raw, o, pg)
+                    if not sh:
+                        continue
+                    if (not out and sh["type"] == "rect" and sh["width"] >= TW * 0.98 * (w * pg.s / TW) and sh["height"] >= h * pg.s * 0.98
+                            and not sh.get("stroke") and isinstance(sh["fill"], str) and sh["fill"].startswith("#")):
+                        bg = sh["fill"]
+                        continue
+                    out.append(sh)
+                elif t == raw.FPDF_PAGEOBJ_IMAGE:
+                    im = _image_obj(o, pg, budget, cache)
+                    if im:
+                        out.append(im)
             except Exception:
-                pass
-            sc = min(2.0, 1600.0 / max(w, h))
+                continue
+            if len(out) > MAX_OBJS + 200:
+                break
+    lines = []
+    try:
+        lines = _text_lines(raw, textpage, pg)
+    except Exception:
+        lines = []
+    try:
+        with_text = page.render(scale=pg.s).to_pil().convert("RGB") if lines else None
+        _hide_text(raw, objs)
+        if lines:
+            lines = _color_lines(lines, with_text, page.render(scale=pg.s).to_pil().convert("RGB"), pg)
+        if complex_page:
+            stats["fallback"] = True                 # text-free picture of the page + editable text over it
+            sc = min(2.0, 1920.0 / max(w, h))
             pil = page.render(scale=sc).to_pil().convert("RGB")
             buf = io.BytesIO()
-            pil.save(buf, "JPEG", quality=88)
+            pil.save(buf, "JPEG", quality=84, optimize=True, progressive=True)
             budget[0] += len(buf.getvalue())
             bg_image = {"type": "image", "version": FAB_VER, "left": pg.ox, "top": pg.oy, "originX": "left", "originY": "top",
                         "scaleX": (w * pg.s) / pil.width, "scaleY": (h * pg.s) / pil.height,
                         "src": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()}
-        except Exception:
-            bg_image = None
-        # matn obyektlari o'chirilgan bo'lishi mumkin — matnni qayta ochamiz
-        pdf_page = pdf[pg_index]
-        page = pdf_page
-        textpage = page.get_textpage()
-        objs = [o for o in page.get_objects(max_depth=6) if o.type == raw.FPDF_PAGEOBJ_TEXT]
-
-    texts: List[dict] = []
+    except Exception:
+        pass
     group: List[dict] = []
-    for idx, o in enumerate(objs):
-        t = o.type
-        try:
-            if t == raw.FPDF_PAGEOBJ_PATH and not complex_page:
-                sh = _shape_from_path(raw, o, pg)
-                if not sh:
-                    continue
-                if (not out and sh["type"] == "rect" and sh["width"] >= TW * 0.98 * (w * pg.s / TW) and sh["height"] >= h * pg.s * 0.98
-                        and not sh.get("stroke") and isinstance(sh["fill"], str) and sh["fill"].startswith("#")):
-                    bg = sh["fill"]
-                    continue
-                _flush_group(group, out)
-                group = []
-                out.append(sh)
-            elif t == raw.FPDF_PAGEOBJ_IMAGE and not complex_page:
-                _flush_group(group, out)
-                group = []
-                im = _image_obj(o, pg, budget)
-                if im:
-                    out.append(im)
-            elif t == raw.FPDF_PAGEOBJ_TEXT:
-                txt = _text_of(raw, o, textpage).replace("\r", "").replace("\n", " ")
-                if not txt.strip():
-                    continue
-                fs_ptr = ctypes.c_float(0)
-                raw.FPDFTextObj_GetFontSize(o.raw, fs_ptr)
-                m = _eff_matrix(o)
-                a, b, c, d, e, f = m.get()
-                mscale = (abs(d) + abs(a)) / 2.0 or 1.0
-                fs = max(4.0, (fs_ptr.value or 12.0) * mscale * pg.s)
-                l, bt, r, tp = o.get_bounds()
-                base = pg.Y(f)
-                left = pg.X(l)
-                wid = max(4.0, (r - l) * pg.s)
-                fam, bold, italic = _font_info(raw, o)
-                col = _fill_color(raw, o)
-                rec = {"text": txt.strip("\u0000"), "left": left, "w": wid, "base": base, "fs": fs, "fam": fam,
-                       "bold": bold, "italic": italic, "color": _rgba(col)}
-                if group:
-                    g = group[-1]
-                    gap = base - g["base"]
-                    same = (abs(g["fs"] - fs) <= max(0.6, fs * 0.06) and g["fam"] == fam and g["bold"] == bold
-                            and g["color"] == rec["color"] and 0.9 * fs <= gap <= 2.1 * fs)
-                    near = abs(g["left"] - left) <= 3.0 or abs((g["left"] + g["w"] / 2) - (left + wid / 2)) <= 3.0 \
-                        or abs((g["left"] + g["w"]) - (left + wid)) <= 3.0
-                    if same and near:
-                        group.append(rec)
-                        continue
-                    _flush_group(group, out)
-                group = [rec]
-        except Exception:
-            continue
-        if len(out) > MAX_OBJS + 200:
-            break
+    for rec in lines:
+        if group:
+            g = group[-1]
+            fs = rec["fs"]
+            gap = rec["base"] - g["base"]
+            same = (abs(g["fs"] - fs) <= max(0.6, fs * 0.06) and g["fam"] == rec["fam"] and g["bold"] == rec["bold"]
+                    and _close_color(g["color"], rec["color"]) and 0.9 * fs <= gap <= 2.1 * fs)
+            near = abs(g["left"] - rec["left"]) <= 3.0 or abs((g["left"] + g["w"] / 2) - (rec["left"] + rec["w"] / 2)) <= 4.0 \
+                or abs((g["left"] + g["w"]) - (rec["left"] + rec["w"])) <= 3.0
+            if same and near:
+                rec["color"] = g["color"]
+                group.append(rec)
+                continue
+            _flush_group(group, out)
+        group = [rec]
     _flush_group(group, out)
-    # matn har doim eng ustida bo'lishi uchun: (stream tartibi saqlanadi, lekin fon rasmi ostida)
     fab = {"version": FAB_VER, "objects": out, "background": bg}
     if bg_image:
         fab["backgroundImage"] = bg_image
     return fab, stats
+
+
+def _close_color(a: str, b: str) -> bool:
+    try:
+        x = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
+        y = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+        return sum(abs(p - q) for p, q in zip(x, y)) <= 60
+    except Exception:
+        return a == b
 
 
 def convert(data: bytes) -> Dict[str, Any]:
@@ -395,6 +624,7 @@ def convert(data: bytes) -> Dict[str, Any]:
     n = min(len(pdf), MAX_PAGES)
     slides: List[dict] = []
     budget = [0]
+    cache: Dict[str, Any] = {}
     fallback = 0
     title = ""
     try:
@@ -405,7 +635,7 @@ def convert(data: bytes) -> Dict[str, Any]:
     for i in range(n):
         page = pdf[i]
         try:
-            fab, st = _convert_page(pdf, page, i, budget)
+            fab, st = _convert_page(pdf, page, i, budget, cache)
             fallback += 1 if st.get("fallback") else 0
         except Exception:
             fab = {"version": FAB_VER, "objects": [], "background": "#ffffff"}
