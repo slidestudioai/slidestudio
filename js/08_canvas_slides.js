@@ -1,3 +1,16 @@
+    // v96: a text box loaded from JSON without "styles" (PDF import, old drafts) got styles = undefined
+    // (fabric 5 copies the missing key over its own {}), and then EVERY save of that slide threw in
+    // fabric.util.stylesToArray: edits were lost and exports used the old slide. Missing styles = no styles.
+    (function () {
+      try {
+        var U = window.fabric && fabric.util;
+        if (!U || !U.stylesToArray || U.stylesToArray.__ss) return;
+        var toArr = U.stylesToArray, fromArr = U.stylesFromArray;
+        U.stylesToArray = function (styles, text) { return styles ? toArr.call(this, styles, text) : []; };
+        U.stylesToArray.__ss = true;
+        if (fromArr) U.stylesFromArray = function (styles, text) { return styles ? fromArr.call(this, styles, text) : {}; };
+      } catch (e) {}
+    })();
     function addSlide(layout = 'title_body') {
       try {
         if (slides.length > 0) {

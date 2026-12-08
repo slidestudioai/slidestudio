@@ -58,3 +58,19 @@ test('a PDF over 40 MB is not uploaded: its pages open right here, with a clear 
   expect(msg.text).toContain('41 MB');
   expect(errors).toEqual([]);
 });
+
+test('when the server cannot open a PDF, the message says why', async ({ page }) => {
+  const errors = await openEditor(page);
+  await page.route('**/api/import/pdf', (route) => route.fulfill({ status: 413, contentType: 'application/json', body: JSON.stringify({ detail: 'Fayl 10 MB dan oshmasin' }) }));
+  const text = await page.evaluate(async () => {
+    window.pdfjsLib = { getDocument: () => ({ promise: Promise.resolve({
+      numPages: 1, getAttachments: async () => null,
+      getPage: async () => ({ getViewport: ({ scale }) => ({ width: 1440 * scale, height: 810 * scale }), render: () => ({ promise: Promise.resolve() }), cleanup() {} }),
+    }) }) };
+    const pdf = new TextEncoder().encode('%PDF-1.7\n%%EOF\n');
+    await window.importPdfClient(new File([pdf], 'canva.pdf', { type: 'application/pdf' }));
+    return (document.querySelector('.swal2-html-container') || {}).textContent || '';
+  });
+  expect(text).toContain('server javobi 413: Fayl 10 MB dan oshmasin');
+  expect(errors.filter((e) => !/413/.test(e))).toEqual([]);
+});

@@ -162,7 +162,9 @@ test('PPTX import: layout bezaklari, erkin shakl, burilgan guruh, gradient, shaf
     const grad = objs.find((o) => o.fill && typeof o.fill === 'object' && o.fill.colorStops);
     const text = objs.find((o) => o.type === 'textbox' && /Katta/.test(o.text));
     // har belgining haqiqiy uslubi (asosiy + o'z uslubi)
-    const eff = (line, ch) => Object.assign({ fontSize: text.fontSize, fontWeight: text.fontWeight }, (text.styles && text.styles[line] && text.styles[line][ch]) || {});
+    // (a saved slide keeps fabric's own array form of the styles — v96: the save no longer fails on this slide)
+    const st = Array.isArray(text.styles) ? fabric.util.stylesFromArray(text.styles, text.text) : text.styles;
+    const eff = (line, ch) => Object.assign({ fontSize: text.fontSize, fontWeight: text.fontWeight }, (st && st[line] && st[line][ch]) || {});
     const big = eff(0, 0), small = eff(1, 0);
     return {
       bg: j.background, path: !!path, pathFirst: objs.indexOf(path) < objs.indexOf(text),
