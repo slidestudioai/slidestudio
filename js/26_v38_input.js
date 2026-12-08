@@ -109,6 +109,34 @@
   function fileToDataUrl(file) {
     return new Promise(function (res, rej) { const r = new FileReader(); r.onload = function () { res(r.result); }; r.onerror = rej; r.readAsDataURL(file); });
   }
+  // v95: a big photo (a 20 MB camera shot, 6000+ px) was put on the slide at full size: the deck grew by
+  // the whole file (+33% base64) and became slow to save and too big for the cloud copy. A slide is 960 px
+  // wide, so 2560 px on the long side is still sharp on a 4K screen. Small files and SVG stay as they are.
+  const IMG_MAX_SIDE = 2560, IMG_KEEP_BYTES = 1.5 * 1024 * 1024;
+  async function shrinkImageFile(file) {
+    if (/svg/i.test(file.type || '') || /\.svg$/i.test(file.name || '')) return fileToDataUrl(file);
+    let bmp = null;
+    try { bmp = await createImageBitmap(file); } catch (e) { return fileToDataUrl(file); }
+    try {
+      const w = bmp.width, h = bmp.height, k = Math.min(1, IMG_MAX_SIDE / Math.max(w, h));
+      if (k === 1 && file.size <= IMG_KEEP_BYTES) return fileToDataUrl(file);
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+      const ctx = c.getContext('2d');
+      ctx.drawImage(bmp, 0, 0, c.width, c.height);
+      const png = /png|webp|avif/i.test(file.type || '') || /\.(png|webp|avif)$/i.test(file.name || '');
+      let alpha = false;
+      if (png) {
+        const px = ctx.getImageData(0, 0, c.width, c.height).data;
+        for (let i = 3; i < px.length; i += 4 * 7) { if (px[i] < 250) { alpha = true; break; } }
+      }
+      let out = alpha ? c.toDataURL('image/webp', 0.9) : c.toDataURL('image/jpeg', 0.9);
+      if (alpha && !/^data:image\/webp/.test(out)) out = c.toDataURL('image/png');
+      if (k === 1 && out.length * 0.75 >= file.size) return fileToDataUrl(file);   // no gain: keep the original
+      return out;
+    } finally { try { bmp.close(); } catch (e) {} }
+  }
+  window.ssShrinkImageFile = shrinkImageFile;
   const IMG_EXT = /\.(png|jpe?g|gif|webp|bmp|avif|svg)(\?|#|$)/i;
   const VID_EXT = /\.(mp4|webm|ogv|ogg|mov|m4v)(\?|#|$)/i;
   function isMediaFile(f) { return /^(image|video)\//.test(f.type || '') || /\.(gif|png|jpe?g|webp|bmp|avif|mp4|webm|ogg|ogv|mov|m4v)$/i.test(f.name || ''); }
@@ -127,7 +155,7 @@
         if (vu) await VideoKit.addToActive({ url: vu, left: pos.left, top: pos.top });
         return;
       }
-      const data = await fileToDataUrl(file);
+      const data = isGif ? await fileToDataUrl(file) : await shrinkImageFile(file);
       if (isGif && typeof placeGifImmediate === 'function') {
         const num = nextNum();
         placeGifImmediate(activeIndex, { left: pos.left, top: pos.top, width: 360, height: 240 }, data, num, nextOid());
