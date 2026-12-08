@@ -153,10 +153,19 @@
       r.readAsDataURL(b);
     });
   }
+  // v96: no network wait may hold an export forever. Before, one picture whose server did not answer kept
+  // "Yuklab olish" waiting with no end, and every later click waited for the same stuck job.
+  function within(p, ms) {
+    let t; return Promise.race([p, new Promise(function (_, rej) { t = setTimeout(function () { rej(new Error('timeout')); }, ms); })])
+      .finally(function () { clearTimeout(t); });
+  }
   async function urlToDataUrl(url) {
     if (_cache.has(url)) return _cache.get(url);
     const p = (async function () {
-      const res = await fetch(url);
+      const ac = typeof AbortController === 'function' && !/^blob:/i.test(url) ? new AbortController() : null;
+      const tm = ac ? setTimeout(function () { ac.abort(); }, 15000) : null;
+      let res;
+      try { res = await fetch(url, ac ? { signal: ac.signal } : undefined); } finally { if (tm) clearTimeout(tm); }
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const b = await res.blob();
       if (b.size > MAX_EMBED_BYTES) throw new Error('too-big');
@@ -178,11 +187,14 @@
     _cache.set(url, p);
     try { return await p; } catch (e) { _cache.delete(url); throw e; }
   }
+  const _failedAt = new Map();      // a picture that could not be fetched is not waited for again for 5 minutes
   async function remoteImageToDataUrl(url) {
+    if (_failedAt.has(url) && Date.now() - _failedAt.get(url) < 300000) return null;
     // 1) mavjud proksi yordamchisi  2) to'g'ridan-to'g'ri  3) raw proksi
-    try { if (typeof resolveRemoteToDataUrl === 'function') { const d = await resolveRemoteToDataUrl(url); if (d && /^data:/i.test(d)) return d; } } catch (e) {}
+    try { if (typeof resolveRemoteToDataUrl === 'function') { const d = await within(resolveRemoteToDataUrl(url), 15000); if (d && /^data:/i.test(d)) return d; } } catch (e) {}
     try { return await urlToDataUrl(url); } catch (e) {}
     try { return await urlToDataUrl('/api/proxy-image?raw=1&url=' + encodeURIComponent(url)); } catch (e) {}
+    _failedAt.set(url, Date.now());
     return null;
   }
 
@@ -261,12 +273,24 @@
     if (typeof orig !== 'function' || orig.__v39) return;
     const w = async function () {
       const ctx = this, args = arguments;
+      // v96: a second click while the file is still being made started a second export (two downloads, or
+      // both stuck behind the first). Now it only says that the file is on its way.
+      // the export can be wrapped twice (re-wrapped after 1.5 s): the inner wrapper is called by the outer one
+      // synchronously, with __ssExportInner set — it is not a second click.
+      if (window.__ssExportInner) { window.__ssExportInner = false; return orig.apply(ctx, args); }
+      if (window.__ssExportBusy) { toast('Fayl tayyorlanmoqda, biroz kuting…'); return; }
+      window.__ssExportBusy = name;
+      try {
       let st = null;
-      try { st = await embedAll(); } catch (e) { console.warn('[v39] embed', e); }
+      try { st = await within(embedAll(), 120000); } catch (e) { console.warn('[v39] embed', e); }
       if (st && st.failed) {
         toast(st.failed + ' ta media faylga joylanmadi (' + Array.from(new Set(st.notes)).join(', ') + '). Qolganlari to\'liq saqlandi.', 'error');
       }
-      return orig.apply(ctx, args);
+      window.__ssExportInner = true;
+      let run;
+      try { run = orig.apply(ctx, args); } finally { window.__ssExportInner = false; }
+      return await run;
+      } finally { window.__ssExportBusy = null; }
     };
     w.__v39 = true;
     window[name] = w;

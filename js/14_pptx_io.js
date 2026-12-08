@@ -234,10 +234,47 @@
     });
   }
 
-  async function normalizeImageData(dataUrl) {
+  async function dedupeMedia(zip) {
+    var media = Object.keys(zip.files).filter(function (n) { return /^ppt\/media\/[^/]+$/.test(n) && !zip.files[n].dir; });
+    if (media.length < 2) return 0;
+    var first = {}, dup = {}, n = 0;
+    for (var i = 0; i < media.length; i++) {
+      var bytes = await zip.file(media[i]).async('uint8array');
+      var ext = (media[i].split('.').pop() || '').toLowerCase();
+      var h = ext + ':' + bytes.length + ':' + Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).map(function (b) { return b.toString(16); }).join('');
+      if (first[h]) { dup[media[i]] = first[h]; n++; } else first[h] = media[i];
+    }
+    if (!n) return 0;
+    var relFiles = Object.keys(zip.files).filter(function (nm) { return /^ppt\/.*\.rels$/.test(nm); });
+    for (var r = 0; r < relFiles.length; r++) {
+      var x = await zip.file(relFiles[r]).async('string');
+      var y = x.replace(/Target="([^"]*?)([^"\/]+)"/g, function (m, dir, base) {
+        var d = /(^|\/)media\/$/.test(dir) && dup['ppt/media/' + base];
+        return d ? 'Target="' + dir + d.slice('ppt/media/'.length) + '"' : m;
+      });
+      if (y !== x) zip.file(relFiles[r], y);
+    }
+    Object.keys(dup).forEach(function (d) { zip.remove(d); });
+    return n;
+  }
+
+  // v96: see-through WebP pictures (PDF import) became full-size PNG here: one Canva deck gave a 91 MB PPTX.
+  // maxSide = what the picture really needs (2x its size on the slide); the result is cached per picture,
+  // because Canva repeats the same picture on many slides.
+  var _normCache = new Map();
+  function normalizeImageData(dataUrl, maxSide) {
+    var key = (maxSide || 0) + '|' + (dataUrl || '').length + '|' + (dataUrl || '').slice(40, 104) + (dataUrl || '').slice(-64);
+    if (!_normCache.has(key)) {
+      if (_normCache.size > 80) _normCache.delete(_normCache.keys().next().value);
+      _normCache.set(key, _normalizeImageData(dataUrl, maxSide));
+    }
+    return _normCache.get(key);
+  }
+  async function _normalizeImageData(dataUrl, maxSide) {
     var m = /^data:([^;,]+)(;base64)?,/i.exec(dataUrl || '');
     if (!m) return null;
     var mime = m[1].toLowerCase();
+    var cap = Math.max(600, Math.min(2400, Math.round(maxSide || 2400)));
 
     if (mime !== 'image/gif' && typeof window.ssSlimDataUrl === 'function' && dataUrl.length > 150000 && /^image\/(png|jpe?g|webp|bmp)$/.test(mime)) {
       try { var sl = await window.ssSlimDataUrl(dataUrl, 1920); if (sl && /^data:image\/(png|jpeg);base64,/i.test(sl)) return sl; } catch (e) {}
@@ -246,7 +283,7 @@
     var im = await pTimeout(loadImg(dataUrl), 15000, null);
     if (!im) return null;
     var w = im.naturalWidth || 1024, h = im.naturalHeight || 768;
-    var k = Math.min(1, 2400 / Math.max(w, h));
+    var k = Math.min(1, cap / Math.max(w, h));
     var c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(w * k));
     c.height = Math.max(1, Math.round(h * k));
@@ -254,13 +291,18 @@
 
     ctx.clearRect(0, 0, c.width, c.height);
     ctx.drawImage(im, 0, 0, c.width, c.height);
-    return c.toDataURL('image/png');
+    var alpha = false;
+    try {
+      var px = ctx.getImageData(0, 0, c.width, c.height).data;
+      for (var i = 3; i < px.length; i += 4 * 3) { if (px[i] < 250) { alpha = true; break; } }
+    } catch (e) { alpha = true; }
+    return alpha ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.88);
   }
 
-  async function prepareImage(src, isGif) {
+  async function prepareImage(src, isGif, maxSide) {
     var d = await pTimeout(getImageData(src, !!isGif), 25000, null);
     if (!d) return null;
-    return normalizeImageData(d);
+    return normalizeImageData(d, maxSide);
   }
 
   function renderObjectPng(el) {
@@ -1015,9 +1057,12 @@
     var isGif = !!(el.isGif || el.type === 'gifImage');
     var src = isGif ? (el.gifUrl || el.src) : el.src;
     if (!src) return false;
-    var data = await prepareImage(src, isGif);
-    if (!data) { if (isGif) stats.gifFail++; return false; }
     var sx = num(el.scaleX, 1) || 1, sy = num(el.scaleY, 1) || 1;
+    // the source pixels per shown pixel, x2 for sharp slides (a cropped picture keeps its full source)
+    var shownMax = Math.max(num(el.width, 200) * Math.abs(sx), num(el.height, 150) * Math.abs(sy));
+    var need = (num(el.cropX, 0) > 0 || num(el.cropY, 0) > 0 || el.clipPath) ? 2400 : shownMax * 2;
+    var data = await prepareImage(src, isGif, isGif ? 0 : Math.max(need, 600));
+    if (!data) { if (isGif) stats.gifFail++; return false; }
     var w = Math.max(1, num(el.width, 200) * sx), h = Math.max(1, num(el.height, 150) * sy);
     var cropped = num(el.cropX, 0) > 0 || num(el.cropY, 0) > 0 || !!el.clipPath;
     var lk = elementLink(el);
@@ -1395,7 +1440,7 @@
             bgSrc = parsed.backgroundImage.src;
           }
           if (bgSrc) {
-            var bgData = await prepareImage(bgSrc, bgGif);
+            var bgData = await prepareImage(bgSrc, bgGif, 1920);
             if (bgData) {
               if (bgGif) slide.addImage({ data: bgData, x: 0, y: 0, w: 10, h: 5.625 });
               else slide.background = { data: bgData };
@@ -1538,6 +1583,9 @@
             if (!new RegExp('Extension="' + ex + '"', 'i').test(ct)) ct = ct.replace(/(<Types[^>]*>)/, '$1<Default Extension="' + ex + '" ContentType="' + ctp + '"/>');
           });
           zip.file('[Content_Types].xml', ct);
+          // v96: PptxGenJS writes a picture once PER SLIDE. A Canva deck repeats the same 4 MB see-through
+          // background on 11 slides -> 45 MB of copies. Same bytes -> one media file, every slide points to it.
+          try { await dedupeMedia(zip); } catch (e) { console.warn('PPTX media dedupe:', e); }
           var rels = await zip.file('_rels/.rels').async('string');
           if (rels.indexOf('slide-studio/project.json') < 0) {
             rels = rels.replace('</Relationships>',
@@ -1546,9 +1594,12 @@
           }
           var fps = [];
           try { fps = await slideFps(zip); } catch (e) { fps = []; }
+          // v96: each picture once in the project copy too (slides point to it: «ss-asset:N»)
+          var pk = window.ssMetaPack ? window.ssMetaPack(slides.map(function (s) { return s.json; })) : null;
           var payload = {
             version: 2, format: 'slide-studio', title: title, fp: fps.length === slides.length ? fps : undefined,
-            slides: slides.map(function (s) { return { json: s.json, imageNumbers: s.imageNumbers || [], transition: s.transition || '', transDur: s.transDur || 0, transAuto: s.transAuto || 0 }; }),
+            assets: pk ? pk.assets : undefined,
+            slides: slides.map(function (s, si) { return { json: pk ? pk.packed[si] : s.json, imageNumbers: s.imageNumbers || [], transition: s.transition || '', transDur: s.transDur || 0, transAuto: s.transAuto || 0 }; }),
             exportedAt: new Date().toISOString()
           };
           zip.file('slide-studio/project.json', JSON.stringify(payload), { compression: 'DEFLATE' });
@@ -2720,6 +2771,7 @@
       if (projFile) {
         try {
           var data = JSON.parse(await projFile.async('string'));
+          if (window.ssMetaResolve) data = window.ssMetaResolve(data) || data;
           var list = data.slides || [];
           // v68: fayl PowerPoint / LibreOffice'da o'zgartirilgan bo'lsa — o'zgargan slaydlar ichki nusxadan EMAS,
           // faylning o'zidan o'qiladi (avval tahrirlar jimgina yo'qolardi). O'zgarmagan slaydlar — 1:1 nusxadan.

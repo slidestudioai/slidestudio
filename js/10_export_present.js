@@ -657,7 +657,10 @@
                 try { if (window.ssAdaptImported) j = window.ssAdaptImportedPdf ? window.ssAdaptImportedPdf(j) : j; } catch (e) {}
                 return { json: j, thumb: '', imageNumbers: [] };
               });
-              await window.ssApplyImportedSlides(list, sj.title || (file.name || '').replace(/\.pdf$/i, ''));
+              // v96: the file's own name first: a Canva PDF carries the TEMPLATE's title ("Brown and Beige Vintage…"),
+              // and every download was then named after the template, not after the user's file
+              const fname = (file.name || '').replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim();
+              await window.ssApplyImportedSlides(list, fname || sj.title);
               Swal.close();
               Swal.fire({ icon: 'success', title: 'PDF ochildi', text: list.length + ' ta sahifa: shakl, rasm va matnlar alohida tahrirlanadi.' + (sj.fallback_pages ? ' (' + sj.fallback_pages + ' ta murakkab sahifa fon rasmi bilan)' : ''), timer: 2800, showConfirmButton: false });
               return;

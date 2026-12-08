@@ -410,7 +410,7 @@ def _flush_group(group: List[dict], out: List[dict]) -> None:
     out.append(_base(type="textbox", left=left, top=top, width=width, text=text, fontSize=round(fs, 1),
                      fontFamily=g0["fam"], fill=g0["color"], fontWeight="bold" if g0["bold"] else "normal",
                      fontStyle="italic" if g0["italic"] else "normal", textAlign=align, lineHeight=round(line_h, 3),
-                     splitByGrapheme=False, height=fs * 1.13 * line_h * len(group)))
+                     splitByGrapheme=False, styles={}, height=fs * 1.13 * line_h * len(group)))
 
 
 def _text_lines(raw, textpage, pg: _Page) -> List[dict]:
