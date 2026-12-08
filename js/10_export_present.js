@@ -376,6 +376,30 @@
       out.set(pdfBytes.subarray(pos), pos + comment.length);
       return out;
     }
+    // v94: in the PDF's project copy every picture is written ONCE (meta.assets) and the slides point to it
+    // («ss-asset:N»). A Canva deck repeats the same background on every page — it was written 12x, and twice.
+    const SS_ASSET = 'ss-asset:';
+    function ssMetaPack(slideJsons) {
+      const assets = [], index = new Map();
+      const packed = slideJsons.map((j) => String(j || '').replace(/"(data:[a-z]+\/[a-z0-9.+-]+;base64,[A-Za-z0-9+\/=]{2000,})"/g, (m, url) => {
+        let k = index.get(url);
+        if (k == null) { k = assets.length; assets.push(url); index.set(url, k); }
+        return '"' + SS_ASSET + k + '"';
+      }));
+      return { packed, assets };
+    }
+    function ssMetaResolve(meta) {
+      try {
+        if (meta && Array.isArray(meta.assets) && Array.isArray(meta.slides)) {
+          const A = meta.assets;
+          meta.slides.forEach((s) => {
+            if (s && typeof s.json === 'string') s.json = s.json.replace(/"ss-asset:(\d+)"/g, (m, k) => (A[+k] != null ? '"' + A[+k] + '"' : m));
+          });
+        }
+      } catch (e) { console.warn('meta assets:', e); }
+      return meta;
+    }
+    window.ssMetaPack = ssMetaPack; window.ssMetaResolve = ssMetaResolve;
     async function ssExtractMeta(pdfDoc, buf) {
       // 1) PDF oxiriga qo'shilgan (siqilmagan) nusxa — eng ishonchli
       try {
@@ -433,7 +457,7 @@
               const brace = jsonString.lastIndexOf('{', fmtIdx);
               if (brace >= 0) jsonString = jsonString.slice(brace);
             }
-            const meta = JSON.parse(jsonString);
+            const meta = ssMetaResolve(JSON.parse(jsonString));
             if (meta && meta.format === 'slide-studio-layout' && Array.isArray(meta.slides) && meta.slides.length) {
               slides = meta.slides.map((s) => ({
                 json: s.json || JSON.stringify({ objects: [], background: '#ffffff' }),
@@ -515,7 +539,7 @@
                 const brace = jsonString.lastIndexOf('{', fmtIdx);
                 if (brace >= 0) jsonString = jsonString.slice(brace);
               }
-              const meta = JSON.parse(jsonString);
+              const meta = ssMetaResolve(JSON.parse(jsonString));
               if (meta && meta.format === 'slide-studio-layout' && Array.isArray(meta.slides) && meta.slides.length) {
                 slides = meta.slides.map((s) => ({
                   json: s.json || JSON.stringify({ objects: [], background: '#ffffff' }),
@@ -555,7 +579,7 @@
                 else if (ch === '}') { depth--; if (depth === 0) { end = k; break; } }
               }
               if (end > start) {
-                const meta = JSON.parse(asText.slice(start, end + 1));
+                const meta = ssMetaResolve(JSON.parse(asText.slice(start, end + 1)));
                 if (meta && meta.format === 'slide-studio-layout' && Array.isArray(meta.slides) && meta.slides.length) {
                   slides = meta.slides.map((s) => ({
                     json: s.json || JSON.stringify({ objects: [], background: '#ffffff' }),
@@ -591,7 +615,7 @@
           if (att) {
             for (const k of Object.keys(att)) {
               if (!/\.json$/i.test(k) && !/slide/i.test(k)) continue;
-              const meta = JSON.parse(new TextDecoder().decode(att[k].content));
+              const meta = ssMetaResolve(JSON.parse(new TextDecoder().decode(att[k].content)));
               if (meta && meta.format === 'slide-studio-layout' && Array.isArray(meta.slides) && meta.slides.length) {
                 slides = meta.slides.map((sl) => ({ json: sl.json || JSON.stringify({ objects: [], background: '#ffffff' }), thumb: '', imageNumbers: sl.imageNumbers || [] }));
                 activeIndex = 0;
@@ -624,120 +648,28 @@
             }
           }
         } catch (e) { console.warn('PDF server import:', e); }
-        // v46.1: Agar bu Slide Studio o'zi yozgan PDF bo'lsa (meta topilmasa ham),
-        // ko'rinmas text-layer dan chiqqan "kichik matnlar pastki burchakda" muammosini oldini olamiz.
-        // Faqat sahifa rasmini slayd qilib ochamiz — dublikat / kichik matn yo'q.
-        let isSlideStudioPdf = false;
-        try {
-          const raw = new TextDecoder('latin1').decode(buf.slice(0, Math.min(buf.byteLength || buf.length, 2e6)));
-          if (raw.indexOf('slide-studio-layout') >= 0 || raw.indexOf('SS-META-BEGIN') >= 0 ||
-              raw.indexOf('Slide Studio') >= 0 || raw.indexOf('slide_studio_project') >= 0) {
-            isSlideStudioPdf = true;
-          }
-        } catch (_) {}
-        try {
-          if (!isSlideStudioPdf && pdf.getMetadata) {
-            const md = await pdf.getMetadata();
-            const info = (md && md.info) || {};
-            const subj = String(info.Subject || info.subject || '');
-            const creator = String(info.Creator || info.creator || '');
-            const keywords = String(info.Keywords || info.keywords || '');
-            if (/slide-studio/i.test(subj + creator + keywords)) isSlideStudioPdf = true;
-          }
-        } catch (_) {}
-
+        // v94: the server could not open the PDF (too big, server busy): every page opens as ONE clean picture.
+        // Before, the page text was also put on top again as Arial text boxes — with the wrong size and place
+        // (Canva: one box per letter, piled up in the corner) and the page picture was saved at full size twice.
         const n = pdf.numPages;
         const newSlides = [];
         for (let i = 1; i <= n; i++) {
           const page = await pdf.getPage(i);
           const base = page.getViewport({ scale: 1 });
-          const scale = Math.min(2.5, Math.max(1.5, 1600 / base.width));
+          const scale = Math.min(3, 1920 / base.width);
           const viewport = page.getViewport({ scale });
           const c = document.createElement('canvas');
-          c.width = viewport.width;
-          c.height = viewport.height;
+          c.width = Math.round(viewport.width);
+          c.height = Math.round(viewport.height);
           await page.render({ canvasContext: c.getContext('2d'), viewport }).promise;
-          const dataUrl = c.toDataURL('image/jpeg', 0.92);
-
-          // v46.5: Yaxshilangan matn ajratish — pozitsiya to'g'ri, elementlar tahrirlanadi.
-          // Sahifa rasmi orqa fon, matnlar ustida to'g'ri joyda (dublikat ko'rinmasligi uchun).
-          const objects = [];
-          try {
-            const textContent = await page.getTextContent();
-            const items = textContent.items || [];
-            const sx = 960 / viewport.width;
-            const sy = 540 / viewport.height;
-
-            // Bir xil qatordagi matnlarni birlashtirish
-            const raw = [];
-            items.forEach((it) => {
-              const str = (it.str || '').replace(/\s+/g, ' ').trim();
-              if (!str) return;
-              const t = it.transform || [1, 0, 0, 1, 0, 0];
-              // PDF koordinatasi: transform[4]=x, transform[5]=y (pastki chap)
-              // Canvas: yuqoridan pastga
-              const fontH = Math.abs(t[3] || t[0] || 12);
-              const x = t[4] * sx;
-              const y = (viewport.height - t[5] - fontH * 0.15) * sy;
-              const fontSize = Math.max(8, Math.min(72, fontH * sy * 0.95));
-              raw.push({ text: str, left: x, top: y, fontSize: fontSize, w: (it.width || str.length * fontH * 0.5) * sx });
-            });
-
-            // Qator bo'yicha guruhlash
-            raw.sort((a, b) => a.top - b.top || a.left - b.left);
-            const lines = [];
-            raw.forEach((it) => {
-              const last = lines[lines.length - 1];
-              if (last && Math.abs(last.top - it.top) < last.fontSize * 0.45 &&
-                  it.left - (last.left + last.w) < last.fontSize * 1.8) {
-                last.text += (last.text.endsWith(' ') || it.text.startsWith(' ') ? '' : ' ') + it.text;
-                last.w = (it.left + it.w) - last.left;
-                last.fontSize = Math.max(last.fontSize, it.fontSize);
-              } else {
-                lines.push({ text: it.text, left: it.left, top: it.top, fontSize: it.fontSize, w: it.w });
-              }
-            });
-
-            lines.forEach((ln) => {
-              if (!ln.text.trim()) return;
-              const fs = Math.round(ln.fontSize * 10) / 10;
-              const left = Math.max(0, Math.min(920, ln.left));
-              const top = Math.max(0, Math.min(520, ln.top));
-              const width = Math.max(40, Math.min(940 - left, ln.w + fs * 0.5));
-              objects.push({
-                type: 'textbox',
-                text: ln.text,
-                left: left,
-                top: top,
-                width: width,
-                fontSize: fs,
-                fill: '#111827',
-                fontFamily: 'Arial',
-                originX: 'left',
-                originY: 'top',
-                selectable: true,
-                evented: true,
-                // Rasm ustida aniq o'tirmasin deb biroz shaffof (ixtiyoriy)
-                opacity: 0.92
-              });
-            });
-          } catch (e) { console.warn('PDF text extract:', e); }
-
+          const dataUrl = c.toDataURL('image/jpeg', 0.86);
           const slideJson = {
-            objects: objects,
+            objects: [],
             background: '#ffffff',
-            backgroundImage: {
-              type: 'image',
-              src: dataUrl,
-              left: 0,
-              top: 0,
-              scaleX: 960 / (c.width || 960),
-              scaleY: 540 / (c.height || 540),
-              originX: 'left',
-              originY: 'top'
-            }
+            backgroundImage: { type: 'image', src: dataUrl, left: 0, top: 0, scaleX: 960 / c.width, scaleY: 540 / c.height, originX: 'left', originY: 'top' }
           };
-          newSlides.push({ json: JSON.stringify(slideJson), thumb: dataUrl, imageNumbers: [] });
+          newSlides.push({ json: JSON.stringify(slideJson), thumb: '', imageNumbers: [] });
+          try { page.cleanup(); } catch (e) {}
         }
         if (!newSlides.length) { Swal.fire('Xato', 'PDF sahifa topilmadi.', 'error'); return; }
         saveCurrentSlideState();
@@ -749,7 +681,8 @@
         updateSlideCounterUI();
         try { updateAllImageBadges(); } catch(e) {}
         recordGlobalState();
-        Swal.fire({ icon: 'success', title: 'PDF ochildi (v46.5)', text: n + ' ta sahifa + tahrirlanadigan matnlar.', timer: 2600, showConfirmButton: false });
+        try { slides.forEach(function (_, i) { setTimeout(function () { try { refreshSlideThumb(i); } catch (e) {} }, 120 * i); }); } catch (e) {}
+        Swal.fire({ icon: 'info', title: 'PDF rasm sifatida ochildi', text: n + " ta sahifa. Server hozir PDF ni bo'laklarga ajrata olmadi, shuning uchun matnlarni tahrirlab bo'lmaydi. Birozdan keyin qayta ochib ko'ring.", showConfirmButton: true });
       } catch (e) {
         Swal.fire('PDF xato', e.message || String(e), 'error');
       }
@@ -969,13 +902,15 @@
       // v40: ogohlantirish bitta umumiy oynada (ssExportNotice)
       showToast("PDF tayyorlanmoqda (asl ko'rinish)...");
 
+      const pack = ssMetaPack(slides.map((s) => s.json));
       const meta = {
         format: 'slide-studio-layout',
-        version: 3,
+        version: 4,
+        assets: pack.assets,
         title: projectTitle || 'presentation',
         canvas: { w: 960, h: 540 },
-        slides: slides.map((s) => ({
-          json: s.json,
+        slides: slides.map((s, si) => ({
+          json: pack.packed[si],
           imageNumbers: s.imageNumbers || [],
           hasBackgroundGif: !!(function () {
             try {
@@ -1070,7 +1005,9 @@
             try { if (window.ssPdfTextLayer) await window.ssPdfTextLayer(pdfDoc, page, slides[i].json, pageW, pageH); } catch (e) { console.warn('PDF text layer:', e); }
           }
 
-          try {
+          // v94: the project copy goes in ONCE (the trailer below, read first on import); the same copy was also
+          // attached as a file — the PDF carried it twice
+          if (window.__ssPdfAttachMeta) try {
             const metadataBytes = new TextEncoder().encode(metaStr);
             await pdfDoc.attach(metadataBytes, 'slide_studio_project.json', {
               mimeType: 'application/json',

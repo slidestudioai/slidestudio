@@ -2676,6 +2676,11 @@
 
   async function applyImportedSlides(list, title) {
     saveCurrentSlideState();
+    try {                                              // v94: the deck's own fonts start loading at once
+      var fams = {};
+      list.forEach(function (s) { String(s.json || '').replace(/"fontFamily":"([^"]{2,42})"/g, function (_, f) { fams[f] = 1; return _; }); });
+      if (window.ssEnsureFont) Object.keys(fams).forEach(window.ssEnsureFont);
+    } catch (e) {}
     if (title) {
       projectTitle = title;
       var titleEl = document.getElementById('presentationTitle');
