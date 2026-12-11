@@ -696,8 +696,8 @@
     }
     async function addImageToAiContext(base64Data) {
       const currentAiImages = uploadedImagesStore.filter(i => i.type === 'ai' && !i.sent);
-      if (currentAiImages.length >= 5) {
-        showToast("AI uchun maksimal 5 ta rasm biriktirish mumkin!", 'error');
+      if (currentAiImages.length >= 10) {
+        showToast("AI uchun maksimal 10 ta rasm biriktirish mumkin!", 'error');
         return;
       }
       globalImageCounter++;

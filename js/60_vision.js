@@ -13,7 +13,7 @@
   'use strict';
   const LS_KEY = 'ss_vision_notes_v1';
   const MAX_NOTES = 600;
-  const MAX_SEND = 8;
+  const MAX_SEND = 10;                 // v97: 10 pictures attached for the AI (was 5 / 8)
   const SIDE = 1024;
   let notes = new Map();               // "num|fp" -> {n: note, t: time}
   let eyeOnce = false;                 // 👁 pressed: attach the active slide to the next message
@@ -222,7 +222,10 @@
   // returns [{key, label, kind:'slide'|'pic', slide?, pic?}] — cheap, synchronous (no rendering yet)
   function plan(payload) {
     const text = String(payload.prompt || '');
-    const look = lookIntent(text) || eyeOnce || !!eyeSel;
+    // v97: words alone («ko'r», «tekshir», «o'qi», «check»…) no longer send slide pictures: it behaved like a
+    // keyword bot (a plain «chiroyli fon qil» or «Tekshiruv bo'limi» sent screenshots, cost money and held the
+    // edits for «Tuzat»). The AI decides itself when to look (view_images tool), or the user presses 👁.
+    const look = eyeOnce || !!eyeSel;
     const want = [];
     const keys = new Set();
     const add = (x) => { if (want.length < MAX_SEND && !keys.has(x.key)) { keys.add(x.key); want.push(x); } };
@@ -230,7 +233,7 @@
     const byNum = new Map();
     pics.forEach((p) => { if (!byNum.has(p.num)) byNum.set(p.num, p); });
     // pictures attached FOR the AI: it looks at them the first time
-    pics.filter((p) => p.where === 'ai' && !noteOf(p.num, p.src)).slice(-4)
+    pics.filter((p) => p.where === 'ai' && !noteOf(p.num, p.src)).slice(-MAX_SEND)
       .forEach((p) => add({ key: 'img:' + p.num, label: 'Picture #' + p.num + ' (attached for the AI)', kind: 'pic', pic: p }));
     // pictures named in a «look / check / read» message (a plain «move #5» needs no eyes)
     mentionedImages(text).forEach((n) => {
@@ -323,7 +326,8 @@
     const step = (txt, st) => { try { if (window.AiSearchUI && AiSearchUI.step) AiSearchUI.step('vision', txt, st); } catch (e) {} };
     const what = (t) => arr(t).map((x) => String(x || '').replace(/^slides?:/, 'varoq ').replace(/^image:/, 'rasm #')
       .replace(/^pending$/, 'yuklangan rasmlar').replace(/^https?:\/\/.*/, 'qidiruv natijasi')).slice(0, 4).join(', ');
-    if (data.type === 'vision_request' || data.type === 'vision_start') {
+    if ((data.type === 'vision_request' || data.type === 'vision_start') && !data.search) {
+      // (v97: not for the automatic look at search results — that is not a «review» of the user's slides)
       // the AI decided to look: from now on its edits wait for «✅ Tuzat» unless the user asked to change something
       try { if (window.SSReview && SSReview.lookedNow) SSReview.lookedNow(); } catch (e) {}
     }
@@ -334,8 +338,12 @@
         try { sendOverSocket({ type: 'vision_capture', id: data.id, images: images }); } catch (e) {}
       });
     } else if (data.type === 'vision_start') {
-      step('👁 ' + (data.count || 1) + ' ta rasmni ko\'ryapman…', 'run');
+      step(data.search ? '👁 Topilgan rasmlarni tekshiryapman: mavzuga mosmi…' : ('👁 ' + (data.count || 1) + ' ta rasmni ko\'ryapman…'), 'run');
       botStatus('👁 AI ' + (data.count || 1) + ' ta rasmni ko\'ryapti…');
+    } else if (data.type === 'vision_notes' && data.search) {
+      // v97: the automatic look at search results — a quiet line, never an error pop-up
+      if (data.seen) step('👁 Tekshirildi: ' + (data.seen | 0) + ' ta rasm' + (data.mismatch ? ', ' + data.mismatch + ' tasi mavzuga mos emas — olib tashlandi' : ''), 'ok');
+      else step("👁 Topilgan rasmlarni ko'rib bo'lmadi — nomi bo'yicha tanlanadi", 'fail');
     } else if (data.type === 'vision_notes') {
       let changed = false;
       arr(data.notes).forEach((x) => {

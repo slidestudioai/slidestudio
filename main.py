@@ -492,6 +492,43 @@ SEARCH_TOOLS = [{
     },
 }]
 
+async def _see_found(websocket, client, jobs: list, found_all: list, uid) -> None:
+    """v97: the first results of every photo search are shown to the picture model (one call): each gets "seen"."""
+    groups = [(q, f) for (q, k), f in zip(jobs, found_all) if k in ("photo", "image") and f]
+    if not groups or not _vision.available():
+        return
+    async def ev(d: dict) -> None:
+        try:
+            await websocket.send_json(d)
+        except Exception:
+            pass
+    await ev({"type": "vision_start", "search": True})
+    await _vision.see_search_results(client, groups, _fetch_image_sync, hash_user_id(uid))
+    top = [r for _, f in groups for r in f[:_vision.VISION_SEARCH_PER_QUERY] if isinstance(r, dict)]
+    seen = sum(1 for r in top if r.get("seen"))
+    await ev({"type": "vision_notes", "search": True, "notes": [], "seen": seen,
+              "mismatch": sum(1 for r in top if r.get("fits") is False)})
+
+
+def _seen_first(found: list) -> list:
+    """Looked-at results that fit come first, clear mismatches are removed, the rest keep their order."""
+    if not isinstance(found, list):
+        return []
+    ok = [r for r in found if isinstance(r, dict) and r.get("fits") is not False]
+    return [r for r in ok if r.get("seen")] + [r for r in ok if not r.get("seen")]
+
+
+def _tool_json(result: dict, limit: int) -> str:
+    """JSON for a tool message, at most `limit` chars, always VALID: before, the text was cut in the middle
+    (12 results + earlier finds were ~6000 chars) and the AI got a broken JSON."""
+    out = json.dumps(result, ensure_ascii=False)
+    for key in ("session_unused_images", "results"):
+        while len(out) > limit and isinstance(result.get(key), list) and len(result[key]) > (1 if key == "results" else 0):
+            result[key] = result[key][:-1]
+            out = json.dumps(result, ensure_ascii=False)
+    return out[:limit] if len(out) > limit else out
+
+
 GIF_RETRY_KEYWORD = "GIF_URL_FIX"
 GIF_RETRY_MAX = 5
 GIF_FALLBACK_URL = "https://media.giphy.com/media/3o7aCTPPm4OHfRLSH6/giphy.gif"
@@ -4349,6 +4386,7 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                                 _vis_res[i] = {"error": "Bu xabarda rasm ko'rish limiti tugadi — ko'rganlaringiz bilan davom eting."}
                         _found_all = await _search_batch(websocket, _jobs, client_search=bool(data.get("client_search")),
                                                          n0=t.n_searches - len(_jobs)) if _jobs else []
+                        await _see_found(websocket, client, _jobs, _found_all, uid)     # v97: the AI SEES its finds
                         for i, c in enumerate(ordered):
                             if i in _vis_res:
                                 result = _vis_res[i]
@@ -4357,7 +4395,7 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                             else:
                                 q_, kind_ = _jobs[_job_of[i]]
                                 found = _found_all[_job_of[i]]
-                                result = {"query": q_, "kind": kind_, "results": found, "note": _search_note(kind_, bool(found))}
+                                result = {"query": q_, "kind": kind_, "results": _seen_first(found), "note": _search_note(kind_, bool(found))}
                                 _pk = _ipool.current_pool.get()
                                 if _pk:      # the AI also sees earlier, still unused finds of this presentation
                                     result["session_unused_images"] = [
@@ -4366,7 +4404,7 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                                     result["rule"] = ("Never use an image URL twice in this presentation; "
                                                       "prefer session_unused_images before searching again.")
                             msgs.append({"role": "tool", "tool_call_id": c["id"] or f"call_{i}",
-                                         "content": json.dumps(result, ensure_ascii=False)[:6000]})
+                                         "content": _tool_json(result, 6000)})
 
                         # v59: topilmagan rasmlar bo'lsa — AI ularni BOSHQA so'z bilan yana bir marta qidiradi (keyin yasaydi)
                         _missing = [q_ for (q_, k_), f_ in zip(_jobs, _found_all) if not f_ and k_ != "gif"]
