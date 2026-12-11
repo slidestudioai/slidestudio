@@ -208,7 +208,7 @@ test('«✅ Tuzat» may delete a picture only when the AI plan says so', async (
   expect(errors).toEqual([]);
 });
 
-test('«3-varoqni ko\'rib chiq» without the button: the AI gets slide 3 and a thumbnail shows it under the message', async ({ page }) => {
+test('«3-varoqni ko\'rib chiq» without the button: words alone send no slide picture (v97: not bot-like)', async ({ page }) => {
   const errors = await openEditor(page);
   await login(page);
   await page.evaluate(() => {
@@ -216,8 +216,8 @@ test('«3-varoqni ko\'rib chiq» without the button: the AI gets slide 3 and a t
     renderSidebar();
   });
   await ask(page, "3-varoqni ko'rib chiq");
-  expect(((await lastTurn(page)).vision || []).map((v) => v.key)).toEqual(['slide:3']);
-  await expect(page.locator('#aiChatBody .ai-msg.user').last().locator('.ss-sent-slides img')).toHaveCount(1);
+  expect(((await lastTurn(page)).vision || []).filter((v) => /^(slide|sheet):/.test(v.key))).toEqual([]);
+  await expect(page.locator('#aiChatBody .ai-msg.user').last().locator('.ss-sent-slides img')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -230,6 +230,7 @@ test('the picture model fails: the AI did not see the slide, so it may not chang
     _lastRenderedSlideIndex = -1; await loadSlideCanvasAsync(0);
   });
   const before = await page.evaluate(() => { saveCurrentSlideState(); return slides[0].json; });
+  await page.click('#eyeBtnSidebar');                                  // 👁: the user shows the slide
   await ask(page, "1-varoqni ko'r vision-xato va sarlavhani o'zgartir");
   const p = await lastTurn(page);
   expect(p.vision_ask).toBe(true);

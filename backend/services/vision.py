@@ -37,7 +37,7 @@ def _env_int(name: str, default: int, lo: int = 0, hi: int = 10 ** 9) -> int:
 
 VISION_ENABLED = os.environ.get("VISION_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
 VISION_MODEL = (os.environ.get("VISION_MODEL") or "deepseek-v4-flash-vision-exp").strip()
-VISION_MAX_IMAGES = _env_int("VISION_MAX_IMAGES", 8, 1, 30)          # pictures per AI turn (all calls together)
+VISION_MAX_IMAGES = _env_int("VISION_MAX_IMAGES", 10, 1, 30)   # v97: 10 (the chat takes 10 pictures)          # pictures per AI turn (all calls together)
 VISION_MAX_SIDE = _env_int("VISION_MAX_SIDE", 1536, 256, 2048)       # px, longest side sent to the model
 VISION_MAX_BYTES = _env_int("VISION_MAX_BYTES", 10 * 1024 * 1024, 100_000)   # one picture before shrinking
 from backend.monitoring import VISION_IMAGES_PER_UNIT  # noqa: E402  N new pictures = 1 «search» price
@@ -414,3 +414,65 @@ def clean_targets(targets: Any) -> List[str]:
         if len(out) >= VISION_MAX_IMAGES:
             break
     return out
+
+
+# ------------------------------------------------------------------ v97: search results are SEEN before they are used
+# Before, the AI chose a search result by its title only («photo of X» from a stock site) and never looked at it: an
+# unrelated picture often landed on the slide. Now the first few results of every photo search are shown to the
+# picture model in ONE call and each result gets "seen" = what really is on it. The AI uses only a result whose
+# "seen" fits the slide. The same picture is never looked at twice (note cache). Not charged to the user: it is a
+# quality check of our own search, a few hundred tokens per picture (VISION_SEARCH_PER_QUERY / VISION_SEARCH_MAX).
+VISION_SEARCH_PER_QUERY = _env_int("VISION_SEARCH_PER_QUERY", 3, 0, 8)
+VISION_SEARCH_MAX = _env_int("VISION_SEARCH_MAX", 24, 0, 60)
+VISION_SEARCH_TIMEOUT = float(_env_int("VISION_SEARCH_TIMEOUT", 25, 5, 120))
+_SEE_QUESTION = ("These are picture SEARCH RESULTS for presentation slides; the label of each says what was searched. "
+                 "In each note say plainly what the picture really shows (the main subject first), whether it is a real "
+                 "photo or a drawing / logo / icon / chart / screenshot / text-heavy picture, and any watermark. "
+                 "In ANSWER list the numbers of pictures that do NOT show what was searched, e.g. 'mismatch: I2, I5'.")
+
+
+async def see_search_results(client, groups: List[Tuple[str, List[dict]]], fetch_sync=None, user_id: str = "") -> int:
+    """groups = [(query, results)] (photo searches). Adds r["seen"] (and r["fits"]=False for a clear mismatch) to the
+    first VISION_SEARCH_PER_QUERY results of each group. Returns how many pictures were newly looked at."""
+    if not available() or VISION_SEARCH_PER_QUERY <= 0 or VISION_SEARCH_MAX <= 0:
+        return 0
+    raw, where = [], {}
+    for gi, (query, results) in enumerate(groups):
+        for ri, r in enumerate((results or [])[:VISION_SEARCH_PER_QUERY]):
+            if len(raw) >= VISION_SEARCH_MAX:
+                break
+            if not isinstance(r, dict):
+                continue
+            src = str(r.get("thumb") or r.get("url") or "")
+            if not src.startswith(("http://", "https://")):
+                continue
+            key = f"q{gi}r{ri}"
+            raw.append({"key": key, "label": f"search: {str(query)[:60]}", "src": src})
+            where[key] = r
+
+    async def go() -> int:
+        items = await prepare(raw, fetch_sync, limit=VISION_SEARCH_MAX)
+        if not items:
+            return 0
+        answer, n_new, _err = await analyze(client, items, _SEE_QUESTION, user_id=user_id)
+        bad = set()
+        m = re.search(r"mismatch\s*:?\s*([I\d,\s]+)", answer or "", re.I)
+        if m:
+            bad = {int(x) for x in re.findall(r"\d+", m.group(1))}
+        todo_keys = [it.key for it in items if not it.cached] if n_new else []
+        for it in items:
+            r = where.get(it.key)
+            if r is None or not it.note or it.note.startswith("(could not"):
+                continue
+            r["seen"] = it.note[:300]
+            if it.key in todo_keys and (todo_keys.index(it.key) + 1) in bad:
+                r["fits"] = False
+        return n_new
+
+    if not raw:
+        return 0
+    try:
+        return await asyncio.wait_for(go(), timeout=VISION_SEARCH_TIMEOUT)
+    except Exception as e:
+        print(f"[VISION] search check skipped: {type(e).__name__}")
+        return 0

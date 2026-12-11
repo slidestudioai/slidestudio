@@ -51,8 +51,14 @@ test('👁 button, slide screenshot and uploaded picture are seen; notes are rem
   expect(p.vision).toBeUndefined();
   expect(p.vision_capable).toBe(true);
 
-  // an uploaded (top «+») picture + «ko'rib chiq» -> the picture and the active slide are sent
+  // words alone never send the slide (v97: no bot-like auto look); only 👁 or the AI itself does
+  await ask(page, "slaydni ko'rib chiq");
+  p = await lastTurn(page);
+  expect((p.vision || []).filter((v) => /^(slide|sheet):/.test(v.key))).toEqual([]);
+
+  // an uploaded (top «+») picture + 👁 -> the picture and the active slide are sent
   await page.evaluate(async (d) => { await addPendingImage(d); }, await pngData(page, '#e11d48'));
+  await page.click('#eyeBtnSidebar');
   await ask(page, "yuklagan rasmimni ko'rib chiq");
   p = await lastTurn(page);
   const keys = (p.vision || []).map((v) => v.key);
