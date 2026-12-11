@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 import uuid
 from typing import Any, Callable, Dict, Optional
 
@@ -55,9 +56,21 @@ async def acquire(get_sb: Callable[[], Any], uid: str, ttl: int, timeout: float 
     if not sb:
         return True
     holder = uuid.uuid4().hex
+    fut = asyncio.ensure_future(asyncio.to_thread(_acquire_sync, sb, uid, holder, ttl))
     try:
-        ok = await asyncio.wait_for(asyncio.to_thread(_acquire_sync, sb, uid, holder, ttl), timeout)
+        ok = await asyncio.wait_for(asyncio.shield(fut), timeout)
     except asyncio.TimeoutError:
+        # v96: the database answered late. Before, the lock it then took had no owner here: nobody gave it back,
+        # and every later message of this account got «AI hali javob yozyapti» for the whole ttl (6-11 min).
+        # Now a late lock is given back as soon as it arrives (the turn already runs without it).
+        def _late(f, _sb=sb, _u=uid, _h=holder):
+            try:
+                got = f.result()
+            except BaseException:            # cancelled (loop shutting down) or failed: nothing was taken
+                return
+            if got:
+                threading.Thread(target=_unlock_sync, args=(_sb, _u, _h), daemon=True).start()
+        fut.add_done_callback(_late)
         print("[TURN-LOCK] baza javob bermadi — ruxsat berildi")
         return True
     if ok is None:                            # not installed / error: never block a paying user because of the lock
@@ -79,9 +92,14 @@ def release(get_sb: Callable[[], Any], uid: str) -> None:
     if not sb:
         return
 
-    def _go() -> None:
+    threading.Thread(target=_unlock_sync, args=(sb, uid, holder), daemon=True).start()
+
+
+def _unlock_sync(sb: Any, uid: str, holder: str) -> None:
+    for attempt in range(3):                  # v96: one failed call used to keep the lock for the whole ttl
         try:
             sb.rpc("ai_turn_unlock", {"p_user_id": uid, "p_holder": holder}).execute()
+            return
         except Exception as e:
-            print(f"[TURN-LOCK] unlock: {str(e)[:120]}")
-    threading.Thread(target=_go, daemon=True).start()
+            print(f"[TURN-LOCK] unlock ({attempt + 1}/3): {str(e)[:120]}")
+            time.sleep(1.0 + attempt)
