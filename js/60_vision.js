@@ -440,13 +440,37 @@
     return b;
   }
   // pictures FOR the AI (it looks at them with the next message): file picker, Ctrl+V, drag & drop
+  const IMG_EXT = /\.(png|jpe?g|gif|webp|bmp|avif|heic|heif|svg)$/i;
+  const isImgFile = (f) => f && (/^image\//.test(f.type || '') || (!f.type && IMG_EXT.test(f.name || '')));   // v98: some drags give no type
   async function attachForAi(files) {
-    const list = Array.from(files || []).filter((f) => f && /^image\//.test(f.type || ''));
+    const list = Array.from(files || []).filter(isImgFile);
     if (!list.length) return;
     try {
       const items = (await readFilesAsDataUrls(list)).filter(Boolean);
       for (const it of items) await addImageToAiContext(it.data);
     } catch (e) { try { showToast("Rasmni o'qib bo'lmadi", 'error'); } catch (er) {} }
+  }
+  function linkFromDrop(dt) {
+    let src = '';
+    try {
+      const html = dt.getData('text/html') || '';
+      if (html) { const el = new DOMParser().parseFromString(html, 'text/html').querySelector('img[src]'); src = (el && el.getAttribute('src')) || ''; }
+      if (!src) src = String(dt.getData('text/uri-list') || '').split(/\r?\n/).filter((l) => l && l[0] !== '#')[0] || '';
+    } catch (e) {}
+    return /^(https?:|data:image\/)/i.test(src) ? src.trim() : '';
+  }
+  async function dropForAi(dt) {
+    const files = Array.from((dt && dt.files) || []);
+    if (files.some(isImgFile)) return attachForAi(files);
+    const src = linkFromDrop(dt);
+    const bad = () => { try { showToast(files.length ? 'Faqat rasm biriktirish mumkin' : "Bu rasmni olib bo'lmadi — faylini saqlab, «Rasm» orqali qo'shing", 'error'); } catch (e) {} };
+    if (!src) return bad();
+    try {
+      let data = src;
+      if (!/^data:image\//i.test(src)) data = typeof resolveRemoteToDataUrl === 'function' ? await resolveRemoteToDataUrl(src) : '';
+      if (!/^data:image\//i.test(String(data || ''))) return bad();
+      await addImageToAiContext(data);
+    } catch (e) { bad(); }
   }
   function pickForAi() {
     const inp = document.createElement('input');
@@ -745,14 +769,19 @@
     const side = document.getElementById('aiSidebar');
     if (side && !side._ssDrop) {
       side._ssDrop = true;
-      side.addEventListener('dragover', (e) => { if (e.dataTransfer && Array.from(e.dataTransfer.types || []).indexOf('Files') >= 0) { e.preventDefault(); side.classList.add('ss-drop'); } });
-      side.addEventListener('dragleave', (e) => { if (e.target === side) side.classList.remove('ss-drop'); });
+      // v98: a picture dragged from a browser tab / Telegram is a link (text/uri-list, text/html), not a file — it was
+      // ignored here and went to the slide instead. Any outside drag over the AI panel now belongs to the AI.
+      const outside = (dt) => { const ty = Array.from((dt && dt.types) || []); return ty.indexOf('application/x-ss-internal') < 0 &&
+        ['Files', 'text/uri-list', 'text/html', 'application/x-moz-file'].some((x) => ty.indexOf(x) >= 0); };
+      side.addEventListener('dragover', (e) => { if (outside(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; side.classList.add('ss-drop'); } });
+      side.addEventListener('dragleave', (e) => { if (!side.contains(e.relatedTarget)) side.classList.remove('ss-drop'); });
       side.addEventListener('drop', (e) => {
         side.classList.remove('ss-drop');
-        const fs = e.dataTransfer && e.dataTransfer.files;
+        const dt = e.dataTransfer;
+        if (!outside(dt)) return;
         // a picture dropped on the AI panel is FOR the AI: the page-wide «drop on the slide» handlers skip it
-        // (before, it was attached for the AI and placed on the slide as well)
-        if (fs && fs.length) { e.preventDefault(); e.__ssForAi = true; attachForAi(fs); }
+        e.preventDefault(); e.__ssForAi = true;
+        dropForAi(dt);
       });
     }
     const bfoot = document.querySelector('#bottomAiModal .bottom-ai-modal-footer');

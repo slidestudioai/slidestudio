@@ -78,3 +78,17 @@ def test_tool_message_is_always_valid_json():
     assert len(out) <= 6000
     back = json.loads(out)                                          # before: cut in the middle -> broken JSON
     assert back["results"] and back["session_unused_images"] == []
+
+
+def test_topic_is_in_the_question():
+    """v98: the AI searched «betta fish» for a collagen deck — the pictures matched the query but not the topic."""
+    from backend.services import vision
+    q = vision._see_question("Kollagen va elastin sintezi haqida 10 ta slayd")
+    assert "Kollagen va elastin" in q and "even if it matches its search words" in q
+    assert vision._see_question("") == vision._SEE_QUESTION
+
+
+def test_prompt_has_topic_lock():
+    from pathlib import Path
+    p = (Path(__file__).resolve().parent.parent / "default_system_prompt.txt").read_text(encoding="utf-8")
+    assert "TOPIC LOCK" in p

@@ -492,7 +492,7 @@ SEARCH_TOOLS = [{
     },
 }]
 
-async def _see_found(websocket, client, jobs: list, found_all: list, uid) -> None:
+async def _see_found(websocket, client, jobs: list, found_all: list, uid, topic: str = "") -> None:
     """v97: the first results of every photo search are shown to the picture model (one call): each gets "seen"."""
     groups = [(q, f) for (q, k), f in zip(jobs, found_all) if k in ("photo", "image") and f]
     if not groups or not _vision.available():
@@ -503,7 +503,7 @@ async def _see_found(websocket, client, jobs: list, found_all: list, uid) -> Non
         except Exception:
             pass
     await ev({"type": "vision_start", "search": True})
-    await _vision.see_search_results(client, groups, _fetch_image_sync, hash_user_id(uid))
+    await _vision.see_search_results(client, groups, _fetch_image_sync, hash_user_id(uid), topic=topic)
     top = [r for _, f in groups for r in f[:_vision.VISION_SEARCH_PER_QUERY] if isinstance(r, dict)]
     seen = sum(1 for r in top if r.get("seen"))
     await ev({"type": "vision_notes", "search": True, "notes": [], "seen": seen,
@@ -4386,7 +4386,7 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                                 _vis_res[i] = {"error": "Bu xabarda rasm ko'rish limiti tugadi — ko'rganlaringiz bilan davom eting."}
                         _found_all = await _search_batch(websocket, _jobs, client_search=bool(data.get("client_search")),
                                                          n0=t.n_searches - len(_jobs)) if _jobs else []
-                        await _see_found(websocket, client, _jobs, _found_all, uid)     # v97: the AI SEES its finds
+                        await _see_found(websocket, client, _jobs, _found_all, uid, prompt)     # v97: the AI SEES its finds
                         for i, c in enumerate(ordered):
                             if i in _vis_res:
                                 result = _vis_res[i]
