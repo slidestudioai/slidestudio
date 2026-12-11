@@ -243,3 +243,30 @@ test('collage, fill the slide, mirror and opacity actions', async ({ page }) => 
   expect(Math.abs(full.h - 540)).toBeLessThan(3);
   expect(errors).toEqual([]);
 });
+
+test('v98: drag a picture onto the AI chat: a file, a typeless file and a browser/Telegram link all go to the AI, not the slide', async ({ page }) => {
+  const errors = await openEditor(page);
+  await login(page);
+  const objs = () => page.evaluate(() => canvas.getObjects().filter((o) => o.type === 'image').length);
+  const before = await objs();
+  const png = await pngData(page, '#16a34a');
+  const drop = (kind) => page.evaluate(async ({ kind, png }) => {
+    const dt = new DataTransfer();
+    const blob = await (await fetch(png)).blob();
+    if (kind === 'file') dt.items.add(new File([blob], 'a.png', { type: 'image/png' }));
+    if (kind === 'typeless') dt.items.add(new File([blob], 'b.png', { type: '' }));
+    if (kind === 'link') dt.setData('text/html', '<img src="' + png + '">');
+    const el = document.getElementById('aiChatBody');
+    for (const t of ['dragenter', 'dragover', 'drop']) el.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt }));
+  }, { kind, png });
+  await drop('file');
+  await expect(page.locator('#chatPreviewsBar .chat-preview-card')).toHaveCount(1);
+  await drop('typeless');
+  await expect(page.locator('#chatPreviewsBar .chat-preview-card')).toHaveCount(2);
+  await drop('link');
+  await expect(page.locator('#chatPreviewsBar .chat-preview-card')).toHaveCount(3);
+  await page.waitForTimeout(500);
+  expect(await objs()).toBe(before);                                   // nothing was put on the slide
+  await expect(page.locator('#globalDropOverlay')).not.toHaveClass(/active/);
+  expect(errors).toEqual([]);
+});

@@ -431,7 +431,18 @@ _SEE_QUESTION = ("These are picture SEARCH RESULTS for presentation slides; the 
                  "In ANSWER list the numbers of pictures that do NOT show what was searched, e.g. 'mismatch: I2, I5'.")
 
 
-async def see_search_results(client, groups: List[Tuple[str, List[dict]]], fetch_sync=None, user_id: str = "") -> int:
+def _see_question(topic: str = "") -> str:
+    """v98: a picture can match its query and still be off-topic (the AI searched «betta fish» for a collagen deck),
+    so the model also checks every picture against what the user asked for."""
+    topic = re.sub(r"\s+", " ", str(topic or "")).strip()[:300]
+    if not topic:
+        return _SEE_QUESTION
+    return (_SEE_QUESTION + " The user's request (the presentation topic) is: «" + topic + "». Also list as mismatch "
+            "every picture that does not fit this topic, even if it matches its search words.")
+
+
+async def see_search_results(client, groups: List[Tuple[str, List[dict]]], fetch_sync=None, user_id: str = "",
+                             topic: str = "") -> int:
     """groups = [(query, results)] (photo searches). Adds r["seen"] (and r["fits"]=False for a clear mismatch) to the
     first VISION_SEARCH_PER_QUERY results of each group. Returns how many pictures were newly looked at."""
     if not available() or VISION_SEARCH_PER_QUERY <= 0 or VISION_SEARCH_MAX <= 0:
@@ -454,7 +465,7 @@ async def see_search_results(client, groups: List[Tuple[str, List[dict]]], fetch
         items = await prepare(raw, fetch_sync, limit=VISION_SEARCH_MAX)
         if not items:
             return 0
-        answer, n_new, _err = await analyze(client, items, _SEE_QUESTION, user_id=user_id)
+        answer, n_new, _err = await analyze(client, items, _see_question(topic), user_id=user_id)
         bad = set()
         m = re.search(r"mismatch\s*:?\s*([I\d,\s]+)", answer or "", re.I)
         if m:
