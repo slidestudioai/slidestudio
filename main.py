@@ -3185,8 +3185,9 @@ async def _client_side_search_many(websocket, jobs: List[Tuple[int, str, str]], 
             msg = json.loads(raw)
         except Exception:
             continue
-        hit = ids.get(msg.get("id")) if msg.get("type") == "search_result" else None
+        hit = ids.get(msg.get("id")) if isinstance(msg, dict) and msg.get("type") == "search_result" else None
         if not hit:
+            _keep_unrelated(websocket, raw, msg)
             continue
         idx, q = hit
         res = []
@@ -3377,7 +3378,7 @@ async def _client_side_search(websocket, q: str, kind: str, n: int, timeout: flo
             msg = json.loads(raw)
         except Exception:
             continue
-        if msg.get("type") == "search_result" and msg.get("id") == sid:
+        if isinstance(msg, dict) and msg.get("type") == "search_result" and msg.get("id") == sid:
             out = []
             for r in (msg.get("results") or [])[:12]:
                 u = str((r or {}).get("url") or "")
@@ -3385,6 +3386,7 @@ async def _client_side_search(websocket, q: str, kind: str, n: int, timeout: flo
                     out.append({"url": u[:600], "thumb": str(r.get("thumb") or "")[:600],
                                 "title": str(r.get("title") or q)[:120], "source": "client"})
             return out
+        _keep_unrelated(websocket, raw, msg)
 
 @app.get("/api/client-keys")
 async def client_keys():
@@ -3766,12 +3768,16 @@ def _ai_inflight_acquire(uid: str) -> bool:
     _AI_INFLIGHT[uid] = n + 1
     return True
 
+_TURN_WS: Dict[str, Any] = {}      # v96: uid -> the socket whose AI turn runs on this worker (to stop it from a new tab)
+
+
 def _ai_inflight_release(uid: str) -> None:
     n = _AI_INFLIGHT.get(uid, 0) - 1
     if n > 0:
         _AI_INFLIGHT[uid] = n
     else:
         _AI_INFLIGHT.pop(uid, None)
+        _TURN_WS.pop(uid, None)
     _turn_lock.release(lambda: supabase, uid)          # v84: the account-wide lock (all workers, all devices)
 
 
@@ -3788,6 +3794,38 @@ async def _ai_turn_acquire(uid: str, model: str) -> bool:
     else:
         _AI_INFLIGHT.pop(uid, None)
     return False
+
+
+async def _ai_turn_take_over(uid: str, model: str, ws: Any, force: bool) -> bool:
+    """v96: the account is busy. If the running turn's page is gone (reload, closed tab, lost network: the turn
+    runs on «detached» for resume) — or the user asked to stop it (force) — it is stopped and this turn takes its
+    place. Before, a reload during an answer locked the account for minutes: «AI hali javob yozyapti»."""
+    old = _TURN_WS.get(uid)
+    if old is None or old is ws or not (getattr(old, "detached", False) or force):
+        return False
+    try:
+        old.cancel_rid = "*"
+    except Exception:
+        return False
+    for _ in range(24):                              # the old turn leaves at its next step (up to ~12 s)
+        await asyncio.sleep(0.5)
+        if uid not in _AI_INFLIGHT and await _ai_turn_acquire(uid, model):
+            return True
+    return False
+
+
+async def _ai_turn_begin(uid: str, model: str, ws: Any, force: bool) -> bool:
+    """Takes the account's turn (or the place of a stale one); the socket is remembered so a new tab can stop it."""
+    if not (await _ai_turn_acquire(uid, model) or await _ai_turn_take_over(uid, model, ws, force)):
+        _metrics.inc("ai_turns_total", {"result": "busy"})
+        return False
+    _TURN_WS[uid] = ws
+    return True
+
+
+def _ai_busy_msg(uid: str) -> dict:
+    return {"type": "error", "code": "AI_BUSY", "can_take_over": uid in _TURN_WS,
+            "message": "Bu akkauntda AI hali javob yozyapti (boshqa oyna yoki qurilmada ham bo'lishi mumkin). Tugashini kuting."}
 
 
 class _Turn:
@@ -3975,6 +4013,15 @@ async def _vision_prepass(websocket, client, t: "_Turn", data: Dict[str, Any], m
                             + _pb.wrap_untrusted("vision_notes", _vb)}
 
 
+def _keep_unrelated(websocket, raw, msg) -> None:
+    """A browser answer for another (older) request is dropped; anything else (a new prompt) waits for the turn's end."""
+    if isinstance(msg, dict) and msg.get("type") in ("search_result", "vision_capture", "cancel"):
+        return
+    keep = getattr(websocket, "keep_for_later", None)
+    if keep:
+        keep(raw)
+
+
 async def _vision_capture_from_browser(websocket, targets: List[str], timeout: float = 25.0) -> List[dict]:
     """Ask the browser for screenshots / uploaded pictures (it owns them). [{key, label, src}]"""
     vid = "v" + secrets.token_hex(6)
@@ -4000,6 +4047,7 @@ async def _vision_capture_from_browser(websocket, targets: List[str], timeout: f
         if isinstance(msg, dict) and msg.get("type") == "vision_capture" and msg.get("id") == vid:
             imgs = msg.get("images")
             return [x for x in imgs if isinstance(x, dict)][:_vision.VISION_MAX_IMAGES] if isinstance(imgs, list) else []
+        _keep_unrelated(websocket, raw, msg)
 
 
 _NOT_SEEN = ("You did NOT see the pictures. Do not describe, guess or invent any visual problem (position, size, "
@@ -4466,9 +4514,30 @@ class _DetachableWS:
         if isinstance(data, dict) and data.get("type") == "chunk":
             self.delivered_chars += len(data.get("text") or "")
 
+    # v96: a message that came while the turn waited for the browser (pictures for the AI to look at, search
+    # results) was read and thrown away — a prompt typed then was lost. It is kept and handled after the turn.
+    def keep_for_later(self, raw) -> None:
+        later = self.__dict__.setdefault("_later", [])
+        if len(later) < 20:
+            later.append(raw)
+
+    def flush_later(self) -> None:
+        later = self.__dict__.get("_later") or []
+        if later:
+            self.__dict__.setdefault("_front", []).extend(later)
+            later.clear()
+
+    async def receive_next(self):
+        """The next message for the main loop: one kept during the last turn first."""
+        self.flush_later()
+        return await self.receive_text()
+
     async def receive_text(self):
         if self.detached:
             raise WebSocketDisconnect()
+        front = self.__dict__.get("_front")
+        if front:
+            return front.pop(0)
         inbox = getattr(self, "_inbox", None)
         if inbox is None:
             return await self._ws.receive_text()
@@ -4551,7 +4620,7 @@ async def ws_chat(websocket: WebSocket):
     try:
         _ws_errs = 0
         while True:
-            raw = await websocket.receive_text()
+            raw = await websocket.receive_next()
             try:
                 data = json.loads(raw)
             except ValueError:
@@ -4674,10 +4743,8 @@ async def ws_chat(websocket: WebSocket):
                     plan_slides=plan_slides, plan_index=plan_index, scope=scope, active_slide=active_slide,
                     images_meta=images_meta, deck_state=deck_state, chat_history=chat_history, prompt=prompt,
                     max_ctx=_max_ctx_cfg(), image_pool_block=_ipool.prompt_block(_pkey, _pb.sanitize_inline))
-                if not await _ai_turn_acquire(str(uid), model):
-                    _metrics.inc("ai_turns_total", {"result": "busy"})
-                    await websocket.send_json({"type": "error", "code": "AI_BUSY",
-                                               "message": "Bu akkauntda AI hali javob yozyapti (boshqa oyna yoki qurilmada ham bo'lishi mumkin). Tugashini kuting."})
+                if not await _ai_turn_begin(str(uid), model, websocket, bool(data.get("take_over"))):
+                    await websocket.send_json(_ai_busy_msg(str(uid)))
                     continue
                 _held_uid = str(uid)
                 _rid = _resume.valid_request_id(data.get("request_id"))       # Audit H5

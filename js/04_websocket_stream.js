@@ -259,7 +259,9 @@
     function _ssErrText(data) {
       data = data || {};
       switch (data.code) {
-        case 'AI_BUSY': return "Bu akkauntda AI hali javob yozyapti (boshqa oyna yoki qurilmada ham bo'lishi mumkin). U tugagach qayta yuboring.";
+        case 'AI_BUSY': return data.can_take_over
+          ? "Bu akkauntda AI hali oldingi javobni yozyapti (boshqa oynada bo'lishi mumkin). «Qayta urinish»ni bossangiz, oldingi javob to'xtatiladi va shu so'rov yuboriladi."
+          : "Bu akkauntda AI hali javob yozyapti (boshqa oyna yoki qurilmada ham bo'lishi mumkin). U tugagach qayta yuboring.";
         case 'RATE_LIMITED': return "Juda tez-tez so'rov yuboryapsiz. " + (data.retry_after | 0 || 30) + " soniyadan keyin qayta urinib ko'ring.";
         case 'AI_TIMEOUT': return "AI javobi juda uzoq davom etdi. Varaq yechilmadi — so'rovni qisqaroq qilib qayta yuboring.";
         case 'AI_UPSTREAM_LIMIT': return "AI xizmati hozir juda band. Bir daqiqadan so'ng «Qayta urinish»ni bosing.";
@@ -395,6 +397,7 @@
             try { AiSearchUI.thinkingFinal(); } catch (e) {}
             const errText = _ssErrText(data);                 // Audit M6: clear text by error code
             const soft = data.code === 'AI_BUSY' || data.code === 'RATE_LIMITED';
+            if (data.code === 'AI_BUSY' && data.can_take_over) window._ssTakeOverNext = true;
             showToast(soft ? errText : ("Xatolik: " + errText), soft ? 'info' : 'error');
             const botEl = document.getElementById(currentBotMsgId);
             if (botEl) {

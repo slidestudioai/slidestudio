@@ -69,6 +69,8 @@ try { if (typeof fabric !== 'undefined' && fabric.Object) fabric.Object.NUM_FRAC
       try {
         if (payload && typeof payload === 'object' && !payload.type && 'prompt' in payload) {
           payload.request_id = payload.request_id || ('r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
+          // v96: after «AI hali javob yozyapti» the next send (Qayta urinish) stops the old answer and takes its place
+          if (window._ssTakeOverNext) { payload.take_over = true; window._ssTakeOverNext = false; }
           window._ssLastAiPayload = payload;   // an expired token -> 04_websocket_stream.js refreshes it and sends this again once
           window._ssAiReq = { id: payload.request_id, at: Date.now() };
           // session image pool: one pool per presentation; the server must know which URLs the slides already use
