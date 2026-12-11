@@ -261,7 +261,9 @@ def ai_balance_rules(usage: dict, bill_mode: str) -> str:
         return (
             f"\n\n[BALANS VA VARAQ QOIDALARI — MAJBURIY]\n"
             f"Rejim: {_rejim}. Bu foydalanuvchining balansi CHEKSIZ (VIP). Varaq cheklovi YO'Q: so'ralgan barcha slaydlarni "
-            f"yarating va tahrirlang. Balans, limit yoki varaq soni haqida GAPIRMANG, hech narsani rad etmang.\n"
+            f"yarating va tahrirlang. Balans, limit yoki varaq soni haqida GAPIRMANG, hech narsani rad etmang. "
+            f"«Balansingizda X varaq qoldi» kabi gapni HECH QACHON yozmang. Hammasi bitta javobga sig'masa — "
+            f"sig'ganini to'liq yarating va «Qolgan N ta slaydni davom ettiraymi?» deb so'rang (balansni sabab qilmang).\n"
             f"  • Yangi slayd qo'shish: har slayd uchun alohida \"insert_slide\" (mazmun bilan). \"create_slides\" faqat foydalanuvchi BO'SH varaq so'raganda.\n"
         )
     bal_units = total_credits(usage)
