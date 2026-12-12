@@ -385,7 +385,9 @@
   }
   function overlayUpdate() {
     var bi = (typeof window._ssBuildingIdx === 'number') ? window._ssBuildingIdx : -1;
-    var on = streaming() && bi >= 0 && bi === activeIndex;
+    var held = false;              // v99: edits held behind «Tuzat» do not change the slide — do not cover its text
+    try { held = !!(window.SSReview && SSReview._state && SSReview._state().on); } catch (e) {}
+    var on = streaming() && bi >= 0 && bi === activeIndex && !held;
     if (!streaming() && bi >= 0) window._ssBuildingIdx = -1;
     try { buildOverlay(on, bi + 1); } catch (e) {}
   }

@@ -273,3 +273,25 @@ test('rebuild without any picture during an answer: the photo comes back when th
   expect(await pics(page)).toEqual([7]);
   expect(errors).toEqual([]);
 });
+
+test('v99: a design request typed fast is an edit, not «only look»; a question is still held', async ({ page }) => {
+  const errors = await openEditor(page);
+  const r = await page.evaluate(() => [
+    'salom huddi manshu slydga hechqayrni ozgartrmasdsn profisnal dizyn qilb ber',
+    'chiroyli qilib ber',
+    "dizaynni ko'rib chiq",
+    'dizayn qanday?',
+  ].map((t) => [SSReview.editIntent(t), SSReview.reviewOnly(t)]));
+  expect(r).toEqual([[true, false], [true, false], [false, true], [false, false]]);
+  // the AI looked on its own: an edit request is applied, a plain question is held behind «Tuzat»
+  const held = await page.evaluate(() => {
+    const out = [];
+    for (const t of ['profisnal dizyn qilb ber', 'yaxshimi?', 'salom']) {
+      SSReview.begin(false, t); SSReview.lookedNow(); out.push(SSReview._state().on);
+    }
+    SSReview.begin(false, '');
+    return out;
+  });
+  expect(held).toEqual([false, true, false]);
+  expect(errors).toEqual([]);
+});

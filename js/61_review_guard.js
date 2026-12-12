@@ -22,7 +22,11 @@
     // ordinary edit verbs: «3-varoqni ko'r va sarlavhani qizil qil» is an edit, not a review
     '\\bqil\\b', '\\bqiling\\b', '\\byoz(ing|gin)?\\b', 'qo' + APOS + 'sh(ing|gin)?\\b', 'almashtir', 'kattalashtir', 'kichrayt',
     '\\bsur(ing|gin)?\\b', 'joyla', '\\byarat', '\\byasa\\b', '\\bmake\\b', '\\badd\\b', '\\bwrite\\b', '\\bmove\\b',
-    'сделай', 'добавь', 'напиши', 'передвинь'
+    'сделай', 'добавь', 'напиши', 'передвинь',
+    // v99: typed-fast forms and design requests («profisnal dizyn qilb ber» was taken for «only look»).
+    // A design word alone is not an edit («dizaynni ko'rib chiq» stays a review) — only with a doing verb.
+    '\\bq[iy]?lb\\b', '\\bqlib\\b', '\\bqilib\\s+ber', 'bezat', 'yaxshila', '\\bimprove', 'redesign', 'улучш',
+    '(di[sz][ae]?y?i?n|design|chiroyli|prof[a-z]*n[ae]?l|zamonaviy|дизайн|красив)[^.?!\\n]{0,25}(\\bq[iy]?l[a-z]*|\\byasa|\\bber\\b|\\bmake\\b|сделай)'
   ].join('|'), 'i');
   const SUGGEST_RE = /taklif|maslahat|suggest|предлож|совет|o['‘’ʻ`]?zgartirma|tegma|hech narsa(ni)? o['‘’ʻ`]?zgartirma|don'?t change|не меняй|не изменяй/i;
   const APPLY_RE = /qo['‘’ʻ`]?lla(?!ma)|\bapply\b|примени/i;
@@ -46,9 +50,14 @@
     const t = String(text || '');
     return DO_RE.test(t) || APPLY_RE.test(t) || DELETE_RE.test(t) || NEW_DECK_RE.test(t);
   }
+  // v99: «only a question» — «yaxshimi?», «bu nima», «dizayn qanday?»
+  const ASK_RE = /\?\s*$|\b\w+mi\b|\bnima\b|\bqanday\b|\bqan[ae]qa\b|\bnega\b|\bwhat\b|\bhow\b|\bwhy\b|\bis it\b|что|как|почему/i;
   function lookedNow() {
-    // the AI looked at slides on its own and the user did not ask for a change: its edits wait for «✅ Tuzat»
+    // the AI looked at slides on its own: its edits wait for «✅ Tuzat» only when the user just asked a question or
+    // for a review. v99: before, every message without a known edit verb was held — «profisnal dizyn qilb ber»
+    // (a typo) produced «Tuzatish tayyorlandi — hali qo'llanmadi» and nothing changed. When unsure: apply (Ctrl+Z).
     if (cur.on || cur.done || editIntent(cur.prompt)) return;
+    if (!REVIEW_RE.test(cur.prompt) && !ASK_RE.test(cur.prompt)) return;
     begin(true, cur.prompt);
   }
   function stepLog(id, text, st) { try { if (window.AiSearchUI && AiSearchUI.step) AiSearchUI.step(id, text, st); } catch (e) {} }
