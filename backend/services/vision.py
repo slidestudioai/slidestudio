@@ -166,6 +166,16 @@ def normalise(data: bytes) -> Optional[bytes]:
             im.seek(0)
         except Exception:
             pass
+        # v99: a 6000x4000 photo is ~100 MB once decoded; 24 search results at once killed the 512 MB server
+        # (502/503 for everyone). Refuse giant pictures and let JPEG decode straight at a reduced size.
+        w, h = im.size
+        if w * h > VISION_MAX_PIXELS:
+            return None
+        try:
+            if im.format == "JPEG":
+                im.draft("RGB", (VISION_MAX_SIDE, VISION_MAX_SIDE))
+        except Exception:
+            pass
         im = ImageOps.exif_transpose(im)
         if im.mode in ("RGBA", "LA", "P"):
             im = im.convert("RGBA")
@@ -186,6 +196,28 @@ def digest(jpeg: bytes) -> str:
     return hashlib.sha256(jpeg).hexdigest()[:32]
 
 
+VISION_MAX_PIXELS = _env_int("VISION_MAX_PIXELS", 40_000_000, 1_000_000)      # v99: bigger pictures are skipped
+VISION_DECODE_PARALLEL = _env_int("VISION_DECODE_PARALLEL", 2, 1, 8)            # v99: pictures decoded at once
+_DECODE_SEM: Optional[asyncio.Semaphore] = None
+
+
+_FETCH_SEM: Optional[asyncio.Semaphore] = None
+
+
+def _fetch_sem() -> asyncio.Semaphore:
+    global _FETCH_SEM
+    if _FETCH_SEM is None:
+        _FETCH_SEM = asyncio.Semaphore(4)
+    return _FETCH_SEM
+
+
+def _decode_sem() -> asyncio.Semaphore:
+    global _DECODE_SEM
+    if _DECODE_SEM is None:
+        _DECODE_SEM = asyncio.Semaphore(VISION_DECODE_PARALLEL)
+    return _DECODE_SEM
+
+
 async def load(src: str, fetch_sync: Optional[Callable[[str], dict]] = None) -> Optional[bytes]:
     """data: URL or public http(s) URL -> normalised JPEG bytes (None on any problem)."""
     src = str(src or "").strip()
@@ -195,7 +227,8 @@ async def load(src: str, fetch_sync: Optional[Callable[[str], dict]] = None) -> 
         raw = d[0] if d else None
     elif src.startswith(("http://", "https://")) and fetch_sync is not None:
         try:
-            r = await asyncio.wait_for(asyncio.to_thread(fetch_sync, src[:2000]), timeout=20)
+            async with _fetch_sem():                # v99: at most a few downloads held in memory at once
+                r = await asyncio.wait_for(asyncio.to_thread(fetch_sync, src[:2000]), timeout=20)
         except Exception:
             r = None
         if isinstance(r, dict) and r.get("data") and not r.get("error"):
@@ -204,7 +237,8 @@ async def load(src: str, fetch_sync: Optional[Callable[[str], dict]] = None) -> 
                 raw = r["data"]
     if not raw:
         return None
-    return await asyncio.to_thread(normalise, raw)
+    async with _decode_sem():                       # v99: few decodes at once — memory stays small on a free server
+        return await asyncio.to_thread(normalise, raw)
 
 
 # ------------------------------------------------------------------ prompt / parsing

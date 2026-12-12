@@ -56,7 +56,7 @@ async def acquire(get_sb: Callable[[], Any], uid: str, ttl: int, timeout: float 
     if not sb:
         return True
     holder = uuid.uuid4().hex
-    fut = asyncio.ensure_future(asyncio.to_thread(_acquire_sync, sb, uid, holder, ttl))
+    fut = asyncio.ensure_future(asyncio.to_thread(_acquire_sync, sb, uid, holder, lock_seconds(ttl)))
     try:
         ok = await asyncio.wait_for(asyncio.shield(fut), timeout)
     except asyncio.TimeoutError:
@@ -78,7 +78,42 @@ async def acquire(get_sb: Callable[[], Any], uid: str, ttl: int, timeout: float 
     if ok:
         with _lock:
             _holders[uid] = holder
+        _start_beat(sb, uid, holder, ttl)
     return bool(ok)
+
+
+BEAT_TTL = 90                 # v99: the lock lives this long without a heartbeat
+BEAT_EVERY = 30               # … and is renewed this often while the turn runs
+
+
+def _start_beat(sb: Any, uid: str, holder: str, ttl: int) -> None:
+    """v99: the server fell over mid-turn (out of memory) and the lock stayed for the whole ttl (6 min of
+    «AI hali javob yozyapti»). Now the lock is short and renewed while this worker really runs the turn,
+    so a dead worker frees the account within BEAT_TTL seconds."""
+    if ttl <= BEAT_TTL:
+        return
+
+    async def beat() -> None:
+        left = float(ttl)
+        while left > 0:
+            await asyncio.sleep(BEAT_EVERY)
+            left -= BEAT_EVERY
+            with _lock:
+                if _holders.get(uid) != holder:
+                    return
+            try:
+                await asyncio.to_thread(_acquire_sync, sb, uid, holder, int(min(BEAT_TTL, left + 10)))
+            except Exception:
+                pass
+    try:
+        asyncio.get_running_loop().create_task(beat())
+    except RuntimeError:
+        pass
+
+
+def lock_seconds(ttl: int) -> int:
+    """What the database row gets first: short when the heartbeat keeps it alive."""
+    return int(min(ttl, BEAT_TTL))
 
 
 def release(get_sb: Callable[[], Any], uid: str) -> None:

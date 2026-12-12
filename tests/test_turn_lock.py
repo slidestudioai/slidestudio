@@ -126,3 +126,29 @@ def test_unlock_is_retried_when_the_database_fails_once():
             break
         time.sleep(0.02)
     assert "u1" not in db.locks and len(calls) == 2
+
+
+def test_v99_short_lock_renewed_while_the_turn_runs(monkeypatch):
+    """A dead worker keeps the account locked only BEAT_TTL seconds; a live one renews the lock."""
+    monkeypatch.setattr(turn_lock, "BEAT_EVERY", 0.05)
+    db = FakeDB()
+
+    async def go():
+        assert await turn_lock.acquire(lambda: db, "u1", 300) is True
+        first = db.locks["u1"][1] - time.time()
+        assert first <= turn_lock.BEAT_TTL + 1                            # short, not 300 s
+        await asyncio.sleep(0.2)                                          # heartbeats
+        renewed = db.locks["u1"][1]
+        turn_lock.release(lambda: db, "u1")
+        await asyncio.sleep(0.2)
+        return renewed, first
+    renewed, first = run(go())
+    assert renewed > time.time() + turn_lock.BEAT_TTL - 5                 # the heartbeat pushed it forward
+    assert "u1" not in db.locks
+
+
+def test_v99_crashed_worker_frees_the_account_soon():
+    db = FakeDB()
+    assert run(turn_lock.acquire(lambda: db, "u1", 360)) is True           # loop ends: no heartbeat (worker «died»)
+    holder, until = db.locks["u1"]
+    assert until - time.time() <= turn_lock.BEAT_TTL + 1
