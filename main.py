@@ -416,7 +416,7 @@ def _presearch_kind(text: str) -> str:
 
 
 async def _deep_presearch(client: Any, context: str, max_q: int = 3, websocket: Any = None, stats: Optional[dict] = None,
-                          kind: str = "photo", show: int = 4) -> str:
+                          kind: str = "photo", show: int = 4, uid: Any = "") -> str:
     """Chuqur AI (deepseek-reasoner) tool chaqira olmaydi — shuning uchun rasmlarni OLDINDAN topib, tayyor URL ro'yxatini beramiz.
     Kichik tez model inglizcha so'rovlarni yozadi, qidiruv parallel ishlaydi. Xatoda bo'sh matn (oqim buzilmaydi)."""
     if not _search_images_sync:
@@ -446,6 +446,13 @@ async def _deep_presearch(client: Any, context: str, max_q: int = 3, websocket: 
     if stats is not None:
         stats["searches"] = len(qs)                 # v53: bu qidiruvlar ham varaq hisobiga kiradi (avval bepul edi)
     res = await _search_batch(websocket, [(q, kind) for q in qs], per_query=8)     # v55: Tez AI bilan bir xil to'plamli qidiruv
+    if kind in ("photo", "image"):
+        # v100: a new deck's pictures are SEEN too (before, only the tool path was checked — off-topic photos got in)
+        try:
+            await _see_found(websocket, client, [(q, kind) for q in qs], res, uid, context)
+        except Exception as e:
+            print(f"[DEEP-IMG] ko'rib bo'lmadi: {type(e).__name__}")
+        res = [_seen_first(f) if isinstance(f, list) else f for f in res]
     blocks = []
     for q, f in zip(qs, res):
         if isinstance(f, list):
@@ -455,7 +462,9 @@ async def _deep_presearch(client: Any, context: str, max_q: int = 3, websocket: 
                     continue
                 size = f" {x['width']}x{x['height']}" if x.get("width") and x.get("height") else ""
                 title = _pb.sanitize_inline(x.get("title") or "", 60)      # external text = data only (Audit M1)
-                lines.append(f"  - {x['url']}" + (f'  ("{title}"{size})' if title or size else ""))
+                seen = _pb.sanitize_inline(x.get("seen") or "", 160)
+                tag = (" [BEST]" if x.get("best") else "") + (f" seen: {seen}" if seen else "") + (f" focus: {x['focus']}" if x.get("focus") else "")
+                lines.append(f"  - {x['url']}" + (f'  ("{title}"{size})' if title or size else "") + tag)
             if lines:
                 blocks.append(f'"{q}":\n' + "\n".join(lines))
     if not blocks:
@@ -514,8 +523,13 @@ def _seen_first(found: list) -> list:
     """Looked-at results that fit come first, clear mismatches are removed, the rest keep their order."""
     if not isinstance(found, list):
         return []
-    ok = [r for r in found if isinstance(r, dict) and r.get("fits") is not False]
-    return [r for r in ok if r.get("seen")] + [r for r in ok if not r.get("seen")]
+    rows = [r for r in found if isinstance(r, dict)]
+    ok = [r for r in rows if r.get("fits") is not False]
+    looked = [r for r in rows if r.get("seen")]
+    if looked and not any(r.get("fits") is not False for r in looked):
+        return []          # v100: every picture the model looked at is off-topic -> the rest is no better: none
+    return ([r for r in ok if r.get("best")] + [r for r in ok if r.get("seen") and not r.get("best")]
+            + [r for r in ok if not r.get("seen")])
 
 
 def _tool_json(result: dict, limit: int) -> str:
@@ -3934,7 +3948,7 @@ _REVIEW_ONLY_NOTE = (
     "Do NOT output a ```json block or any actions; the slides must stay as they are. Name only problems you are sure "
     "of (from the deck state and the picture notes). Labels such as «Slide N» bands or picture numbers (#3) are added "
     "by the editor for you — they are NOT on the slide, never report them. Then give a short numbered fix plan and end "
-    "with one short question: should you apply it? The user can apply it with one button or by answering «ha».")
+    "with one short question: should you apply it? The user applies it by answering «ha» / «qo'lla».")
 # the view_images tool is offered only when the message is about looking at something (or pictures are being searched):
 # its schema costs tokens and a plain text edit must never pay for a look
 _wants_eyes = _vision.wants_eyes
@@ -4003,11 +4017,48 @@ async def _vision_look(websocket, client, t: "_Turn", data: Dict[str, Any], raw_
     return items, answer, err
 
 
+_AUTO_CHECK_ARM: Dict[str, float] = {}       # uid -> when a build turn ended (one free self-check may follow)
+AUTO_CHECK_WINDOW = 600.0
+_AUTO_CHECK_NOTE = (
+    "\n\n[AUTO-CHECK — the editor sent pictures of the slides YOU just built; this is your own quality check]\n"
+    "Read [AI KO'RGAN RASMLAR] slide by slide. Fix ONLY real problems you can see: text cut off or spilling out of its "
+    "card, elements overlapping or covering text, a photo that does not show the slide's subject or the deck topic "
+    "(replace it: search_images with concrete English words, or remove it), a stretched / badly cropped photo, "
+    "unreadable contrast, a half-empty slide, a leftover placeholder. Do NOT rebuild good slides, do NOT reword the "
+    "content, do NOT change the theme. Fix each bad slide with one replace_slide (or a small action). If everything "
+    "is fine: one short sentence «Slaydlar tekshirildi — hammasi joyida.» and NO actions. Never talk about this check "
+    "as something the user asked.")
+
+
+def _auto_check_bill(uid: Any, data: Dict[str, Any], pages: int, searches: int) -> Tuple[int, int]:
+    """v100: the AI checks the deck it just built (an [AUTO-CHECK] turn from the editor). Fixing its own mistakes is
+    free — once per build, within AUTO_CHECK_WINDOW, on this worker; any other turn is billed as usual and a build
+    (2+ pages) arms the next free check."""
+    key = str(uid or "")
+    now = time.time()
+    if (data or {}).get("auto_check"):
+        t0 = _AUTO_CHECK_ARM.pop(key, 0.0)
+        return (0, 0) if t0 and now - t0 < AUTO_CHECK_WINDOW else (pages, searches)
+    if pages >= 2 and key:
+        _AUTO_CHECK_ARM[key] = now
+        if len(_AUTO_CHECK_ARM) > 5000:
+            for k in [k for k, v in list(_AUTO_CHECK_ARM.items()) if now - v > AUTO_CHECK_WINDOW]:
+                _AUTO_CHECK_ARM.pop(k, None)
+    return pages, searches
+
+
+def _auto_check_armed(uid: Any, data: Dict[str, Any]) -> bool:
+    t0 = _AUTO_CHECK_ARM.get(str(uid or ""), 0.0)
+    return bool((data or {}).get("auto_check") and t0 and time.time() - t0 < AUTO_CHECK_WINDOW)
+
+
 async def _vision_prepass(websocket, client, t: "_Turn", data: Dict[str, Any], mode: str, prompt: str, uid: Any,
                           messages: List[dict]) -> None:
     """Pictures the browser attached (uploads, slide screenshots, pictures the user named): the vision model looks
     at them before the main AI writes; its notes are added to the user's message (untrusted data)."""
     # AI «ko'zi»: pictures the browser attached (uploads, slide screenshots, pictures the user named)
+    if (data or {}).get("auto_check") and messages:             # v100: the AI checks the deck it just built
+        messages[-1] = {"role": "user", "content": (messages[-1].get("content") or "") + _AUTO_CHECK_NOTE}
     _vis_raw = data.get("vision") if isinstance((data or {}).get("vision"), list) else []
     if _vis_raw and mode != "generate":
         _vb = ""
@@ -4186,7 +4237,7 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                 # «Shu varaq haqida yozing» (scope current_slide) is about THAT slide only: a topic written there fills the
                 # slide (it may get a picture), it never starts a whole new deck
                 _one_slide = str((data or {}).get("scope") or "") == "current_slide"
-                _topic_empty = mode not in ("plan", "generate") and _new_deck_topic(prompt or "", (data or {}).get("deck_state") or (data or {}).get("slide_context"))
+                _topic_empty = mode not in ("plan", "generate") and not (data or {}).get("auto_check") and _new_deck_topic(prompt or "", (data or {}).get("deck_state") or (data or {}).get("slide_context"))
                 _new_deck = _topic_empty and not _one_slide
                 _may_search = mode == "generate" or _topic_empty or _turn_may_search(prompt or "")
                 if (data or {}).get("review_only") and mode not in ("plan", "generate"):
@@ -4212,7 +4263,7 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                             _nq = 1 if mode == "generate" else (2 if _one_slide and not _is_multi_slide_request(prompt or "")
                                                                 else _presearch_count(prompt or "", deep=model == "deepseek-reasoner"))
                             _extra = await _deep_presearch(client, _ctx, _nq, websocket, _pre_stats, kind=_presearch_kind(prompt or ""),
-                                                           show=6 if model == "deepseek-reasoner" else 4)
+                                                           show=6 if model == "deepseek-reasoner" else 4, uid=uid)
                             if _extra:
                                 messages[-1] = {"role": "user", "content": (messages[-1].get("content") or "") + _extra}
                                 if _batch_first:
@@ -4752,7 +4803,7 @@ async def ws_chat(websocket: WebSocket):
                     })
                     continue
                 bal = bal_units // page_units(bill_mode, usage)   # shu rejimdagi VARAQ soni (tashlab yuborilgan qoldiq birlik hisobga olinmaydi)
-                if await _refuse_low_balance(websocket, usage, bill_mode, mode, prompt, deck_state):
+                if not _auto_check_armed(uid, data) and await _refuse_low_balance(websocket, usage, bill_mode, mode, prompt, deck_state):
                     continue
                 session_key = register_session(uid, email, model)
                 if is_blocked(session_key):
@@ -4775,7 +4826,7 @@ async def ws_chat(websocket: WebSocket):
                 if isinstance(_uiu, list):
                     _ipool.mark_used(_pkey, [u for u in _uiu[:300] if isinstance(u, str)])
                 _ipool.current_pool.set(_pkey)
-                data["_vision_budget"] = _vision_budget(usage, bill_mode)   # server value (a browser value is replaced)
+                data["_vision_budget"] = _vision.VISION_MAX_IMAGES if _auto_check_armed(uid, data) else _vision_budget(usage, bill_mode)
                 messages, user_content = _pb.build_turn_messages(      # Audit M5/M1: backend/services/prompt_builder.py
                     base_prompt=build_system_prompt(), data=data, usage=usage, bill_mode=bill_mode, model=model, mode=mode,
                     plan_slides=plan_slides, plan_index=plan_index, scope=scope, active_slide=active_slide,
@@ -4884,6 +4935,7 @@ async def ws_chat(websocket: WebSocket):
                     except Exception:
                         _n_search_turn = 0
 
+                    pages_from_actions, _n_search_turn = _auto_check_bill(uid, data, int(pages_from_actions), _n_search_turn)
                     if _stopped and int(pages_from_actions) == 0 and _n_search_turn == 0:
                         raise _SkipCharge()          # stopped with text only (no slide, no search): nothing to charge
                     # Audit H2: one atomic SQL call (balance + ledger + spent). Lock kept for the legacy fallback path.

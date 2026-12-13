@@ -203,6 +203,13 @@ class _Completions:
             items.append(_chunk(finish="stop"))
             items.append(_usage())
             return _Stream(items, delay)
+        if "[AUTO-CHECK" in prompt:                       # v100: the AI checks the deck it built: fixes slide 2 only
+            fix = {"action": "replace_slide", "slide": 2, **_slide(2, "Tuzatilgan 2", [])}
+            body = "2-slaydda matn kesilgan edi — tuzatdim.\n```json\n" + json.dumps({"actions": [fix]}, ensure_ascii=False) + "\n```"
+            items += _text_stream(body, 40)
+            items.append(_chunk(finish="stop"))
+            items.append(_usage())
+            return _Stream(items, delay)
         if "[REVIEW ONLY" in prompt:                     # a review: a plan in words, then (wrongly) edits anyway
             body = ("Xatolar: sarlavha kichik.\n1. Sarlavhani kattalashtirish.\n2. Rasmni o'ngga surish.\nQo'llaymi?\n```json\n"
                     + json.dumps({"actions": _reply_actions("1 ta slayd", [])}, ensure_ascii=False) + "\n```")

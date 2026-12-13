@@ -385,7 +385,7 @@
       // «ko'rib chiq / ayt / taklif qil» — an opinion, not an edit: the server tells the AI not to edit, and
       // 61_review_guard.js holds any edits it still sends until the user presses «Tuzatishlarni qo'llash»
       try {
-        const ro = payload.mode !== 'generate' && !!window.SSReview && window.SSReview.reviewOnly(payload.prompt);
+        const ro = !payload.auto_check && payload.mode !== 'generate' && !!window.SSReview && window.SSReview.reviewOnly(payload.prompt);
         if (ro) payload.review_only = true;
         if (window.SSReview) window.SSReview.begin(ro, payload.prompt);
       } catch (e) {}
@@ -442,12 +442,13 @@
   // pictures FOR the AI (it looks at them with the next message): file picker, Ctrl+V, drag & drop
   const IMG_EXT = /\.(png|jpe?g|gif|webp|bmp|avif|heic|heif|svg)$/i;
   const isImgFile = (f) => f && (/^image\//.test(f.type || '') || (!f.type && IMG_EXT.test(f.name || '')));   // v98: some drags give no type
-  async function attachForAi(files) {
+  async function attachForAi(files, add) {
+    add = add || ((d) => addImageToAiContext(d));
     const list = Array.from(files || []).filter(isImgFile);
     if (!list.length) return;
     try {
       const items = (await readFilesAsDataUrls(list)).filter(Boolean);
-      for (const it of items) await addImageToAiContext(it.data);
+      for (const it of items) await add(it.data);
     } catch (e) { try { showToast("Rasmni o'qib bo'lmadi", 'error'); } catch (er) {} }
   }
   function linkFromDrop(dt) {
@@ -459,9 +460,15 @@
     } catch (e) {}
     return /^(https?:|data:image\/)/i.test(src) ? src.trim() : '';
   }
-  async function dropForAi(dt) {
+  function outsideDrag(dt) {
+    const ty = Array.from((dt && dt.types) || []);
+    return ty.indexOf('application/x-ss-internal') < 0 &&
+      ['Files', 'text/uri-list', 'text/html', 'application/x-moz-file'].some((x) => ty.indexOf(x) >= 0);
+  }
+  async function dropForAi(dt, add) {
+    add = add || ((d) => addImageToAiContext(d));
     const files = Array.from((dt && dt.files) || []);
-    if (files.some(isImgFile)) return attachForAi(files);
+    if (files.some(isImgFile)) return attachForAi(files, add);
     const src = linkFromDrop(dt);
     const bad = () => { try { showToast(files.length ? 'Faqat rasm biriktirish mumkin' : "Bu rasmni olib bo'lmadi — faylini saqlab, «Rasm» orqali qo'shing", 'error'); } catch (e) {} };
     if (!src) return bad();
@@ -469,7 +476,7 @@
       let data = src;
       if (!/^data:image\//i.test(src)) data = typeof resolveRemoteToDataUrl === 'function' ? await resolveRemoteToDataUrl(src) : '';
       if (!/^data:image\//i.test(String(data || ''))) return bad();
-      await addImageToAiContext(data);
+      await add(data);
     } catch (e) { bad(); }
   }
   function pickForAi() {
@@ -771,8 +778,7 @@
       side._ssDrop = true;
       // v98: a picture dragged from a browser tab / Telegram is a link (text/uri-list, text/html), not a file — it was
       // ignored here and went to the slide instead. Any outside drag over the AI panel now belongs to the AI.
-      const outside = (dt) => { const ty = Array.from((dt && dt.types) || []); return ty.indexOf('application/x-ss-internal') < 0 &&
-        ['Files', 'text/uri-list', 'text/html', 'application/x-moz-file'].some((x) => ty.indexOf(x) >= 0); };
+      const outside = outsideDrag;
       side.addEventListener('dragover', (e) => { if (outside(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; side.classList.add('ss-drop'); } });
       side.addEventListener('dragleave', (e) => { if (!side.contains(e.relatedTarget)) side.classList.remove('ss-drop'); });
       side.addEventListener('drop', (e) => {
@@ -784,6 +790,24 @@
         dropForAi(dt);
       });
     }
+    // v100: the bottom «Shu varoq haqida yozing…» bar and its window are an AI chat too — a picture dropped there was
+    // put on the slide. Now it is attached for the AI («Shu varoq» pictures of that window).
+    const toBottom = async (d) => {
+      try { if (typeof openBottomAiModal === 'function') openBottomAiModal(); } catch (e) {}
+      if (typeof addToBottomAiContext === 'function') await addToBottomAiContext(d); else await addImageToAiContext(d);
+    };
+    document.querySelectorAll('.bottom-ai-container, #bottomAiModal').forEach((el) => {
+      if (el._ssDrop) return;
+      el._ssDrop = true;
+      el.addEventListener('dragover', (e) => { if (outsideDrag(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; el.classList.add('ss-drop'); } });
+      el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('ss-drop'); });
+      el.addEventListener('drop', (e) => {
+        el.classList.remove('ss-drop');
+        if (!outsideDrag(e.dataTransfer)) return;
+        e.preventDefault(); e.__ssForAi = true;
+        dropForAi(e.dataTransfer, toBottom);
+      });
+    });
     const bfoot = document.querySelector('#bottomAiModal .bottom-ai-modal-footer');
     const batt = document.getElementById('attachBtnBottomModal');
     if (bfoot && !document.getElementById('eyeBtnBottom')) bfoot.insertBefore(makeEye('eyeBtnBottom'), batt ? batt.nextSibling : bfoot.firstChild);

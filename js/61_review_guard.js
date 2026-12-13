@@ -52,7 +52,9 @@
   }
   // v99: «only a question» — «yaxshimi?», «bu nima», «dizayn qanday?»
   const ASK_RE = /\?\s*$|\b\w+mi\b|\bnima\b|\bqanday\b|\bqan[ae]qa\b|\bnega\b|\bwhat\b|\bhow\b|\bwhy\b|\bis it\b|что|как|почему/i;
+  const HOLD = false;                   // v100: set true to bring the «✅ Tuzatishlarni qo'llash» bar back
   function lookedNow() {
+    if (!HOLD) return;
     // the AI looked at slides on its own: its edits wait for «✅ Tuzat» only when the user just asked a question or
     // for a review. v99: before, every message without a known edit verb was held — «profisnal dizyn qilb ber»
     // (a typo) produced «Tuzatish tayyorlandi — hali qo'llanmadi» and nothing changed. When unsure: apply (Ctrl+Z).
@@ -160,8 +162,10 @@
     allowDel = DELETE_RE.test(lastPrompt) || nextAllowDel;
     nextAllowDel = false;
     if (watch) { clearInterval(watch); watch = null; }
-    cur = { on: !!on, list: [], sigs: new Set(), prompt: lastPrompt, done: false };
-    if (!on) return;
+    // v100: nothing is held behind a «Tuzat» button any more — the AI works like an agent and its edits are applied
+    // at once (Ctrl+Z undoes them). «Only suggest» requests are handled by the server (review_only: no edits written).
+    cur = { on: !!on && HOLD, list: [], sigs: new Set(), prompt: lastPrompt, done: false };
+    if (!on || !HOLD) return;
     const state = cur;
     let seen = false, host = null;
     const t0 = Date.now();

@@ -56,38 +56,26 @@ test('the words decide: review / suggest vs. edit', async ({ page }) => {
   expect(r).toEqual([true, true, true, true, true, false, false, false, false, false, false, false]);
 });
 
-test('«ko\'rib chiq … taklif qil»: the slide does not change; «Tuzat» then applies it and keeps the photo', async ({ page }) => {
+test('«ko\'rib chiq … taklif qil»: the slide does not change, the AI answers in words, no «Tuzat» bar (v100)', async ({ page }) => {
   const errors = await openEditor(page);
   await login(page);
   await deckWithPhoto(page);
-  const before = await page.evaluate(() => slides[0].json);
   await ask(page, "Shu varoqni ko'rib chiq va tuzatishni taklif qil");
   const p = await lastTurn(page);
   expect(p.review_only).toBe(true);
-  // the fake AI wrote a plan AND an edits block: the server cut the block, the slide is the same, nothing streamed
-  expect(await page.evaluate(() => slides[0].json)).toBe(before);
+  // the fake AI wrote a plan AND an edits block: the server cut the block, the slide is the same
+  expect(await title(page)).toBe('Shaxmat surati');
+  expect(await pics(page)).toEqual([7]);
   const msg = page.locator('#aiChatBody .ai-msg.bot').last();
   await expect(msg).toContainText('Sarlavhani kattalashtirish');
   await expect(msg).not.toContainText('replace_slide');
   await expect(msg).not.toContainText('subject 1');                    // a review does not search pictures (it costs)
-  expect(await page.evaluate(() => activeIndex)).toBe(0);
-  const bar = msg.locator('.ss-rv-bar');
-  await expect(bar).toBeVisible();
-  await page.screenshot({ path: 'test-results/v85-review-bar.png', clip: await page.locator('#aiSidebar').boundingBox() });
-  await bar.locator('.ss-rv-apply').click();                          // «✅ Tuzat» -> a normal edit turn
-  await page.waitForFunction(() => isAiStreaming, null, { timeout: 5000 }).catch(() => {});
-  await page.waitForFunction(() => !isAiStreaming, null, { timeout: 60_000 });
-  await page.waitForTimeout(900);
-  expect((await lastTurn(page)).review_only).toBeUndefined();
-  expect(await title(page)).toBe('Sarlavha 1');                       // the AI version is in
-  expect(await pics(page)).toContain(7);                              // …and the photo it forgot is kept
+  await expect(page.locator('#aiChatBody .ss-rv-bar')).toHaveCount(0); // v100: no button — «ha» / «qo'lla» applies it
   expect(errors).toEqual([]);
 });
-
-test('edits that still reach the browser in a review are held behind «Tuzatishlarni qo\'llash»', async ({ page }) => {
+test('v100: edits that reach the browser are applied at once (no «Tuzat» bar) and keep the photo', async ({ page }) => {
   const errors = await openEditor(page);
   await deckWithPhoto(page);
-  const before = await page.evaluate(() => slides[0].json);
   await page.evaluate(async () => {
     SSReview.begin(true, "ko'rib chiq");
     isAiStreaming = true;
@@ -96,16 +84,12 @@ test('edits that still reach the browser in a review are held behind «Tuzatishl
       elements: [{ type: 'text', text: 'Yangi sarlavha', left: 60, top: 50, width: 600, height: 52, fontSize: 40 }] }] });
     isAiStreaming = false;
   });
-  expect(await page.evaluate(() => slides[0].json)).toBe(before);
-  const bar = page.locator('#aiChatBody .ss-rv-bar').last();
-  await expect(bar).toContainText(/Varoqlar hali o'zgarmadi|not changed yet/);
-  await bar.locator('.ss-rv-apply').click();
-  await expect(bar).toHaveClass(/done/);
+  await page.waitForTimeout(800);
   expect(await title(page)).toBe('Yangi sarlavha');
-  expect(await pics(page)).toEqual([7]);
+  expect(await pics(page)).toEqual([7]);                               // the photo the AI forgot is kept
+  await expect(page.locator('#aiChatBody .ss-rv-bar')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
-
 test('a normal edit is applied at once and still keeps the photo', async ({ page }) => {
   const errors = await openEditor(page);
   await login(page);
@@ -184,30 +168,24 @@ test('a picture the AI swapped on purpose is not brought back', async ({ page })
   expect(errors).toEqual([]);
 });
 
-test('«✅ Tuzat» may delete a picture only when the AI plan says so', async ({ page }) => {
+test('a picture is deleted only when the user asks (the photo keeper still works without the bar)', async ({ page }) => {
   const errors = await openEditor(page);
   await deckWithPhoto(page);
   const flags = await page.evaluate(() => [
     SSReview.picDeletePlan('3. Mos kelmagan rasmni olib tashlash'), SSReview.picDeletePlan("2. Rasmni o'ngga surish"),
     SSReview.picDeletePlan("Rasmlarni o'chirma")]);
   expect(flags).toEqual([true, false, false]);
-  // a held edit from a plan that removes the photo: applied as the plan says, the photo is NOT brought back
+  // the user asked to delete the picture: a rebuild without it stays without it
   await page.evaluate(async () => {
-    SSReview.begin(true, "ko'rib chiq");
-    isAiStreaming = true;
-    currentBotMsgId = appendAiChatMessage('bot', '1. Mos kelmagan rasmni olib tashlash');
+    SSReview.begin(false, "rasmni o'chir");
     await executeAiCommands({ actions: [{ action: 'replace_slide', slide: 1, background: '#ffffff',
       elements: [{ type: 'text', text: 'Rasmsiz', left: 60, top: 50, width: 600, height: 52, fontSize: 40 }] }] });
-    isAiStreaming = false;
   });
-  const bar = page.locator('#aiChatBody .ss-rv-bar').last();
-  await bar.locator('.ss-rv-apply').click();
-  await expect(bar).toHaveClass(/done/);
+  await page.waitForTimeout(800);
   expect(await title(page)).toBe('Rasmsiz');
   expect(await pics(page)).toEqual([]);
   expect(errors).toEqual([]);
 });
-
 test('«3-varoqni ko\'rib chiq» without the button: words alone send no slide picture (v97: not bot-like)', async ({ page }) => {
   const errors = await openEditor(page);
   await login(page);
@@ -274,7 +252,7 @@ test('rebuild without any picture during an answer: the photo comes back when th
   expect(errors).toEqual([]);
 });
 
-test('v99: a design request typed fast is an edit, not «only look»; a question is still held', async ({ page }) => {
+test('v99: a design request typed fast is an edit, not «only look»; nothing is held (v100)', async ({ page }) => {
   const errors = await openEditor(page);
   const r = await page.evaluate(() => [
     'salom huddi manshu slydga hechqayrni ozgartrmasdsn profisnal dizyn qilb ber',
@@ -283,7 +261,7 @@ test('v99: a design request typed fast is an edit, not «only look»; a question
     'dizayn qanday?',
   ].map((t) => [SSReview.editIntent(t), SSReview.reviewOnly(t)]));
   expect(r).toEqual([[true, false], [true, false], [false, true], [false, false]]);
-  // the AI looked on its own: an edit request is applied, a plain question is held behind «Tuzat»
+  // v100: nothing is held any more — the AI's edits are applied at once (Ctrl+Z undoes them)
   const held = await page.evaluate(() => {
     const out = [];
     for (const t of ['profisnal dizyn qilb ber', 'yaxshimi?', 'salom']) {
@@ -292,6 +270,6 @@ test('v99: a design request typed fast is an edit, not «only look»; a question
     SSReview.begin(false, '');
     return out;
   });
-  expect(held).toEqual([false, true, false]);
+  expect(held).toEqual([false, false, false]);
   expect(errors).toEqual([]);
 });
