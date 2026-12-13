@@ -268,7 +268,51 @@
       if (_normCache.size > 80) _normCache.delete(_normCache.keys().next().value);
       _normCache.set(key, _normalizeImageData(dataUrl, maxSide));
     }
-    return _normCache.get(key);
+    var pr = _normCache.get(key);
+    // v101: which picture became which media file — the project copy then points to it instead of a 2nd copy
+    try { if (_normByInput && dataUrl) pr.then(function (r) { if (r) { var l = _normByInput.get(dataUrl) || []; if (l.indexOf(r) < 0) l.push(r); _normByInput.set(dataUrl, l); } }); } catch (e) {}
+    return pr;
+  }
+  var _normByInput = null;
+  function b64Bytes(du) {
+    var m = /^data:[^;,]+;base64,(.*)$/i.exec(du || ''); if (!m) return null;
+    var bin = atob(m[1]), u = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return u;
+  }
+  async function sha(u8) { return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', u8))).map(function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
+  // v101: an asset of the project copy that is byte-for-byte a media file of the PPTX -> «ss-media:ppt/media/x.jpeg»
+  // (a picture was stored twice: once for PowerPoint, once for Slide Studio — 2/3 of the file was this copy)
+  async function linkAssetsToMedia(zip, assets) {
+    if (!Array.isArray(assets) || !assets.length || !_normByInput) return 0;
+    var bySha = {}, n = 0;
+    var media = Object.keys(zip.files).filter(function (nm) { return /^ppt\/media\/[^/]+$/.test(nm) && !zip.files[nm].dir; });
+    for (var i = 0; i < media.length; i++) bySha[await sha(await zip.file(media[i]).async('uint8array'))] = media[i];
+    for (var k = 0; k < assets.length; k++) {
+      var a = assets[k]; if (typeof a !== 'string' || a.indexOf('data:') !== 0) continue;
+      var outs = (_normByInput.get(a) || []).concat([a]), best = null, bestLen = -1;
+      for (var j = 0; j < outs.length; j++) {
+        var u = b64Bytes(outs[j]); if (!u) continue;
+        var path = bySha[await sha(u)];
+        if (path && u.length > bestLen) { best = path; bestLen = u.length; }
+      }
+      if (best) { assets[k] = 'ss-media:' + best; n++; }
+    }
+    return n;
+  }
+  // import: «ss-media:…» assets come back from the file itself
+  async function resolveMediaAssets(zip, data) {
+    if (!data || !Array.isArray(data.assets)) return data;
+    var MIME = { jpeg: 'image/jpeg', jpg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml' };
+    for (var k = 0; k < data.assets.length; k++) {
+      var a = data.assets[k];
+      if (typeof a !== 'string' || a.indexOf('ss-media:') !== 0) continue;
+      var f = zip.file(a.slice(9));
+      if (!f) continue;
+      var ext = (a.split('.').pop() || '').toLowerCase();
+      data.assets[k] = 'data:' + (MIME[ext] || 'image/png') + ';base64,' + await f.async('base64');
+    }
+    return data;
   }
   async function _normalizeImageData(dataUrl, maxSide) {
     var m = /^data:([^;,]+)(;base64)?,/i.exec(dataUrl || '');
@@ -1400,6 +1444,7 @@
   async function exportPPTX() {
     if (_pptxBusy) { toast('PPTX tayyorlanmoqda, biroz kuting…'); return; }
     animBySlide = {}; animSeq = 1; gradByName = {}; avByName = {}; gradSeq = 1;
+    _normByInput = new Map();
     if (window.isAiApplyingCommands || window.isAiStreaming ||
         (typeof isAiApplyingCommands !== 'undefined' && isAiApplyingCommands) ||
         (typeof isAiStreaming !== 'undefined' && isAiStreaming)) {
@@ -1596,6 +1641,7 @@
           try { fps = await slideFps(zip); } catch (e) { fps = []; }
           // v96: each picture once in the project copy too (slides point to it: «ss-asset:N»)
           var pk = window.ssMetaPack ? window.ssMetaPack(slides.map(function (s) { return s.json; })) : null;
+          try { if (pk) await linkAssetsToMedia(zip, pk.assets); } catch (e) { console.warn('PPTX asset link:', e); }
           var payload = {
             version: 2, format: 'slide-studio', title: title, fp: fps.length === slides.length ? fps : undefined,
             assets: pk ? pk.assets : undefined,
@@ -1648,7 +1694,7 @@
       console.error('PPTX saqlash xatosi:', e);
       toast('PPTX saqlashda xatolik: ' + String((e && e.message) || e), 'error');
     } finally {
-      _pptxBusy = false;
+      _pptxBusy = false; _normByInput = null;
     }
   }
   window.exportPPTX = exportPPTX;
@@ -2771,6 +2817,7 @@
       if (projFile) {
         try {
           var data = JSON.parse(await projFile.async('string'));
+          data = await resolveMediaAssets(zip, data);
           if (window.ssMetaResolve) data = window.ssMetaResolve(data) || data;
           var list = data.slides || [];
           // v68: fayl PowerPoint / LibreOffice'da o'zgartirilgan bo'lsa — o'zgargan slaydlar ichki nusxadan EMAS,
