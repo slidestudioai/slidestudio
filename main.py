@@ -513,10 +513,47 @@ async def _see_found(websocket, client, jobs: list, found_all: list, uid, topic:
             pass
     await ev({"type": "vision_start", "search": True})
     await _vision.see_search_results(client, groups, _fetch_image_sync, hash_user_id(uid), topic=topic)
+    try:
+        _pk = _ipool.current_pool.get()
+        if _pk:
+            _ipool.mark_seen(_pk, [r for _, f in groups for r in f])
+            await ev({"type": "image_pool", "unused": _ipool.client_list(_pk), "rejected": _ipool.rejected(_pk)})
+    except Exception:
+        pass
     top = [r for _, f in groups for r in f[:_vision.VISION_SEARCH_PER_QUERY] if isinstance(r, dict)]
     seen = sum(1 for r in top if r.get("seen"))
     await ev({"type": "vision_notes", "search": True, "notes": [], "seen": seen,
               "mismatch": sum(1 for r in top if r.get("fits") is False)})
+
+
+_NOT_ENGLISH_RE = _re.compile(
+    r"[\u0400-\u04ff]|[ʻʼ‘’]|\b[a-z]+'[a-z]"
+    r"|\b\w*[bcdfghjkmnpqrstvxyz]lar(?:i|ni|ning|dan|da|ga)?\b|\b\w+(?:lari|larni|dagi|idagi|lash|lik|likda|chilar)\b"
+    r"|\b(?:va|uchun|bilan|haqida|bemor|tish|tishlar|shifokor|shifokori|talaba|amaliyot|amaliyotda|tarix|davri|qabul|qabulida|rasm|jihoz|jihozlar)\b", _re.I)
+
+
+async def _english_queries(client: Any, jobs: list) -> list:
+    """v101: the AI sometimes searched in Uzbek («tish shifokori bemor qabulida») and got 1 off-topic picture.
+    Such queries are turned into short English ones (one small call); on any error the jobs stay as they are."""
+    idx = [i for i, (q, _k) in enumerate(jobs) if _NOT_ENGLISH_RE.search(str(q or ""))]
+    if not idx or client is None:
+        return jobs
+    try:
+        r = await asyncio.wait_for(client.chat.completions.create(
+            model="deepseek-chat", temperature=0, max_tokens=200, response_format={"type": "json_object"},
+            messages=[{"role": "system", "content": "Translate each image search query to a short concrete ENGLISH photo search "
+                                                    "query (2-5 words), same order. Return JSON (json): {\"queries\": [\"...\"]}."},
+                      {"role": "user", "content": json.dumps([jobs[i][0] for i in idx], ensure_ascii=False)}]), timeout=8)
+        out = json.loads(r.choices[0].message.content or "{}").get("queries") or []
+    except Exception as e:
+        print(f"[SEARCH] tarjima bo'lmadi: {type(e).__name__}")
+        return jobs
+    jobs = list(jobs)
+    for i, q in zip(idx, out):
+        q = str(q or "").strip()[:60]
+        if q and not _NOT_ENGLISH_RE.search(q):
+            jobs[i] = (q, jobs[i][1])
+    return jobs
 
 
 def _deck_topic(deck_state: Any, limit: int = 300) -> str:
@@ -3449,7 +3486,7 @@ async def _search_batch(websocket, jobs: List[Tuple[str, str]], client_search: b
             _ipool.add_results(_pk, q, k, r)
         results = [_ipool.filter_used(_pk, r) for r in results]
         try:
-            await ev({"type": "image_pool", "unused": _ipool.client_list(_pk)})
+            await ev({"type": "image_pool", "unused": _ipool.client_list(_pk), "rejected": _ipool.rejected(_pk)})
         except WebSocketDisconnect:
             pass
     return results
@@ -4480,6 +4517,7 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                                 _vis_res[i] = await _vision_tool_call(websocket, client, t, data, a if isinstance(a, dict) else {}, uid)
                             else:
                                 _vis_res[i] = {"error": "Bu xabarda rasm ko'rish limiti tugadi — ko'rganlaringiz bilan davom eting."}
+                        _jobs = await _english_queries(client, _jobs)       # v101: «tish shifokori…» found 1 picture
                         _found_all = await _search_batch(websocket, _jobs, client_search=bool(data.get("client_search")),
                                                          n0=t.n_searches - len(_jobs)) if _jobs else []
                         await _see_found(websocket, client, _jobs, _found_all, uid, _search_topic(prompt, data))     # v97/v101: the AI SEES its finds
@@ -4495,8 +4533,10 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                                 _pk = _ipool.current_pool.get()
                                 if _pk:      # the AI also sees earlier, still unused finds of this presentation
                                     result["session_unused_images"] = [
-                                        {"url": it["url"], "kind": it["kind"], "title": _pb.sanitize_inline(it.get("title") or it.get("query"), 80)}
-                                        for it in _ipool.unused(_pk, kind_, 8, exclude=[x.get("url") for x in found if isinstance(x, dict)])]
+                                        dict({"url": it["url"], "kind": it["kind"], "title": _pb.sanitize_inline(it.get("title") or it.get("query"), 80)},
+                                             **({"seen": _pb.sanitize_inline(it["seen"], 160)} if it.get("seen") else {}))
+                                        for it in _ipool.unused(_pk, kind_, 8, exclude=[x.get("url") for x in found if isinstance(x, dict)],
+                                                                 seen_only=kind_ in ("photo", "image") and _vision.available())]
                                     result["rule"] = ("Never use an image URL twice in this presentation; "
                                                       "prefer session_unused_images before searching again.")
                             msgs.append({"role": "tool", "tool_call_id": c["id"] or f"call_{i}",

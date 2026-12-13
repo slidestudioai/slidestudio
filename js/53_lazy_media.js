@@ -54,7 +54,11 @@
   // picture services that answer with errors / random pictures (they were a fallback of the search): never waited for,
   // replaced at once by a real search result
   const DEAD_HOST_RE = /^https?:\/\/([\w-]+\.)*(loremflickr\.com|picsum\.photos|source\.unsplash\.com|placehold\.co|placeholder\.com|dummyimage\.com|fakeimg\.pl|placekitten\.com)(\/|$|\?)/i;
-  function deadHost(u) { return DEAD_HOST_RE.test(normUrl(u)); }
+  function deadHost(u) {
+    if (DEAD_HOST_RE.test(normUrl(u))) return true;
+    const R = window._ssRejected;          // v101: the picture model looked at it and said it does not fit the topic
+    return !!(R && R.size && u && (R.has(String(u)) || R.has(normUrl(u))));
+  }
   // the words inside such a link: loremflickr.com/1280/720/Menkes,disease,kinky,hair -> «Menkes disease kinky hair»
   function urlWords(u) {
     try {
@@ -82,7 +86,10 @@
     try { return !!(isAiStreaming || isAiApplyingCommands || window.isAiApplyingCommands); } catch (e) { return false; }
   }
   function shouldDefer(el) {
-    if (!el || window.__ssLazyMediaOff || !aiActive()) return false;
+    if (!el || window.__ssLazyMediaOff) return false;
+    // v101: a dead or rejected picture always goes through a slot, so it is replaced and never shown
+    if (el.type === 'image' && isHttp(el.src) && deadHost(el.src)) return true;
+    if (!aiActive()) return false;
     if (el.type === 'videoImage' || el.isVideo) return isHttp(el.videoUrl || el.src) || /^\//.test(el.videoUrl || el.src || '');
     if (el.type !== 'image' || !isHttp(el.src)) return false;
     return !(el.isGif || looksGif(String(el.src)));          // GIFs are already non-blocking (overlay + skeleton)
@@ -261,9 +268,11 @@
     const pool = Array.isArray(window._ssImagePool) ? window._ssImagePool : [];
     if (!pool.length) return null;
     const used = deckUsedUrls(-1);
+    const anySeen = pool.some(function (x) { return x && x.seen; });      // v101: a looked-at picture, not a blind one
     const p = pool.find(function (x) {
       const u = normUrl(x && x.url);
-      return isHttp(u) && !used.has(u) && !takenAlt.has(u) && x.kind !== 'gif' && x.kind !== 'video' && !looksGif(u) && !looksVideo(u);
+      return isHttp(u) && !used.has(u) && !takenAlt.has(u) && x.kind !== 'gif' && x.kind !== 'video' && !looksGif(u) && !looksVideo(u)
+        && (!anySeen || x.seen) && !deadHost(u);
     });
     if (!p) return null;
     const u = normUrl(p.url);
