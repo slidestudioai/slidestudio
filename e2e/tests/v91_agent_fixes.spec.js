@@ -44,7 +44,7 @@ test('place_image with the number of a picture already on a slide puts a copy on
   expect(errors).toEqual([]);
 });
 
-test('the AI looked at the slides on its own and the user asked nothing to change: edits wait for «✅ Tuzat»', async ({ page }) => {
+test('v100: the AI looked at the slides on its own: its edits are applied at once (no «Tuzat» hold)', async ({ page }) => {
   const errors = await openEditor(page);
   const r = await page.evaluate(async () => {
     const before = slides.length;
@@ -56,7 +56,7 @@ test('the AI looked at the slides on its own and the user asked nothing to chang
     const looked = SSReview.editIntent('3-rasm nima haqida');
     return { held, same: slides.length === before, asked, looked };
   });
-  expect(r).toEqual({ held: 1, same: true, asked: true, looked: false });
+  expect(r).toEqual({ held: 0, same: false, asked: true, looked: false });
   expect(errors).toEqual([]);
 });
 
