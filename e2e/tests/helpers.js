@@ -13,7 +13,7 @@ const MAP = {
   'pdf.min.js': 'pdfjs-dist/build/pdf.min.js',
 };
 
-async function openEditor(page, url = '/') {
+async function openEditor(page, url = '/', opts) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   if (LIBS) {
@@ -27,6 +27,9 @@ async function openEditor(page, url = '/') {
       return r.fulfill({ status: 200, body: '', contentType: u.includes('css') ? 'text/css' : 'application/javascript' });
     });
   }
+  // v100: the AI's own after-build check (js/62_auto_check.js) sends one more turn; it is off in the tests unless
+  // a test turns it on (openEditor(page, url, { autoCheck: true }))
+  if (!(opts && opts.autoCheck)) await page.addInitScript(() => { window.__ssNoAutoCheck = true; });
   await page.goto(url);
   await page.waitForFunction(() => typeof canvas !== 'undefined' && canvas && Array.isArray(slides) && slides.length > 0, null, { timeout: 30_000 });
   // ilova to'liq ishga tushishini kutamiz (thumbnail, sidebar, shriftlar)

@@ -37,7 +37,7 @@ def _env_int(name: str, default: int, lo: int = 0, hi: int = 10 ** 9) -> int:
 
 VISION_ENABLED = os.environ.get("VISION_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
 VISION_MODEL = (os.environ.get("VISION_MODEL") or "deepseek-v4-flash-vision-exp").strip()
-VISION_MAX_IMAGES = _env_int("VISION_MAX_IMAGES", 10, 1, 30)   # v97: 10 (the chat takes 10 pictures)          # pictures per AI turn (all calls together)
+VISION_MAX_IMAGES = _env_int("VISION_MAX_IMAGES", 20, 1, 30)   # v97: 10 (the chat takes 10 pictures)          # pictures per AI turn (all calls together)
 VISION_MAX_SIDE = _env_int("VISION_MAX_SIDE", 1536, 256, 2048)       # px, longest side sent to the model
 VISION_MAX_BYTES = _env_int("VISION_MAX_BYTES", 10 * 1024 * 1024, 100_000)   # one picture before shrinking
 from backend.monitoring import VISION_IMAGES_PER_UNIT  # noqa: E402  N new pictures = 1 «search» price
@@ -198,24 +198,28 @@ def digest(jpeg: bytes) -> str:
 
 VISION_MAX_PIXELS = _env_int("VISION_MAX_PIXELS", 40_000_000, 1_000_000)      # v99: bigger pictures are skipped
 VISION_DECODE_PARALLEL = _env_int("VISION_DECODE_PARALLEL", 2, 1, 8)            # v99: pictures decoded at once
-_DECODE_SEM: Optional[asyncio.Semaphore] = None
 
 
-_FETCH_SEM: Optional[asyncio.Semaphore] = None
+_SEMS: Dict[Any, Tuple[asyncio.Semaphore, asyncio.Semaphore]] = {}     # event loop -> (downloads, decodes)
+
+
+def _sems() -> Tuple[asyncio.Semaphore, asyncio.Semaphore]:
+    """A semaphore belongs to one event loop: keep one pair per loop (tests and workers may run several)."""
+    loop = asyncio.get_running_loop()
+    pair = _SEMS.get(loop)
+    if pair is None:
+        if len(_SEMS) > 8:
+            _SEMS.clear()
+        pair = _SEMS[loop] = (asyncio.Semaphore(4), asyncio.Semaphore(VISION_DECODE_PARALLEL))
+    return pair
 
 
 def _fetch_sem() -> asyncio.Semaphore:
-    global _FETCH_SEM
-    if _FETCH_SEM is None:
-        _FETCH_SEM = asyncio.Semaphore(4)
-    return _FETCH_SEM
+    return _sems()[0]
 
 
 def _decode_sem() -> asyncio.Semaphore:
-    global _DECODE_SEM
-    if _DECODE_SEM is None:
-        _DECODE_SEM = asyncio.Semaphore(VISION_DECODE_PARALLEL)
-    return _DECODE_SEM
+    return _sems()[1]
 
 
 async def load(src: str, fetch_sync: Optional[Callable[[str], dict]] = None) -> Optional[bytes]:
@@ -456,13 +460,16 @@ def clean_targets(targets: Any) -> List[str]:
 # picture model in ONE call and each result gets "seen" = what really is on it. The AI uses only a result whose
 # "seen" fits the slide. The same picture is never looked at twice (note cache). Not charged to the user: it is a
 # quality check of our own search, a few hundred tokens per picture (VISION_SEARCH_PER_QUERY / VISION_SEARCH_MAX).
-VISION_SEARCH_PER_QUERY = _env_int("VISION_SEARCH_PER_QUERY", 3, 0, 8)
-VISION_SEARCH_MAX = _env_int("VISION_SEARCH_MAX", 24, 0, 60)
-VISION_SEARCH_TIMEOUT = float(_env_int("VISION_SEARCH_TIMEOUT", 25, 5, 120))
+VISION_SEARCH_PER_QUERY = _env_int("VISION_SEARCH_PER_QUERY", 4, 0, 8)
+VISION_SEARCH_MAX = _env_int("VISION_SEARCH_MAX", 32, 0, 60)
+VISION_SEARCH_TIMEOUT = float(_env_int("VISION_SEARCH_TIMEOUT", 35, 5, 120))
 _SEE_QUESTION = ("These are picture SEARCH RESULTS for presentation slides; the label of each says what was searched. "
                  "In each note say plainly what the picture really shows (the main subject first), whether it is a real "
                  "photo or a drawing / logo / icon / chart / screenshot / text-heavy picture, and any watermark. "
-                 "In ANSWER list the numbers of pictures that do NOT show what was searched, e.g. 'mismatch: I2, I5'.")
+                 "End each note with 'focus: X' — where the main subject is in the frame (left, right, top, bottom or center). "
+                 "In ANSWER list the numbers of pictures that do NOT show what was searched, e.g. 'mismatch: I2, I5'. "
+                 "Then, for every search, the ONE best picture for a professional slide (clear subject, real photo, sharp, "
+                 "no watermark or text), e.g. 'best: I1, I6' — skip a search when none of its pictures fits.")
 
 
 def _see_question(topic: str = "") -> str:
@@ -504,14 +511,24 @@ async def see_search_results(client, groups: List[Tuple[str, List[dict]]], fetch
         m = re.search(r"mismatch\s*:?\s*([I\d,\s]+)", answer or "", re.I)
         if m:
             bad = {int(x) for x in re.findall(r"\d+", m.group(1))}
+        best = set()
+        mb = re.search(r"best\s*:?\s*([I\d,\s]+)", answer or "", re.I)
+        if mb:
+            best = {int(x) for x in re.findall(r"\d+", mb.group(1))}
         todo_keys = [it.key for it in items if not it.cached] if n_new else []
         for it in items:
             r = where.get(it.key)
             if r is None or not it.note or it.note.startswith("(could not"):
                 continue
             r["seen"] = it.note[:300]
-            if it.key in todo_keys and (todo_keys.index(it.key) + 1) in bad:
+            mf = re.search(r"focus\s*:\s*(left|right|top|bottom|cent(?:er|re))", it.note, re.I)   # v100: crop keeps the subject
+            if mf:
+                r["focus"] = mf.group(1).lower().replace("centre", "center")
+            n = todo_keys.index(it.key) + 1 if it.key in todo_keys else 0
+            if n and n in bad:
                 r["fits"] = False
+            elif n and n in best:
+                r["best"] = True
         return n_new
 
     if not raw:

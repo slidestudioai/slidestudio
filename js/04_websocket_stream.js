@@ -2278,6 +2278,7 @@
       closeBottomAiModal();
     }
     let twoPassState = null;
+    window.ssPlanBusy = () => !!twoPassState;     // v100: 62_auto_check.js waits until a slide-by-slide plan ends
     function detectMultiSlideRequest(text) {
       if (!text) return 0;
       const t = String(text).toLowerCase();

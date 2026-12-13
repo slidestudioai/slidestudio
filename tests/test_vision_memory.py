@@ -37,7 +37,7 @@ def test_decodes_run_few_at_a_time(monkeypatch):
         return b"x"
 
     monkeypatch.setattr(vision, "normalise", slow)
-    monkeypatch.setattr(vision, "_DECODE_SEM", None)
+    vision._SEMS.clear()
     data = "data:image/png;base64,iVBORw0KGgo="
 
     async def go():

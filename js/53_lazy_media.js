@@ -382,8 +382,16 @@
     try {
       const sw = slot.width * (slot.scaleX || 1), sh = slot.height * (slot.scaleY || 1);
       const ow = obj.width * (obj.scaleX || 1), oh = obj.height * (obj.scaleY || 1);
-      if (sw > 0 && sh > 0 && ow > 0 && oh > 0) obj.set({ scaleX: (obj.scaleX || 1) * sw / ow, scaleY: (obj.scaleY || 1) * sh / oh });
-      obj.set({ left: slot.left, top: slot.top, angle: slot.angle || 0 });
+      // v100: a picture fills the slot without stretching (cover / contain as the AI asked, see ssCoverFit)
+      let fitted = false;
+      let spec = {};
+      try { spec = JSON.parse(slot.ssSlotEl || '{}') || {}; } catch (e) { spec = {}; }
+      if (obj.type === 'image' && !obj.isGif && window.ssCoverFit && sw > 0 && sh > 0) {
+        try { fitted = window.ssCoverFit(obj, sw, sh, spec.focus, spec.fit, spec.crop); } catch (e) { fitted = false; }
+      }
+      if (!fitted && sw > 0 && sh > 0 && ow > 0 && oh > 0) obj.set({ scaleX: (obj.scaleX || 1) * sw / ow, scaleY: (obj.scaleY || 1) * sh / oh });
+      const sh2 = (fitted && obj._ssShift) || { x: 0, y: 0 };
+      obj.set({ left: slot.left + sh2.x, top: slot.top + sh2.y, angle: slot.angle || 0 });
       obj.setCoords();
     } catch (e) {}
   }

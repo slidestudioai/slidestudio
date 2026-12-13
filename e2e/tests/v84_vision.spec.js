@@ -66,7 +66,7 @@ test('👁 button, slide screenshot and uploaded picture are seen; notes are rem
   const act = await page.evaluate(() => activeIndex + 1);
   expect(keys).toContain('slide:' + act);
   for (const v of p.vision) expect(v.src).toMatch(/^data:image\/jpeg;base64,/);
-  const notes = await page.evaluate(() => window.__vis.filter((d) => d.type === 'vision_notes'));
+  const notes = await page.evaluate(() => window.__vis.filter((d) => d.type === 'vision_notes' && !d.search));   // search checks are separate
   expect(notes.length).toBe(1);
   expect(notes[0].charged_images).toBe(2);
   expect(notes[0].notes.map((n) => n.note).join(' ')).toMatch(/e2e note/);

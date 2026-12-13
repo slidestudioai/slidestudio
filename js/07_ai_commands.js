@@ -1,3 +1,39 @@
+// v100: fill a box with a picture like a designer does — no stretching. cover = fill and crop the edges around the
+// subject («focus»: center | top | bottom | left | right | {x,y} 0..1); contain = whole picture, centred in the box.
+window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
+  if (!img || img.type !== 'image' || !(boxW > 0) || !(boxH > 0)) return false;
+  mode = String(mode || 'cover').toLowerCase();
+  if (mode === 'stretch' || mode === 'fill') return false;
+  if (cropPct && typeof cropPct === 'object') return false;           // an explicit crop of its own wins
+  const elx = img.getElement && img.getElement();
+  const nw = (elx && (elx.naturalWidth || elx.width)) || img.width, nh = (elx && (elx.naturalHeight || elx.height)) || img.height;
+  if (!(nw > 0) || !(nh > 0)) return false;
+  img._ssShift = { x: 0, y: 0 };
+  if (Math.abs((nw / nh) / (boxW / boxH) - 1) < 0.03) {                // same shape: nothing to crop
+    img.set({ cropX: 0, cropY: 0, width: nw, height: nh, scaleX: boxW / nw, scaleY: boxH / nh });
+    return true;
+  }
+  if (mode === 'contain') {
+    const s = Math.min(boxW / nw, boxH / nh);
+    img.set({ cropX: 0, cropY: 0, width: nw, height: nh, scaleX: s, scaleY: s });
+    img._ssShift = { x: (boxW - nw * s) / 2, y: (boxH - nh * s) / 2 };
+    return true;
+  }
+  const f = { x: 0.5, y: 0.42 };                                       // people / objects sit a bit above the middle
+  if (focus && typeof focus === 'object') { f.x = +focus.x; f.y = +focus.y; }
+  else {
+    const w = String(focus || '').toLowerCase();
+    if (/left|chap/.test(w)) f.x = 0.1; if (/right|o.ng/.test(w)) f.x = 0.9;
+    if (/top|tepa|yuqori/.test(w)) f.y = 0.12; if (/bottom|past/.test(w)) f.y = 0.88;
+    if (/cent|markaz|o.rta/.test(w)) { if (!/left|right|chap|o.ng/.test(w)) f.x = 0.5; if (!/top|bottom|tepa|past/.test(w)) f.y = 0.5; }
+  }
+  f.x = Math.max(0, Math.min(1, isFinite(f.x) ? f.x : 0.5)); f.y = Math.max(0, Math.min(1, isFinite(f.y) ? f.y : 0.42));
+  const s = Math.max(boxW / nw, boxH / nh);
+  const cw = Math.min(nw, boxW / s), ch = Math.min(nh, boxH / s);
+  img.set({ cropX: (nw - cw) * f.x, cropY: (nh - ch) * f.y, width: cw, height: ch, scaleX: s, scaleY: s });
+  img.ssFocus = focus || null;
+  return true;
+};
     // v58: AI slaydlarni ketma-ket yaratganda har bir slayd tayyor bo'lgach ekranda 1 soniya QOLADI
     // (yuklanish effekti bilan), shundan keyingina keyingi slaydga o'tiladi.
     // Speed: only a short visual transition between slides (was 700 ms + a 2 s minimum per slide).
@@ -2269,9 +2305,18 @@
               sx = dispW / nw;
               sy = dispH / nh;
             }
+            // v100: the box the AI asked for is FILLED without stretching (before: width and height were scaled
+            // separately and a photo came out squashed). «fit»: "cover" (default, edges cropped around «focus»),
+            // "contain" (diagram / logo / chart: whole picture, centred), "stretch" (old behaviour).
+            let fitted = false;
+            if (!hasScale && el.width && el.height && window.ssCoverFit) {
+              try { fitted = window.ssCoverFit(loadedImg, el.width, el.height, el.focus, el.fit, el.crop); } catch (e) { fitted = false; }
+            }
+            if (fitted) { sx = loadedImg.scaleX; sy = loadedImg.scaleY; }
+            const _shift = (fitted && loadedImg._ssShift) || { x: 0, y: 0 };
             loadedImg.set({
-              left: el.left != null ? el.left : 50,
-              top: el.top != null ? el.top : 50,
+              left: (el.left != null ? el.left : 50) + _shift.x,
+              top: (el.top != null ? el.top : 50) + _shift.y,
               id: el.id || 'img_' + Date.now(),
               imageNumber: el.imageNumber != null ? el.imageNumber : null,
               imageHash: el.imageHash || null,
