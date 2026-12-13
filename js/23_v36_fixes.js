@@ -70,10 +70,27 @@
     // v101: kanvas web-shriftni o'zi yuklamaydi. Telefonda Arial/Times New Roman yo'q — o'lchovi bir xil
     // o'rinbosarlarni (js/fonts/metric.css) darhol yuklaymiz, keyin matn qatorlari qayta hisoblanadi.
     if (document.fonts && typeof document.fonts.load === 'function') {
-      ['Arial', 'Times New Roman', 'Courier New', 'Georgia'].forEach(function (f) {
-        ['400 ', '700 ', 'italic 400 ', 'italic 700 '].forEach(function (st) {
-          try { document.fonts.load(st + '16px "' + f + '"', 'AaЯя\u02bb').catch(function () {}); } catch (e) {}
-        });
+      // only the two common fonts, upright (400 and 700 are one file); others load when a slide uses them
+      ['Arial', 'Times New Roman'].forEach(function (f) {
+        try { document.fonts.load('400 16px "' + f + '"', 'AaЯя\u02bb').catch(function () {}); } catch (e) {}
+      });
+      // a text that uses Georgia / Courier New / italic loads its stand-in the first time it is measured
+      var asked = {}, ALIAS = { 'arial': 1, 'helvetica': 1, 'times new roman': 1, 'times': 1, 'courier new': 1, 'georgia': 1 };
+      var askFont = function (o) {
+        try {
+          var fam = String(o.fontFamily || '').replace(/["']/g, '').split(',')[0].trim();
+          var key = fam.toLowerCase() + '|' + (o.fontStyle === 'italic' ? 'i' : '');
+          if (ALIAS[fam.toLowerCase()] && !asked[key]) {
+            asked[key] = 1;
+            document.fonts.load((o.fontStyle === 'italic' ? 'italic ' : '') + '400 16px "' + fam + '"', 'AaЯя\u02bb').catch(function () {});
+          }
+        } catch (e) {}
+      };
+      [fabric.Text.prototype, fabric.IText.prototype, fabric.Textbox.prototype].forEach(function (P) {
+        if (!Object.prototype.hasOwnProperty.call(P, 'initDimensions') || P.initDimensions.__ssFont) return;
+        var orig = P.initDimensions;
+        P.initDimensions = function () { askFont(this); return orig.apply(this, arguments); };
+        P.initDimensions.__ssFont = true;
       });
     }
     if (window.FontFace && FontFace.prototype && !FontFace.prototype.__ssWrapped) {
