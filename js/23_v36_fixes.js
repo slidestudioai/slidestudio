@@ -70,10 +70,27 @@
     // v101: kanvas web-shriftni o'zi yuklamaydi. Telefonda Arial/Times New Roman yo'q — o'lchovi bir xil
     // o'rinbosarlarni (js/fonts/metric.css) darhol yuklaymiz, keyin matn qatorlari qayta hisoblanadi.
     if (document.fonts && typeof document.fonts.load === 'function') {
-      ['Arial', 'Times New Roman', 'Courier New', 'Georgia'].forEach(function (f) {
-        ['400 ', '700 ', 'italic 400 ', 'italic 700 '].forEach(function (st) {
-          try { document.fonts.load(st + '16px "' + f + '"', 'AaЯя\u02bb').catch(function () {}); } catch (e) {}
-        });
+      // only the two common fonts, upright (400 and 700 are one file); others load when a slide uses them
+      ['Arial', 'Times New Roman'].forEach(function (f) {
+        try { document.fonts.load('400 16px "' + f + '"', 'AaЯя\u02bb').catch(function () {}); } catch (e) {}
+      });
+      // a text that uses Georgia / Courier New / italic loads its stand-in the first time it is measured
+      var asked = {}, ALIAS = { 'arial': 1, 'helvetica': 1, 'times new roman': 1, 'times': 1, 'courier new': 1, 'georgia': 1 };
+      var askFont = function (o) {
+        try {
+          var fam = String(o.fontFamily || '').replace(/["']/g, '').split(',')[0].trim();
+          var key = fam.toLowerCase() + '|' + (o.fontStyle === 'italic' ? 'i' : '');
+          if (ALIAS[fam.toLowerCase()] && !asked[key]) {
+            asked[key] = 1;
+            document.fonts.load((o.fontStyle === 'italic' ? 'italic ' : '') + '400 16px "' + fam + '"', 'AaЯя\u02bb').catch(function () {});
+          }
+        } catch (e) {}
+      };
+      [fabric.Text.prototype, fabric.IText.prototype, fabric.Textbox.prototype].forEach(function (P) {
+        if (!Object.prototype.hasOwnProperty.call(P, 'initDimensions') || P.initDimensions.__ssFont) return;
+        var orig = P.initDimensions;
+        P.initDimensions = function () { askFont(this); return orig.apply(this, arguments); };
+        P.initDimensions.__ssFont = true;
       });
     }
     if (window.FontFace && FontFace.prototype && !FontFace.prototype.__ssWrapped) {
@@ -278,6 +295,86 @@
     } catch (e) { console.warn('v36 resolveOverlaps:', e); }
   }
   window.SSResolveOverlaps = resolveOverlaps;
+
+  // ------------------------------------------------------------------
+  // v101: matn oqimi — yakuniy kafolat. Oldingi tuzatuvchilar elementlarni BITTADAN surardi: sarlavha o'z matnining
+  // tagiga tushib qolar, matnlar ustma-ust chiqar va shrift 14px gacha kichrayardi. Endi har bir matn AI bergan
+  // tartibda (asl top bo'yicha) o'zidan yuqoridagi matn/rasm tagidan boshlanadi; karta (yoki slayd) ga sig'masa,
+  // shu karta ichidagi barcha matn BIR XIL nisbatda kichrayadi. Ustma-ust tushish bo'lmaydi.
+  // ------------------------------------------------------------------
+  function flowText(cv) {
+    try {
+      var objs = cv.getObjects ? cv.getObjects() : [];
+      var texts = objs.filter(function (o) { return isTB(o) && o.__aiTop != null && String(o.text || '').trim() && !o.angle; });
+      if (!texts.length) return;
+      var cards = objs.filter(function (o) { if (!isShape(o)) return false; var bb = box(o); return (bb.w * bb.h >= 0.06 * SW * SH || (bb.w >= 160 && bb.h >= 90)) && !(bb.w >= SW * 0.95 && bb.h >= SH * 0.95); });
+      var fixed = objs.filter(function (o) {
+        if (texts.indexOf(o) >= 0 || !isItem(o) || isAnyText(o)) return false;
+        var bb = box(o); return bb.w * bb.h < 0.5 * SW * SH;
+      });
+      function hov(a, b) { var ox = Math.min(a.r, b.r) - Math.max(a.l, b.l); return ox > 0.3 * Math.min(a.w, b.w) && ox > 8; }
+      var info = texts.map(function (o) {
+        var w = (o.width || 0) * (o.scaleX || 1), l = o.left || 0, t0 = o.__aiTop;
+        var cx = l + w / 2, cy = t0 + 10, card = null, ba = 1e12;
+        var cardObj = null;
+        cards.forEach(function (c) { var bc = box(c); if (cx >= bc.l && cx <= bc.r && cy >= bc.t && cy <= bc.b) { var ar = bc.w * bc.h; if (ar < ba) { ba = ar; card = bc; cardObj = c; } } });
+        var font = o.__aiFont || o._baseFont || o.fontSize || 24;
+        var limit = card ? card.b - 14 : SH - 16;   // card: its box; cardObj: the group key
+        var me = { l: l, r: l + w, w: w };
+        var above = [];
+        fixed.forEach(function (f) {      // rasm/tugma: tepasida bo'lsa — undan pastda, tagida bo'lsa — undan yuqorida tugaydi
+          var fb = box(f); if (!hov(me, fb)) return;
+          if (fb.b <= t0 + 6) above.push(fb.b);
+          else if (fb.t >= t0 + 6) limit = Math.min(limit, fb.t - 10);
+        });
+        return { o: o, l: l, r: l + w, w: w, t0: t0, font: font, card: cardObj, limit: limit, fixedAbove: above.length ? Math.max.apply(null, above) : -1 };
+      });
+      info.sort(function (a, b) { return a.t0 - b.t0 || a.l - b.l; });
+      function heightAt(it, fs) {
+        var o = it.o, keep = o._boxH;
+        o.__ssFitting = true;
+        try { o._boxH = 0; o.fontSize = fs; o.initDimensions(); return o.calcTextHeight(); }
+        finally { o._boxH = keep; o.__ssFitting = false; }
+      }
+      function layout(scaleOf) {
+        var ok = true;
+        info.forEach(function (it, i) {
+          it.fs = Math.max(MIN_PX, Math.round(it.font * scaleOf(it)));
+          it.h = heightAt(it, it.fs);
+          var top = Math.max(it.t0, it.fixedAbove >= 0 ? it.fixedAbove + 10 : -1e9);
+          for (var j = 0; j < i; j++) {
+            var p = info[j];
+            if (hov(it, p) && p.t0 <= it.t0) top = Math.max(top, p.top + p.h + (p.fs >= it.fs * 1.15 || p.o.fontWeight === 'bold' ? 8 : 10));
+          }
+          it.top = top;
+          if (top + it.h > it.limit + 0.5) ok = false;
+        });
+        return ok;
+      }
+      // har bir karta (va kartasiz matnlar) uchun o'z kichrayish nisbati: avval hammasi 1, sig'maganlar kamayadi
+      var groups = [], scale = new Map();
+      info.forEach(function (it) { var k = it.card ? it.card : 'slide'; if (groups.indexOf(k) < 0) groups.push(k); scale.set(k, 1); });
+      var sOf = function (it) { return scale.get(it.card ? it.card : 'slide'); };
+      for (var round = 0; round < 12 && !layout(sOf); round++) {
+        groups.forEach(function (g) {
+          var over = info.some(function (it) { return (it.card ? it.card : 'slide') === g && it.top + it.h > it.limit + 0.5; });
+          if (over) scale.set(g, Math.max(0.45, scale.get(g) * 0.92));
+        });
+      }
+      info.forEach(function (it) {
+        var o = it.o;
+        o.__ssFitting = true;
+        try {
+          o.fontSize = it.fs; o._baseFont = it.fs; o.top = it.top;
+          o._boxH = Math.max(24, Math.min(it.h, Math.max(24, it.limit - it.top)));
+          o.initDimensions(); o.height = Math.max(o.height, o._boxH);
+        } finally { o.__ssFitting = false; }
+        o.initDimensions(); o.setCoords && o.setCoords();
+        delete o.__aiTop; delete o.__aiFont;
+      });
+    } catch (e) { console.warn('v101 flowText:', e); }
+  }
+  window.SSFlowText = flowText;
 
   (function wrapCardFit() {
     var tries = 0;
