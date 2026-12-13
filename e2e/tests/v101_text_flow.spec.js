@@ -1,0 +1,52 @@
+// v101: AI slides — text never lies over text (phone size). Before, a card with two headings and two paragraphs got
+// «Galen» pushed under its own paragraph and fonts of 26 px next to 14 px (js/23_v36_fixes.js SSFlowText).
+const { test, expect } = require('@playwright/test');
+const { openEditor } = require('./helpers');
+test.use({ viewport: { width: 390, height: 844 }, isMobile: true });
+test('AI card and stacked bullets: no overlapping text, one font scale per card', async ({ page }) => {
+  await openEditor(page);
+  const r = await page.evaluate(async () => {
+    const long = "Tarixni bilish — kelajakni qurishning asosi. Stomatologiya qadimgi davrdan boshlab rivojlangan va bugungi zamonaviy tibbiyotning muhim qismiga aylangan. ";
+    const layouts = {
+      stacked: [
+        { type: 'text', text: 'Xulosa', left: 60, top: 40, width: 840, fontSize: 44, fontWeight: 'bold', fontFamily: 'Times New Roman' },
+        { type: 'text', text: '• ' + long, left: 60, top: 130, width: 840, fontSize: 24, fontFamily: 'Times New Roman' },
+        { type: 'text', text: '• ' + long, left: 60, top: 220, width: 840, fontSize: 24, fontFamily: 'Times New Roman' },
+        { type: 'text', text: '• ' + long + long, left: 60, top: 310, width: 840, fontSize: 24, fontFamily: 'Times New Roman' },
+        { type: 'text', text: 'Tarixni bilish — kelajak kaliti', left: 60, top: 460, width: 840, fontSize: 26, fontStyle: 'italic', fontFamily: 'Georgia' },
+      ],
+      card: [
+        { type: 'rect', left: 40, top: 150, width: 440, height: 340, fill: '#fff' },
+        { type: 'text', text: 'Gippokrat (mil. avv. V–IV asr)', left: 60, top: 170, width: 400, fontSize: 26, fontWeight: 'bold', fontFamily: 'Times New Roman' },
+        { type: 'text', text: long, left: 60, top: 215, width: 400, fontSize: 22, fontFamily: 'Arial' },
+        { type: 'text', text: 'Galen (mil. avv. II asr)', left: 60, top: 330, width: 400, fontSize: 26, fontWeight: 'bold', fontFamily: 'Times New Roman' },
+        { type: 'text', text: long, left: 60, top: 375, width: 400, fontSize: 22, fontFamily: 'Arial' },
+      ],
+    };
+    const out = {};
+    for (const k in layouts) {
+      const cv = await createFabricCanvasFromElements(JSON.parse(JSON.stringify(layouts[k])), '#fff');
+      const t = cv.getObjects().filter(o => o.type === 'textbox');
+      const rows = t.map(o => ({ txt: o.text.slice(0, 12), top: Math.round(o.top), boxH: Math.round(o._boxH || 0), h: Math.round(o.height), textH: Math.round(o.calcTextHeight()), fs: o.fontSize, base: o._baseFont }));
+      const bad = [];
+      for (let i = 0; i < t.length; i++) for (let j = i + 1; j < t.length; j++) {
+        const a = t[i], b = t[j];
+        const ah = Math.min(a.calcTextHeight(), a.height), bh = Math.min(b.calcTextHeight(), b.height);
+        const ox = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left);
+        const oy = Math.min(a.top + ah, b.top + bh) - Math.max(a.top, b.top);
+        if (ox > 3 && oy > 3) bad.push(i + '-' + j + ':' + Math.round(oy));
+      }
+      out[k] = { rows, bad };
+    }
+    return out;
+  });
+  expect(r.stacked.bad).toEqual([]);
+  expect(r.card.bad).toEqual([]);
+  expect(r.stacked.rows.map(x => x.fs)).toEqual([44, 24, 24, 24, 26]);          // enough room: the AI's sizes are kept
+  const c = r.card.rows;
+  expect(c.map(x => x.txt.slice(0, 5))).toEqual(['Gippo', 'Tarix', 'Galen', 'Tarix']);   // order kept
+  expect(c[0].fs).toBe(c[2].fs); expect(c[1].fs).toBe(c[3].fs);                  // same scale in the card
+  expect(c[1].fs).toBeGreaterThanOrEqual(15);
+  for (let i = 1; i < c.length; i++) expect(c[i].top).toBeGreaterThanOrEqual(c[i - 1].top + c[i - 1].textH);
+  expect(c[3].top + c[3].textH).toBeLessThanOrEqual(490);                        // inside the card
+});

@@ -1979,6 +1979,7 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
               fabEl.set({ imageNumber: el.imageNumber });
             } catch (e) {}
           }
+          if (fabEl.type === 'textbox' && el && typeof el.top === 'number') { fabEl.__aiTop = el.top; fabEl.__aiFont = fabEl.fontSize; }   // v101: SSFlowText
           tempCanvas.add(fabEl);
         }
       }
@@ -1989,6 +1990,7 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
           window.CardFit.fit(tempCanvas);   // 2-o'tish: birinchi o'tishda surilgan elementlar yana tekshiriladi
         }
       } catch (e) { console.warn('CardFit:', e); }
+      try { if (window.SSFlowText) window.SSFlowText(tempCanvas); } catch (e) { console.warn('SSFlowText:', e); }   // v101: no text over text
       tempCanvas.renderAll();
       return tempCanvas;
     }
