@@ -1980,6 +1980,7 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
             } catch (e) {}
           }
           if (fabEl.type === 'textbox' && el && typeof el.top === 'number') { fabEl.__aiTop = el.top; fabEl.__aiFont = fabEl.fontSize; }   // v101: SSFlowText
+          else if (el && typeof el.top === 'number') fabEl.__aiTop0 = el.top;   // v101: a ✓ / icon moves with its text
           tempCanvas.add(fabEl);
         }
       }

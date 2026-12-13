@@ -23,6 +23,13 @@ test('AI card and stacked bullets: no overlapping text, one font scale per card'
         { type: 'text', text: long, left: 60, top: 375, width: 400, fontSize: 22, fontFamily: 'Arial' },
       ],
     };
+    const b = 'Karies va pulpitni erta aniqlash tish to\'qimalar tuzilishini bilishdan boshlanadi va davom etadi.';
+    layouts.checks = [{ type: 'rect', left: 40, top: 120, width: 440, height: 400, fill: '#fff' },
+      { type: 'text', text: 'Nega bu bilim kerak?', left: 60, top: 140, width: 400, fontSize: 26, fontWeight: 'bold', fontFamily: 'Arial' }];
+    [190, 250, 310, 370].forEach((t) => {
+      layouts.checks.push({ type: 'rect', left: 60, top: t + 4, width: 22, height: 22, fill: '#0aa' });
+      layouts.checks.push({ type: 'text', text: b, left: 96, top: t, width: 364, fontSize: 22, fontFamily: 'Arial' });
+    });
     const out = {};
     for (const k in layouts) {
       const cv = await createFabricCanvasFromElements(JSON.parse(JSON.stringify(layouts[k])), '#fff');
@@ -36,7 +43,8 @@ test('AI card and stacked bullets: no overlapping text, one font scale per card'
         const oy = Math.min(a.top + ah, b.top + bh) - Math.max(a.top, b.top);
         if (ox > 3 && oy > 3) bad.push(i + '-' + j + ':' + Math.round(oy));
       }
-      out[k] = { rows, bad };
+      const marks = cv.getObjects().filter(o => o.type === 'rect' && o.width < 40).map(o => Math.round(o.top));
+      out[k] = { rows, bad, marks };
     }
     return out;
   });
@@ -49,4 +57,8 @@ test('AI card and stacked bullets: no overlapping text, one font scale per card'
   expect(c[1].fs).toBeGreaterThanOrEqual(15);
   for (let i = 1; i < c.length; i++) expect(c[i].top).toBeGreaterThanOrEqual(c[i - 1].top + c[i - 1].textH);
   expect(c[3].top + c[3].textH).toBeLessThanOrEqual(490);                        // inside the card
+  // every ✓ stays at the first line of its own text (before, the texts moved down and the ✓ stayed on top of them)
+  const k = r.checks, items = k.rows.slice(1);
+  expect(k.bad).toEqual([]);
+  k.marks.forEach((m, i) => { expect(m).toBeGreaterThanOrEqual(items[i].top - 2); expect(m).toBeLessThan(items[i].top + 20); });
 });

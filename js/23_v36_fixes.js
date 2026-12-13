@@ -330,6 +330,20 @@
         return { o: o, l: l, r: l + w, w: w, t0: t0, font: font, card: cardObj, limit: limit, fixedAbove: above.length ? Math.max.apply(null, above) : -1 };
       });
       info.sort(function (a, b) { return a.t0 - b.t0 || a.l - b.l; });
+      // ✓ / raqam / ikonka: matn boshidagi kichik belgi o'sha matn bilan birga suriladi (avval joyida qolib matn ustiga chiqardi)
+      var marks = [];
+      objs.forEach(function (m) {
+        if (m.__aiTop0 == null || isAnyText(m) || texts.indexOf(m) >= 0) return;
+        var mb = box(m); if (mb.w > 72 || mb.h > 72) return;
+        var my = m.__aiTop0 + mb.h / 2, mx = mb.l + mb.w / 2, best = null, bd = 1e9;
+        info.forEach(function (it) {
+          var line = it.font * 1.4;
+          if (my < it.t0 - 14 || my > it.t0 + line + 14) return;
+          if (mx > it.l + 16 || mx < it.l - 140) return;
+          var d = Math.abs(my - (it.t0 + line / 2)); if (d < bd) { bd = d; best = it; }
+        });
+        if (best) marks.push({ m: m, it: best, dy: m.__aiTop0 - best.t0 });
+      });
       function heightAt(it, fs) {
         var o = it.o, keep = o._boxH;
         o.__ssFitting = true;
@@ -372,6 +386,11 @@
         o.initDimensions(); o.setCoords && o.setCoords();
         delete o.__aiTop; delete o.__aiFont;
       });
+      marks.forEach(function (k) {
+        var sc = k.it.fs / (k.it.font || k.it.fs);
+        k.m.top = k.it.top + k.dy * sc; k.m.setCoords && k.m.setCoords();
+      });
+      objs.forEach(function (o) { delete o.__aiTop0; });
     } catch (e) { console.warn('v101 flowText:', e); }
   }
   window.SSFlowText = flowText;

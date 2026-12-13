@@ -120,7 +120,28 @@ def used_count(key: str) -> int:
         return len(p["used"]) if p else 0
 
 
-def unused(key: str, kind: Optional[str] = None, limit: int = PROMPT_ITEMS, exclude: Iterable[str] = ()) -> List[Dict[str, Any]]:
+def mark_seen(key: str, results: Iterable[Any]) -> int:
+    """v101: what the picture model said about a found picture is kept in the pool (seen text, fits False)."""
+    if not key:
+        return 0
+    n = 0
+    with _lock:
+        p = _pools.get(key)
+        if not p:
+            return 0
+        for r in results or []:
+            if not isinstance(r, dict) or not (r.get("seen") or r.get("fits") is False):
+                continue
+            it = p["items"].get(norm_url(r.get("url")))
+            if it is not None:
+                it["seen"] = str(r.get("seen") or "")[:160]
+                if r.get("fits") is False:
+                    it["fits"] = False
+                n += 1
+    return n
+
+
+def unused(key: str, kind: Optional[str] = None, limit: int = PROMPT_ITEMS, exclude: Iterable[str] = (), seen_only: bool = False) -> List[Dict[str, Any]]:
     if not key:
         return []
     ex = {norm_url(u) for u in exclude or []}
@@ -129,7 +150,8 @@ def unused(key: str, kind: Optional[str] = None, limit: int = PROMPT_ITEMS, excl
         if not p:
             return []
         out = [dict(it) for u, it in p["items"].items()
-               if u not in p["used"] and u not in ex and (kind is None or it["kind"] == ("photo" if kind not in ("gif", "video") else kind))]
+               if u not in p["used"] and u not in ex and (kind is None or it["kind"] == ("photo" if kind not in ("gif", "video") else kind))
+               and it.get("fits") is not False and (not seen_only or it.get("seen"))]
     out.reverse()                    # newest first (closest to the current topic)
     return out[:max(0, int(limit))]
 
@@ -207,7 +229,18 @@ def prompt_block(key: str, sanitize=lambda s, n: str(s)[:n]) -> str:
 
 def client_list(key: str, limit: int = 60) -> List[Dict[str, str]]:
     """Compact unused list for the browser's duplicate guard."""
-    return [{"url": it["url"], "kind": it["kind"]} for it in unused(key, None, limit)]
+    return [dict({"url": it["url"], "kind": it["kind"]}, **({"seen": 1} if it.get("seen") else {}))
+            for it in unused(key, None, limit)]
+
+
+def rejected(key: str, limit: int = 200) -> List[str]:
+    """v101: URLs the picture model said do not fit — the browser never puts them on a slide."""
+    with _lock:
+        p = _pools.get(key)
+        if not p:
+            return []
+        out = [u for u, it in p["items"].items() if it.get("fits") is False]
+    return out[-max(0, int(limit)):]
 
 
 def stats(key: str) -> Dict[str, int]:
