@@ -519,6 +519,49 @@ async def _see_found(websocket, client, jobs: list, found_all: list, uid, topic:
               "mismatch": sum(1 for r in top if r.get("fits") is False)})
 
 
+def _deck_topic(deck_state: Any, limit: int = 300) -> str:
+    """v101: what the deck is about — the first texts of its slides (titles). The auto-check turn's prompt is
+    «👁 Avtomatik tekshiruv…», so its search results were judged against THAT text and wrong photos got in."""
+    try:
+        d = json.loads(deck_state) if isinstance(deck_state, str) else deck_state
+    except Exception:
+        return ""
+    pres = d.get("presentation") if isinstance(d, dict) else None
+    if not isinstance(pres, list):
+        return ""
+    out: list = []
+    def first_text(node: Any, depth: int = 0) -> str:
+        if depth > 6:
+            return ""
+        if isinstance(node, dict):
+            for k in ("title", "text"):
+                v = node.get(k)
+                if isinstance(v, str) and len(v.strip()) > 2:
+                    return v
+            node = list(node.values())
+        if isinstance(node, list):
+            for x in node:
+                t_ = first_text(x, depth + 1)
+                if t_:
+                    return t_
+        return ""
+    for sl in pres[:12]:
+        t_ = _re.sub(r"\s+", " ", first_text(sl)).strip()[:70]
+        if t_ and t_ not in out:
+            out.append(t_)
+    return "; ".join(out)[:limit]
+
+
+def _search_topic(prompt: str, data: Dict[str, Any]) -> str:
+    """The topic search results are judged against: the deck itself plus the user's words (not the auto-check text)."""
+    deck = _deck_topic((data or {}).get("deck_state") or (data or {}).get("slide_context"))
+    if (data or {}).get("auto_check"):
+        return ("Presentation slides: " + deck) if deck else ""
+    if deck:
+        return f"{(prompt or '').strip()[:200]} (presentation slides: {deck[:280]})"
+    return prompt or ""
+
+
 def _seen_first(found: list) -> list:
     """Looked-at results that fit come first, clear mismatches are removed, the rest keep their order."""
     if not isinstance(found, list):
@@ -528,8 +571,10 @@ def _seen_first(found: list) -> list:
     looked = [r for r in rows if r.get("seen")]
     if looked and not any(r.get("fits") is not False for r in looked):
         return []          # v100: every picture the model looked at is off-topic -> the rest is no better: none
-    return ([r for r in ok if r.get("best")] + [r for r in ok if r.get("seen") and not r.get("best")]
-            + [r for r in ok if not r.get("seen")])
+    good = [r for r in ok if r.get("best")] + [r for r in ok if r.get("seen") and not r.get("best")]
+    if good:
+        return good        # v101: some looked-at pictures fit -> only those; an unseen one is only "near" the topic
+    return [r for r in ok if not r.get("seen")]
 
 
 def _tool_json(result: dict, limit: int) -> str:
@@ -4023,7 +4068,7 @@ _AUTO_CHECK_NOTE = (
     "\n\n[AUTO-CHECK — the editor sent pictures of the slides YOU just built; this is your own quality check]\n"
     "Read [AI KO'RGAN RASMLAR] slide by slide. Fix ONLY real problems you can see: text cut off or spilling out of its "
     "card, elements overlapping or covering text, a photo that does not show the slide's subject or the deck topic "
-    "(replace it: search_images with concrete English words, or remove it), a stretched / badly cropped photo, "
+    "(replace it: search_images with concrete English words, or remove it), a stretched / badly cropped photo, a photo that is almost black / too dark / blurry (replace it), "
     "unreadable contrast, a half-empty slide, a leftover placeholder. Do NOT rebuild good slides, do NOT reword the "
     "content, do NOT change the theme. Fix each bad slide with one replace_slide (or a small action). If everything "
     "is fine: one short sentence «Slaydlar tekshirildi — hammasi joyida.» and NO actions. Never talk about this check "
@@ -4437,7 +4482,7 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                                 _vis_res[i] = {"error": "Bu xabarda rasm ko'rish limiti tugadi — ko'rganlaringiz bilan davom eting."}
                         _found_all = await _search_batch(websocket, _jobs, client_search=bool(data.get("client_search")),
                                                          n0=t.n_searches - len(_jobs)) if _jobs else []
-                        await _see_found(websocket, client, _jobs, _found_all, uid, prompt)     # v97: the AI SEES its finds
+                        await _see_found(websocket, client, _jobs, _found_all, uid, _search_topic(prompt, data))     # v97/v101: the AI SEES its finds
                         for i, c in enumerate(ordered):
                             if i in _vis_res:
                                 result = _vis_res[i]

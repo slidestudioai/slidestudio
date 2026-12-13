@@ -5,7 +5,8 @@
 // pictures are on screen, then sends the changed slides ONCE to the AI as pictures (sheets of 4) with auto_check:true.
 // The AI fixes only real problems (cut text, overlaps, a wrong / stretched photo, a half-empty slide) or says all is
 // fine. The server makes this check free (once per build) and never chains a second one.
-// Off switch: ssPref.set('auto_check', '0').
+// v101: OFF by default — the first build already sees and picks its pictures; a second pass often made good
+// slides worse. On switch: ssPref.set('auto_check', '1') (tests: window.__ssAutoCheckOn).
 (function () {
   'use strict';
   const TEXT = "👁 Avtomatik tekshiruv — tayyor slaydlar ilova qilindi. Xato bo'lsa tuzat, mavzuga mos kelmagan rasm bo'lsa o'rniga mos rasm qo'y.";
@@ -23,7 +24,7 @@
   const planBusy = () => { try { return !!(window.ssPlanBusy && window.ssPlanBusy()); } catch (e) { return false; } };
   const lazyBusy = () => { try { return !!(window.SSLazyMedia && SSLazyMedia.pending && SSLazyMedia.pending() > 0); } catch (e) { return false; } };
   // off switch: ssPref.set('auto_check', '0') (plain localStorage is locked in index.html) or window.__ssNoAutoCheck
-  const enabled = () => { try { return !window.__ssNoAutoCheck && !(window.ssPref && ssPref.get('auto_check') === '0'); } catch (e) { return true; } };
+  const enabled = () => { try { return !window.__ssNoAutoCheck && (!!window.__ssAutoCheckOn || !!(window.ssPref && ssPref.get('auto_check') === '1')); } catch (e) { return false; } };
   const deck = () => { try { return (typeof slides !== 'undefined' && Array.isArray(slides)) ? slides : []; } catch (e) { return []; } };
 
   function changedSlides() {
