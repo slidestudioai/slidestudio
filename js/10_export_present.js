@@ -350,10 +350,26 @@
       for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
       return out;
     }
-    function ssAppendMetaTrailer(pdfBytes, metaStr) {
+    // v101: the project copy is deflated before base64 (pictures in it are base64 already: base64 of base64 made the
+    // copy 1/3 bigger than the pictures). «z:» marks a deflated copy; old files without it are read as before.
+    async function ssDeflate(u8) {
+      if (typeof CompressionStream === 'undefined') return null;
+      const cs = new Blob([u8]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+      return new Uint8Array(await new Response(cs).arrayBuffer());
+    }
+    async function ssInflate(u8) {
+      const ds = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+      return new Uint8Array(await new Response(ds).arrayBuffer());
+    }
+    async function ssPackMeta(metaStr) {
+      const raw = new TextEncoder().encode(metaStr);
+      try { const z = await ssDeflate(raw); if (z && z.length < raw.length) return 'z:' + ssBytesToB64(z); } catch (e) {}
+      return ssBytesToB64(raw);
+    }
+    function ssAppendMetaTrailer(pdfBytes, metaStr, packed) {
       // %%EOF dan KEYIN yozish ba'zi PDF o'quvchilarda (Adobe, mobil) "fayl buzilgan" xatosini beradi.
       // Meta ni oxirgi %%EOF DAN OLDIN PDF comment sifatida qo'yamiz — struktura to'g'ri qoladi.
-      const b64 = ssBytesToB64(new TextEncoder().encode(metaStr));
+      const b64 = packed || ssBytesToB64(new TextEncoder().encode(metaStr));
       const comment = new TextEncoder().encode('\n% ' + SS_META_BEGIN + b64 + SS_META_END + '\n');
       const eofMark = new TextEncoder().encode('%%EOF');
       let pos = -1;
@@ -417,6 +433,7 @@
           const b = find(u8, begMark, e, true);
           if (b >= 0) {
             const b64 = new TextDecoder('latin1').decode(u8.subarray(b + begMark.length, e));
+            if (b64.slice(0, 2) === 'z:') return await ssInflate(ssB64ToBytes(b64.slice(2)));
             return ssB64ToBytes(b64);
           }
         }
@@ -1045,7 +1062,7 @@
           }
 
           let pdfBytes = await pdfDoc.save({ useObjectStreams: false, addDefaultPage: false, updateFieldAppearances: false });
-          try { pdfBytes = ssAppendMetaTrailer(pdfBytes, metaStr); } catch (e) { console.warn('PDF trailer:', e); }
+          try { pdfBytes = ssAppendMetaTrailer(pdfBytes, metaStr, await ssPackMeta(metaStr)); } catch (e) { console.warn('PDF trailer:', e); }
           const blob = new Blob([pdfBytes], { type: 'application/pdf' });
           downloadBlob(blob, makeSafeFileName(projectTitle || 'presentation', 'pdf'));
           if (!window.__ssTgSendOn) showToast("PDF yuklab olindi (asl ko'rinish + tahrirlash metadata)");
