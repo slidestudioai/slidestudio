@@ -67,6 +67,15 @@
       document.fonts.load = function () { var pr = _dfl.apply(null, arguments); try { pr.then(flushSoon, function () {}); } catch (e) {} return pr; };
       document.fonts.__ssWrapped = true;
     }
+    // v101: kanvas web-shriftni o'zi yuklamaydi. Telefonda Arial/Times New Roman yo'q — o'lchovi bir xil
+    // o'rinbosarlarni (js/fonts/metric.css) darhol yuklaymiz, keyin matn qatorlari qayta hisoblanadi.
+    if (document.fonts && typeof document.fonts.load === 'function') {
+      ['Arial', 'Times New Roman', 'Courier New', 'Georgia'].forEach(function (f) {
+        ['400 ', '700 ', 'italic 400 ', 'italic 700 '].forEach(function (st) {
+          try { document.fonts.load(st + '16px "' + f + '"', 'AaЯя\u02bb').catch(function () {}); } catch (e) {}
+        });
+      });
+    }
     if (window.FontFace && FontFace.prototype && !FontFace.prototype.__ssWrapped) {
       var _ffl = FontFace.prototype.load;
       FontFace.prototype.load = function () { var pr = _ffl.apply(this, arguments); try { pr.then(flushSoon, function () {}); } catch (e) {} return pr; };

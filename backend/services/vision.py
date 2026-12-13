@@ -467,7 +467,11 @@ _SEE_QUESTION = ("These are picture SEARCH RESULTS for presentation slides; the 
                  "In each note say plainly what the picture really shows (the main subject first), whether it is a real "
                  "photo or a drawing / logo / icon / chart / screenshot / text-heavy picture, and any watermark. "
                  "End each note with 'focus: X' — where the main subject is in the frame (left, right, top, bottom or center). "
-                 "In ANSWER list the numbers of pictures that do NOT show what was searched, e.g. 'mismatch: I2, I5'. "
+                 "In ANSWER list the numbers of pictures that do NOT show what was searched, e.g. 'mismatch: I2, I5'; "
+                 "also list as mismatch a picture that is almost black / very dark, blurry, mostly empty or where the "
+                 "subject is too small to see — it looks broken on a slide. "
+                 "Be strict: a picture only NEAR the subject (another person, a generic doctor / building / texture, "
+                 "a different era or place) is a mismatch. "
                  "Then, for every search, the ONE best picture for a professional slide (clear subject, real photo, sharp, "
                  "no watermark or text), e.g. 'best: I1, I6' — skip a search when none of its pictures fits.")
 
@@ -475,7 +479,7 @@ _SEE_QUESTION = ("These are picture SEARCH RESULTS for presentation slides; the 
 def _see_question(topic: str = "") -> str:
     """v98: a picture can match its query and still be off-topic (the AI searched «betta fish» for a collagen deck),
     so the model also checks every picture against what the user asked for."""
-    topic = re.sub(r"\s+", " ", str(topic or "")).strip()[:300]
+    topic = re.sub(r"\s+", " ", str(topic or "")).strip()[:520]
     if not topic:
         return _SEE_QUESTION
     return (_SEE_QUESTION + " The user's request (the presentation topic) is: «" + topic + "». Also list as mismatch "

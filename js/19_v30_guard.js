@@ -57,6 +57,7 @@
     try {
       var tok = (typeof supabaseToken !== 'undefined') ? supabaseToken : null;
       if (!tok || tok === 'dev-token') return null;
+      if (window.Monitoring && Monitoring.isUnlimited && Monitoring.isUnlimited()) return null;   // v101: ∞ = no limit
       if (window.Monitoring && Monitoring.totalCredits) return Monitoring.totalCredits();
     } catch (e) {}
     return null;

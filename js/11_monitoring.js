@@ -51,7 +51,12 @@
     let c = (typeof _state.cap_units === 'number' && _state.cap_units > 0) ? _state.cap_units : ((_state.paid_credits | 0) > 0 ? t : FREE_UNITS);
     return Math.max(1, c, t);
   }
-  function totalCredits() { return Math.floor(totalUnits() / MODES.fast.page_units); }   // moslik: Tez-varaq (butun)
+  function rawCredits() { return Math.floor(totalUnits() / MODES.fast.page_units); }   // moslik: Tez-varaq (butun)
+  // v101: an unlimited (VIP / admin) account has no page limit. Before, the pages under the ∞ (e.g. 10) were used as
+  // the limit: the AI was told «FOYDALANUVCHI BALANSI: 10 ta varaq qoldi» and the 11th new slide was dropped with
+  // «Balans tugadi». Callers that limit or report the balance get «no limit» now.
+  function isUnlimited() { return !!_state.unlimited; }
+  function totalCredits() { return isUnlimited() ? 1e9 : rawCredits(); }
 
   function formatReset(sec) {
     sec = Math.max(0, sec | 0);
@@ -236,7 +241,7 @@
       } catch (_) {}
     }
     if (typeof userStats !== 'undefined') {
-      userStats.slide_credits = totalCredits();
+      userStats.slide_credits = rawCredits();
       userStats.total_tokens = _state.total_tokens;
     }
     renderUI();
@@ -384,7 +389,7 @@
   }
 
   function getState() {
-    return Object.assign({}, _state, { total: totalCredits() });
+    return Object.assign({}, _state, { total: rawCredits() });
   }
 
   try {
@@ -417,6 +422,7 @@
     handlePaymentReturn: handlePaymentReturn,
     getState: getState,
     totalCredits: totalCredits,
+    isUnlimited: isUnlimited,
     totalUnits: totalUnits,
     modes: function () { return MODES; },      // AI «ko'zi»: picture price for the 👁 picker
     FREE_UNITS: FREE_UNITS,

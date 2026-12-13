@@ -53,7 +53,7 @@ def test_results_are_seen_and_a_clear_mismatch_is_marked():
     assert n == 3 and len(client.calls) == 1                       # ONE call for all results
     assert "Registan" in res[0]["seen"] and res[1].get("fits") is False and "seen" not in res[3]
     ordered = main._seen_first(res)
-    assert [r["url"] for r in ordered] == ["https://x/a", "https://x/c", "https://x/d"]   # the logo is gone
+    assert [r["url"] for r in ordered] == ["https://x/a", "https://x/c"]   # the logo is gone; v101: unseen "d" too
 
 
 def test_the_same_picture_is_not_looked_at_twice():

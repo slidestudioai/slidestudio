@@ -473,9 +473,32 @@ def plan_active(user: Optional[dict]) -> str:
             return "vip"
     return "free"
 
+def _env_set(*names: str) -> set:
+    out = set()
+    for n in names:
+        for x in str(_os.environ.get(n) or "").split(","):
+            x = x.strip().lower()
+            if x:
+                out.add(x)
+    return out
+
+
+def is_admin_user(user: Optional[dict]) -> bool:
+    """v101: an admin (ADMIN_EMAILS / ADMIN_TG_IDS) is always unlimited — before, only the «unlimited» flag in the
+    admin panel counted, so an admin account without it (e.g. the Telegram one, tg<ID>@t.me) ran out of pages."""
+    email = str((user or {}).get("email") or "").strip().lower()
+    if not email:
+        return False
+    if email in _env_set("ADMIN_EMAILS"):
+        return True
+    m = re.match(r"^tg(\d+)@t\.me$", email)
+    return bool(m) and m.group(1) in _env_set("ADMIN_TG_IDS", "ADMIN_TELEGRAM_IDS", "ADMIN_TELEGRAM_ID")
+
+
 def is_unlimited(user: Optional[dict]) -> bool:
     user = user or {}
-    return bool(user.get("unlimited")) or bool(user.get("vip")) or plan_active(user) == "vip"
+    return (bool(user.get("unlimited")) or bool(user.get("vip")) or plan_active(user) == "vip"
+            or is_admin_user(user))
 
 def is_ad_free(user: Optional[dict]) -> bool:
     return is_unlimited(user)

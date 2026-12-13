@@ -92,6 +92,7 @@
         : '';
       const _balLeft = (function () {
         try {
+          if (window.Monitoring && Monitoring.isUnlimited && Monitoring.isUnlimited()) return null;   // v101: ∞ — no balance line for the AI
           if (window.Monitoring && typeof Monitoring.totalCredits === 'function') return Monitoring.totalCredits();
         } catch (e) {}
         return null;

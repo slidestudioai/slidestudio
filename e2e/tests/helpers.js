@@ -30,6 +30,7 @@ async function openEditor(page, url = '/', opts) {
   // v100: the AI's own after-build check (js/62_auto_check.js) sends one more turn; it is off in the tests unless
   // a test turns it on (openEditor(page, url, { autoCheck: true }))
   if (!(opts && opts.autoCheck)) await page.addInitScript(() => { window.__ssNoAutoCheck = true; });
+  else await page.addInitScript(() => { window.__ssAutoCheckOn = true; });
   await page.goto(url);
   await page.waitForFunction(() => typeof canvas !== 'undefined' && canvas && Array.isArray(slides) && slides.length > 0, null, { timeout: 30_000 });
   // ilova to'liq ishga tushishini kutamiz (thumbnail, sidebar, shriftlar)
