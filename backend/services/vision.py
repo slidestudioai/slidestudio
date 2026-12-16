@@ -22,6 +22,7 @@ import base64
 import hashlib
 import io
 import os
+import json
 import re
 import time
 from collections import OrderedDict
@@ -253,6 +254,9 @@ _SYS = (
     "I<n> :: <note>\n"
     "The note (max 45 words, in English) says: main subject; any readable text (short, verbatim); main colours; "
     "for slides also the layout and visible problems (overlapping or cut text, empty areas, low contrast, wrong picture).\n"
+    "For an uploaded PHOTO of a page, book, document, board or screen, end its note with the picture areas inside it "
+    "(illustrations, photos, drawings, diagrams, maps, charts): 'pics: x1 y1 x2 y2' in percent of the photo's width and "
+    "height (0-100, the tight box of each area, several separated by ';'), or 'pics: none' when it holds only text.\n"
     "A picture can be a SHEET: several slides in one grid; above each slide is a dark band that says «Slide N». For a "
     "sheet write the note as one short sentence per slide: \"S3: ...; S4: ...\" (max 30 words per slide).\n"
     "The «Slide N» bands, the grey gaps between cells and small picture-number tags (like #3) are labels added by the "
@@ -281,9 +285,43 @@ def parse_reply(text: str, n: int) -> Tuple[Dict[int, str], str]:
             continue
         i = int(mm.group(1))
         if 1 <= i <= n and i not in notes:
-            notes[i] = " ".join(mm.group(2).split())[:VISION_NOTE_MAX]
+            notes[i] = _crop_hints(" ".join(mm.group(2).split()))[:VISION_NOTE_MAX + 220]
     ans = "\n".join(" ".join(ln.split()) for ln in ans.splitlines() if ln.strip())     # OCR keeps its lines
     return notes, ans[:VISION_ANSWER_MAX]
+
+
+_PICS_RE = re.compile(r"\bpics?\s*:\s*(none|[\d\s.,;%x\-]+)", re.I)
+
+
+def _crop_hints(note: str) -> str:
+    """v101: «pics: 8 30 92 70» -> a ready crop for the editor; «pics: none» -> text-only page (type its text)."""
+    m = _PICS_RE.search(note or "")
+    if not m:
+        return note
+    body = m.group(1).strip()
+    if body.lower() == "none":
+        hint = "TEXT ONLY — no picture inside: do not place this photo, type its text as text boxes"
+    else:
+        crops = []
+        for part in re.split(r";", body):
+            nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", part)][:4]
+            if len(nums) < 4:
+                continue
+            x1, y1, x2, y2 = (max(0.0, min(100.0, v)) for v in nums)
+            if x2 < x1:
+                x1, x2 = x2, x1
+            if y2 < y1:
+                y1, y2 = y2, y1
+            if x2 - x1 < 5 or y2 - y1 < 5:
+                continue
+            pad = 1.0                                  # the model's box is a little tight: keep the picture's edge
+            c = {"left": round(max(0, x1 - pad)), "top": round(max(0, y1 - pad)),
+                 "right": round(max(0, 100 - x2 - pad)), "bottom": round(max(0, 100 - y2 - pad))}
+            crops.append(json.dumps(c, separators=(",", ":")))
+        if not crops:
+            return note
+        hint = "picture areas — to cut one out use \"crop\":" + " or ".join(crops[:4])
+    return (note[:m.start()].rstrip(" ;,.") + ". " + hint).strip()
 
 
 class Item:

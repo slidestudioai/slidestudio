@@ -1724,7 +1724,7 @@
             if (el.circle === true && okRound) MediaFx.setRadius(obj, 50);
             else if (rad != null && okRound) MediaFx.setRadius(obj, rad);
             const cr = el.crop;
-            if (cr && typeof cr === 'object') MediaFx.setCrop(obj, [(+cr.left || 0) / 100, (+cr.top || 0) / 100, (+cr.right || 0) / 100, (+cr.bottom || 0) / 100]);
+            if (cr && typeof cr === 'object' && !obj._ssCropDone) MediaFx.setCrop(obj, [(+cr.left || 0) / 100, (+cr.top || 0) / 100, (+cr.right || 0) / 100, (+cr.bottom || 0) / 100]);
           }
         } catch (e) { console.warn('MediaFx parse:', e); }
       }

@@ -253,7 +253,9 @@
             if (o.charSpacing) entry.charSpacing = o.charSpacing;
             if (o.textBackgroundColor) entry.textBackgroundColor = o.textBackgroundColor;
           }
-          if (isImg && typeof o.src === 'string' && /^https?:/i.test(o.src)) entry.src = o.src.slice(0, 160);
+          // v101: the real address of a picture (a proxied one keeps it in ssSrcUrl; src is then data:…). Never cut:
+          // a cut URL made the AI's rebuilt slide load nothing and another picture took its place.
+          if (isImg) { const _u = (typeof o.ssSrcUrl === 'string' && /^https?:/i.test(o.ssSrcUrl)) ? o.ssSrcUrl : ((typeof o.src === 'string' && /^https?:/i.test(o.src)) ? o.src : ''); if (_u && _u.length <= 700) entry.src = _u; }
           if (isGif && typeof o.gifUrl === 'string' && /^https?:/i.test(o.gifUrl)) entry.src = o.gifUrl.slice(0, 160);
           if (isImg && o.imageNumber != null) entry.imageNumber = o.imageNumber;
           if (o.type === 'embedVideo' || o.isEmbed) { entry.type = 'video'; entry.url = o.embedUrl || ''; }
