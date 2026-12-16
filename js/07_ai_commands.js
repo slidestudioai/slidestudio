@@ -1,14 +1,41 @@
 // v100: fill a box with a picture like a designer does — no stretching. cover = fill and crop the edges around the
 // subject («focus»: center | top | bottom | left | right | {x,y} 0..1); contain = whole picture, centred in the box.
+// v101: crop = percent cut from each side {left,top,right,bottom} (or [l,t,r,b] 0..100 / {x,y,w,h} percent box).
+// Returns the region of the natural picture and the scale that fits it into boxW x boxH (contain: all of the
+// region, centred; cover: fills the box). null = no crop.
+window.ssCropBox = function (nw, nh, crop, boxW, boxH, mode) {
+  if (!crop || typeof crop !== 'object' || !(nw > 0) || !(nh > 0)) return null;
+  let l, t, r, b;
+  if (Array.isArray(crop)) { l = +crop[0]; t = +crop[1]; r = +crop[2]; b = +crop[3]; }
+  else if (crop.w != null || crop.width != null) {
+    l = +crop.x || 0; t = +crop.y || 0; r = 100 - l - (+(crop.w != null ? crop.w : crop.width) || 0); b = 100 - t - (+(crop.h != null ? crop.h : crop.height) || 0);
+  } else { l = +crop.left || 0; t = +crop.top || 0; r = +crop.right || 0; b = +crop.bottom || 0; }
+  const cl = function (v) { return Math.max(0, Math.min(95, isFinite(v) ? v : 0)); };
+  l = cl(l); t = cl(t); r = cl(r); b = cl(b);
+  if (l + r > 95) { const k = 95 / (l + r); l *= k; r *= k; }
+  if (t + b > 95) { const k = 95 / (t + b); t *= k; b *= k; }
+  if (!(l || t || r || b)) return null;
+  const cx = nw * l / 100, cy = nh * t / 100, cw = nw * (1 - (l + r) / 100), ch = nh * (1 - (t + b) / 100);
+  if (!(boxW > 0) || !(boxH > 0)) { boxW = Math.min(400, cw); boxH = boxW * ch / cw; }
+  if (mode === 'cover') {
+    const s = Math.max(boxW / cw, boxH / ch), w2 = boxW / s, h2 = boxH / s;
+    return { cropX: cx + (cw - w2) / 2, cropY: cy + (ch - h2) / 2, width: w2, height: h2, scale: s, shift: { x: 0, y: 0 } };
+  }
+  const s = Math.min(boxW / cw, boxH / ch);
+  return { cropX: cx, cropY: cy, width: cw, height: ch, scale: s, shift: { x: (boxW - cw * s) / 2, y: (boxH - ch * s) / 2 } };
+};
 window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
   if (!img || img.type !== 'image' || !(boxW > 0) || !(boxH > 0)) return false;
   mode = String(mode || 'cover').toLowerCase();
   if (mode === 'stretch' || mode === 'fill') return false;
-  if (cropPct && typeof cropPct === 'object') return false;           // an explicit crop of its own wins
   const elx = img.getElement && img.getElement();
   const nw = (elx && (elx.naturalWidth || elx.width)) || img.width, nh = (elx && (elx.naturalHeight || elx.height)) || img.height;
   if (!(nw > 0) || !(nh > 0)) return false;
   img._ssShift = { x: 0, y: 0 };
+  // v101: an explicit crop (a picture cut out of a photographed book page) — the region is cut from the ORIGINAL
+  // picture, then fitted into the box keeping its shape. Before, the whole photo was stretched to the box first.
+  const cb = window.ssCropBox(nw, nh, cropPct, boxW, boxH, 'contain');
+  if (cb) { img.set({ cropX: cb.cropX, cropY: cb.cropY, width: cb.width, height: cb.height, scaleX: cb.scale, scaleY: cb.scale }); img._ssShift = cb.shift; img._ssCropDone = true; return true; }
   if (Math.abs((nw / nh) / (boxW / boxH) - 1) < 0.03) {                // same shape: nothing to crop
     img.set({ cropX: 0, cropY: 0, width: nw, height: nh, scaleX: boxW / nw, scaleY: boxH / nh });
     return true;
@@ -1902,7 +1929,46 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
       return list;
     }
     window.ssFixCardLayout = ssFixCardLayout;
+    // v101: when the AI rewrites a slide for another reason (text, colours, layout) it keeps a picture by its
+    // imageNumber, often without the URL (the deck map gave none for proxied pictures, or cut it at 160 chars).
+    // Before, such a picture was dropped or its broken URL failed and another picture took its place — «the
+    // pictures change when I edit something else». Now the picture already in the deck (or the user's upload) is used.
+    function ssKeepKnownPictures(list) {
+      const target = typeof window._ssBuildTargetIdx === 'number' ? window._ssBuildTargetIdx : undefined;
+      const deckUrl = function (o) { return o && (o.ssSrcUrl || o.gifUrl || o.src) || ''; };
+      let deckObjs = null;
+      const allDeck = function () {
+        if (deckObjs) return deckObjs;
+        deckObjs = [];
+        (slides || []).forEach(function (sl) { try { (JSON.parse(sl.json || '{}').objects || []).forEach(function (o) { if (o && o.type === 'image') deckObjs.push(o); }); } catch (e) {} });
+        return deckObjs;
+      };
+      return list.map(function (el) {
+        if (!el || el.type !== 'image' || el.isGif || el.isVideo) return el;
+        const src = typeof el.src === 'string' ? el.src.trim() : '';
+        const okSrc = /^data:image\//i.test(src) || (/^https?:\/\/\S+$/i.test(src) && src.length > 12);
+        let o = null;
+        if (el.imageNumber != null && typeof findObjectByImageNumber === 'function') {
+          const f = findObjectByImageNumber(el.imageNumber, target);
+          o = f && f.obj && f.obj.type === 'image' ? f.obj : null;
+          if (!o) {     // the user's own upload with that number, not placed yet
+            const n = el.imageNumber, st = [].concat(typeof pendingImagesStore !== 'undefined' ? pendingImagesStore || [] : [], typeof uploadedImagesStore !== 'undefined' ? uploadedImagesStore || [] : [], typeof bottomAiImages !== 'undefined' ? bottomAiImages || [] : [])
+              .find(function (i) { return i && (i.globalNum === n || i.number === n) && (i.base64 || i.src); });
+            if (st && !okSrc) return Object.assign({}, el, { src: st.base64 || st.src });
+          }
+        }
+        if (!o && /^https?:\/\//i.test(src) && src.length >= 40) {      // a URL cut short: the deck has the full one
+          o = allDeck().find(function (x) { const u = deckUrl(x); return u.length > src.length && u.indexOf(src) === 0; }) || null;
+        }
+        if (!o) return el;
+        const known = deckUrl(o);
+        if (okSrc && src !== known && !(known.indexOf(src) === 0 && src.length < known.length)) return el;   // the AI chose another picture on purpose
+        return Object.assign({}, el, { src: o.src, ssSrcUrl: o.ssSrcUrl || (/^https?:/i.test(o.src || '') ? o.src : undefined) });
+      });
+    }
+    window.ssKeepKnownPictures = ssKeepKnownPictures;
     async function createFabricCanvasFromElements(elements = [], background = '#ffffff') {
+      try { if (Array.isArray(elements)) elements = ssKeepKnownPictures(elements); } catch (e) { console.warn('ssKeepKnownPictures:', e); }
       try { if (Array.isArray(elements)) elements = ssFixCardLayout(elements); } catch (e) { console.warn('ssFixCardLayout:', e); }
       // one image URL only once per presentation (server session pool gives an unused replacement)
       try { if (window.SSLazyMedia && Array.isArray(elements)) elements = window.SSLazyMedia.dedupeElements(elements); } catch (e) {}
@@ -2301,6 +2367,10 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
             if (hasScale) {
               sx = el.scaleX;
               sy = el.scaleY;
+              // v101: an element that is already a cut-out (place_image with crop): keep the cut region
+              if ((+el.cropX > 0 || +el.cropY > 0 || (el.width && el.width < nw - 1) || (el.height && el.height < nh - 1)) && el.width > 0 && el.height > 0) {
+                loadedImg.set({ cropX: +el.cropX || 0, cropY: +el.cropY || 0, width: Math.min(el.width, nw), height: Math.min(el.height, nh) });
+              }
             } else {
 
               const dispW = el.width || 200;
@@ -2331,6 +2401,7 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
             });
             try { loadedImg.setCoords(); } catch (e) {}
             if (isHttpUrl) { try { loadedImg.ssSrcUrl = el.ssSrcUrl || el.src; loadedImg.set('ssSrcUrl', loadedImg.ssSrcUrl); } catch (e) {} }
+            else if (typeof el.ssSrcUrl === 'string' && /^https?:/i.test(el.ssSrcUrl)) { try { loadedImg.ssSrcUrl = el.ssSrcUrl; loadedImg.set('ssSrcUrl', el.ssSrcUrl); } catch (e) {} }   // v101: a kept picture keeps its address
             loadedImg.dirty = true;
             if (el._oid != null) { loadedImg._oid = el._oid; loadedImg.set('_oid', el._oid); }
             ensureObjectId(loadedImg);

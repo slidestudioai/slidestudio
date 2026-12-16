@@ -454,6 +454,33 @@
           if (!img || !img.width) return resolve(null);
           const nw = img.width || 1;
           const nh = img.height || 1;
+          // v101: «cut the picture out of this book page»: crop {left,top,right,bottom} % of the original photo;
+          // the cut part keeps its shape (a box from the AI is filled «contain», never stretched)
+          const cb = (cmd && cmd.crop && window.ssCropBox) ? window.ssCropBox(nw, nh, cmd.crop, cmd.width, cmd.height, cmd.fit === 'cover' ? 'cover' : 'contain') : null;
+          if (cb) {
+            let s = cb.scale;
+            const maxW2 = 900, maxH2 = 500;
+            s = Math.min(s, maxW2 / cb.width, maxH2 / cb.height);
+            return resolve({
+              type: 'image', src: safeUrl,
+              left: (cmd.left ?? 60) + (cmd.width && cmd.height ? cb.shift.x : 0), top: (cmd.top ?? 60) + (cmd.width && cmd.height ? cb.shift.y : 0),
+              cropX: cb.cropX, cropY: cb.cropY, width: cb.width, height: cb.height,
+              scaleX: s, scaleY: s, _oid: oid,
+            });
+          }
+          if (cmd.width && cmd.height && !cmd.stretch) {          // v101: both sides given -> fill the box without stretching
+            const s = Math.max(cmd.width / nw, cmd.height / nh), w2 = cmd.width / s, h2 = cmd.height / s;
+            if (Math.abs((nw / nh) / (cmd.width / cmd.height) - 1) >= 0.03) {
+              const contain = cmd.fit === 'contain';
+              if (contain) {
+                const k = Math.min(cmd.width / nw, cmd.height / nh);
+                return resolve({ type: 'image', src: safeUrl, left: (cmd.left ?? 60) + (cmd.width - nw * k) / 2, top: (cmd.top ?? 60) + (cmd.height - nh * k) / 2,
+                  width: nw, height: nh, scaleX: k, scaleY: k, _oid: oid });
+              }
+              return resolve({ type: 'image', src: safeUrl, left: cmd.left ?? 60, top: cmd.top ?? 60,
+                cropX: (nw - w2) / 2, cropY: (nh - h2) * 0.42, width: w2, height: h2, scaleX: s, scaleY: s, _oid: oid });
+            }
+          }
           let w = cmd.width || (nw > 400 ? 400 : nw);
           let h = cmd.height || Math.round(w * (nh / nw));
           const maxW = 900, maxH = 500;

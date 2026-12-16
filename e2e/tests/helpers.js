@@ -29,6 +29,7 @@ async function openEditor(page, url = '/', opts) {
   }
   // v100: the AI's own after-build check (js/62_auto_check.js) sends one more turn; it is off in the tests unless
   // a test turns it on (openEditor(page, url, { autoCheck: true }))
+  if (!(opts && opts.dupGuard)) await page.addInitScript(() => { window.__ssNoDupGuard = true; });
   if (!(opts && opts.autoCheck)) await page.addInitScript(() => { window.__ssNoAutoCheck = true; });
   else await page.addInitScript(() => { window.__ssAutoCheckOn = true; });
   await page.goto(url);
