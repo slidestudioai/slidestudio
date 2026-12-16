@@ -63,6 +63,21 @@ try { if (typeof fabric !== 'undefined' && fabric.Object) fabric.Object.NUM_FRAC
     function isSocketReady() {
       return !!(socket && socket.readyState === WebSocket.OPEN);
     }
+    // v101: a new presentation starts a new picture pool (server pool + the browser's copy and its rejected list)
+    // v101: reset_deck inside an answer: this answer's own search results stay, the earlier decks' ones go; the next
+    // message starts a new pool
+    window.ssDropOldPictures = function () {
+      const old = window._ssPoolOld;
+      window._ssPoolDropOld = true;
+      window._ssPoolRotateNext = true;
+      if (old && Array.isArray(window._ssImagePool)) window._ssImagePool = window._ssImagePool.filter(function (x) { return !(x && old.has(x.url)); });
+    };
+    window.ssNewPicturePool = function () {
+      if (!(window._ssImagePool && window._ssImagePool.length) && !(window._ssRejected && window._ssRejected.size) && window._ssPoolEpoch) return;
+      window._ssPoolEpoch = Date.now().toString(36);
+      window._ssImagePool = [];
+      window._ssRejected = new Set();
+    };
     function sendOverSocket(payload) {
       try { if (payload && typeof payload === 'object' && payload.type !== 'search_result') payload.client_search = true; } catch (e) {}
       // Audit H5: every AI turn gets an id, so a turn cut by a network drop can be resumed after reconnect
@@ -75,8 +90,17 @@ try { if (typeof fabric !== 'undefined' && fabric.Object) fabric.Object.NUM_FRAC
           window._ssAiReq = { id: payload.request_id, at: Date.now() };
           // session image pool: one pool per presentation; the server must know which URLs the slides already use
           if (!window._ssDeckSession) window._ssDeckSession = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+          // v101: an empty deck = a new presentation -> a new picture pool (before, a Toyota deck's pictures were
+          // offered to the next deck about protozoa in the same page and filled its failed pictures)
+          try {
+            if ((window._ssPoolRotateNext || (window.ssIsPristineDeck && window.ssIsPristineDeck())) && window.ssNewPicturePool) window.ssNewPicturePool();
+            window._ssPoolRotateNext = false;
+            window._ssPoolDropOld = false;
+            window._ssPoolOld = new Set((window._ssImagePool || []).map(function (x) { return x && x.url; }));
+          } catch (e) {}
           let _ds = window._ssDeckSession;
-          try { if (typeof currentProjectId !== 'undefined' && currentProjectId) _ds = 'p' + String(currentProjectId).replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 70); } catch (e) {}
+          try { if (typeof currentProjectId !== 'undefined' && currentProjectId) _ds = 'p' + String(currentProjectId).replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 60); } catch (e) {}
+          if (window._ssPoolEpoch) _ds = (_ds + '.' + window._ssPoolEpoch).slice(0, 80);
           payload.deck_session = _ds;
           try { payload.used_image_urls = window.SSLazyMedia ? Array.from(window.SSLazyMedia.deckUsedUrls()).slice(0, 300) : []; } catch (e) {}
         }

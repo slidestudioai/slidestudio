@@ -53,7 +53,7 @@
   }
   // picture services that answer with errors / random pictures (they were a fallback of the search): never waited for,
   // replaced at once by a real search result
-  const DEAD_HOST_RE = /^https?:\/\/([\w-]+\.)*(loremflickr\.com|picsum\.photos|source\.unsplash\.com|placehold\.co|placeholder\.com|dummyimage\.com|fakeimg\.pl|placekitten\.com)(\/|$|\?)/i;
+  const DEAD_HOST_RE = /^https?:\/\/([\w-]+\.)*(loremflickr\.com|picsum\.photos|source\.unsplash\.com|placehold\.co|placeholder\.com|dummyimage\.com|fakeimg\.pl|placekitten\.com|ytimg\.com|img\.youtube\.com)(\/|$|\?)/i;   // v101: + a video poster is not a picture
   function deadHost(u) {
     if (DEAD_HOST_RE.test(normUrl(u))) return true;
     const R = window._ssRejected;          // v101: the picture model looked at it and said it does not fit the topic

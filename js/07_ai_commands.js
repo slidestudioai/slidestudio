@@ -1430,6 +1430,7 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
                 break;
               }
               _resetDeckAppliedThisStream = true;
+              try { if (cmd.action === 'reset_deck' && window.ssDropOldPictures) window.ssDropOldPictures(); } catch (e) {}   // v101: a new deck — the old deck's pictures are not offered any more
 
               let keepRaw = parseInt(cmd.keep, 10);
               if (isNaN(keepRaw) || keepRaw < 0) keepRaw = 1;
