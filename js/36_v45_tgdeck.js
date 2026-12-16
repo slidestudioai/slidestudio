@@ -162,8 +162,12 @@
     if (!ready) return;
     var j = null;
     try {
-      var r = await fetch('/api/telegram/latest-deck', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(inTg ? { init_data: tgw.initData } : { token: (window.ssFreshToken ? await window.ssFreshToken(false) : token()) }) });
+      var ask = async function (force) {
+        return fetch('/api/telegram/latest-deck', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(inTg ? { init_data: tgw.initData } : { token: (window.ssFreshToken ? await window.ssFreshToken(force) : token()) }) });
+      };
+      var r = await ask(false);
+      if (r.status === 401 && !inTg) r = await ask(true);     // v101: an old token — refresh it once, then ask again
       if (r.ok) j = await r.json();
     } catch (e) { return; }
     var d = j && j.deck;

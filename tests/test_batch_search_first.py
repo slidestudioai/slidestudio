@@ -65,6 +65,9 @@ def ai(sb, monkeypatch):
 
     class _Completions:
         async def create(self, **kw):
+            if kw.get("response_format") and "picture editor" in str(kw["messages"][0].get("content")):
+                st.setdefault("picker", []).append(kw)          # v101: the search-picture picker, not the planner
+                return NS(choices=[NS(message=NS(content="{}"))])
             if kw.get("response_format"):                       # the query planner
                 st["planner"].append(kw["messages"][-1]["content"])
                 return NS(choices=[NS(message=NS(content=json.dumps({"queries": ["sun", "moon", "mars"]})))])

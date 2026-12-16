@@ -503,16 +503,38 @@ SEARCH_TOOLS = [{
 
 async def _see_found(websocket, client, jobs: list, found_all: list, uid, topic: str = "") -> None:
     """v97: the first results of every photo search are shown to the picture model (one call): each gets "seen"."""
-    groups = [(q, f) for (q, k), f in zip(jobs, found_all) if k in ("photo", "image") and f]
+    picked = [(q, k, f) for (q, k), f in zip(jobs, found_all) if k in ("photo", "image") and f]
+    groups = [(q, f) for q, _k, f in picked]
     if not groups or not _vision.available():
         return
+
+    async def research(q: str, gi: int) -> list:
+        """v101 agent: nothing in a search fits — the picker gave new words; search once more."""
+        if not _search_images_sync:
+            return []
+        kind = picked[gi][1]
+        try:
+            r = await asyncio.wait_for(asyncio.to_thread(_search_images_sync, q, kind, 12), timeout=10)
+        except Exception as e:
+            print(f"[IMG-SEARCH] again {q!r}: {type(e).__name__}")
+            return []
+        r = r if isinstance(r, list) else []
+        try:
+            _pk0 = _ipool.current_pool.get()
+            if _pk0 and r:
+                _ipool.add_results(_pk0, q, kind, r)
+        except Exception:
+            pass
+        print(f"[IMG-SEARCH] again {q!r}: {len(r)}")
+        return r
     async def ev(d: dict) -> None:
         try:
             await websocket.send_json(d)
         except Exception:
             pass
     await ev({"type": "vision_start", "search": True})
-    await _vision.see_search_results(client, groups, _fetch_image_sync, hash_user_id(uid), topic=topic)
+    await _vision.see_search_results(client, groups, _fetch_image_sync, hash_user_id(uid), topic=topic, research=research,
+                                     on_step=lambda t: ev({"type": "vision_start", "search": True, "text": t}))
     try:
         _pk = _ipool.current_pool.get()
         if _pk:
@@ -520,7 +542,7 @@ async def _see_found(websocket, client, jobs: list, found_all: list, uid, topic:
             await ev({"type": "image_pool", "unused": _ipool.client_list(_pk), "rejected": _ipool.rejected(_pk)})
     except Exception:
         pass
-    top = [r for _, f in groups for r in f[:_vision.VISION_SEARCH_PER_QUERY] if isinstance(r, dict)]
+    top = [r for _, f in groups for r in f if isinstance(r, dict) and (r.get("seen") or r.get("fits") is False)]
     seen = sum(1 for r in top if r.get("seen"))
     await ev({"type": "vision_notes", "search": True, "notes": [], "seen": seen,
               "mismatch": sum(1 for r in top if r.get("fits") is False)})
