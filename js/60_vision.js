@@ -304,8 +304,16 @@
         const p = pics.find((x) => String(x.num) === m[1]);
         if (p) add({ key: 'img:' + p.num, label: 'Picture #' + p.num + (p.slide ? ' on slide ' + p.slide : ' (uploaded)'), kind: 'pic', pic: p });
       } else if (t === 'pending' || t === 'uploads') {
-        pics.filter((p) => p.where !== 'slide').slice(-MAX_SEND)
-          .forEach((p) => add({ key: 'img:' + p.num, label: 'Picture #' + p.num + ' (uploaded)', kind: 'pic', pic: p }));
+        let up = pics.filter((p) => p.where !== 'slide');
+        // v101: the uploads were already placed on the slides (they left the upload store) — look at those
+        // placed user pictures (data:/blob: sources), else at the current slide, so the AI never sees «nothing»
+        if (!up.length) up = pics.filter((p) => p.where === 'slide' && !/^https?:/i.test(String(p.src || '')));
+        up.slice(-MAX_SEND).forEach((p) => add({ key: 'img:' + p.num, label: 'Picture #' + p.num + (p.slide ? ' on slide ' + p.slide : ' (uploaded)'), kind: 'pic', pic: p }));
+        if (!up.length && total) {
+          let cur = 1;
+          try { cur = (typeof activeIndex === 'number' ? activeIndex : 0) + 1; } catch (e) {}
+          sheetItems([Math.min(Math.max(cur, 1), total)], 4).forEach(add);
+        }
       }
     });
     want.forEach((w) => { if (w.kind === 'pic') lastPics.set(w.key, w.pic); });
@@ -355,6 +363,7 @@
         }
       });
       if (changed) save();
+      if (data.error === 'no_images') { step("👁 Ko'radigan rasm topilmadi", 'fail'); return; }   // v101: nothing to look at — no error pop-up
       if (data.error) step(data.error === 'budget' ? "👁 Ko'ra olmadim — rasm ko'rish uchun balans yetmadi"
         : (data.error === 'off' ? "👁 Ko'ra olmadim — rasm ko'rish o'chirilgan" : "👁 Ko'ra olmadim — rasm modeli javob bermadi"), 'fail');
       else step('👁 Ko\'rdim: ' + (arr(data.notes).length || data.charged_images || 1) + ' ta rasm', 'ok');

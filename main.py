@@ -4064,6 +4064,12 @@ async def _vision_look(websocket, client, t: "_Turn", data: Dict[str, Any], raw_
     left = _vision_budget_left(t, data)
     items = await _vision.prepare(raw_items, _fetch_image_sync, limit=_vision.VISION_MAX_IMAGES)
     if not items:
+        try:      # v101: the browser's «👁 Ko'ryapman…» row must end (it span forever after the answer)
+            await websocket.send_json({"type": "vision_notes", "error": "no_images", "notes": [], "charged_images": 0})
+        except (WebSocketDisconnect, RuntimeError):
+            raise WebSocketDisconnect()
+        except Exception:
+            pass
         return [], "", "no_images"
     paid = [it for it in items if force or not it.cached]
     if len(paid) > left:                         # over the balance / per-turn limit: keep cached + what fits
