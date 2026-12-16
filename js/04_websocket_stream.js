@@ -12,6 +12,22 @@
         });
         // old markup (a reply restored from before this version)
         document.querySelectorAll('.ai-search-row.thinking').forEach(function (r) { r.remove(); });
+        // v101: the answer is finished — no agent step may keep spinning («👁 Ko'ryapman: yuklangan rasmlar…»)
+        if (all) document.querySelectorAll('.ai-search-row.ss-step.searching').forEach(function (r) {
+          r.classList.remove('searching');
+          const ic = r.querySelector('.material-symbols-outlined');
+          if (ic) ic.classList.remove('spin');
+          const tx = r.querySelector('.asr-text');
+          if (r.dataset.step === 'vision') {
+            r.classList.add('none');
+            if (ic) ic.textContent = 'error';
+            if (tx) tx.textContent = _t("👁 Ko'ra olmadim — rasmlar yetib kelmadi");
+          } else {
+            r.classList.add('ok');
+            if (ic) ic.textContent = 'check_circle';
+            if (tx) tx.textContent = String(tx.textContent || '').replace(/…$/, '');
+          }
+        });
       }
 
       const SEP_EVERY = 5;
