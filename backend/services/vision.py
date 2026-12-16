@@ -223,7 +223,7 @@ def _decode_sem() -> asyncio.Semaphore:
     return _sems()[1]
 
 
-async def load(src: str, fetch_sync: Optional[Callable[[str], dict]] = None) -> Optional[bytes]:
+async def load(src: str, fetch_sync: Optional[Callable[[str], dict]] = None, fetch_timeout: float = 20) -> Optional[bytes]:
     """data: URL or public http(s) URL -> normalised JPEG bytes (None on any problem)."""
     src = str(src or "").strip()
     raw = None
@@ -233,7 +233,7 @@ async def load(src: str, fetch_sync: Optional[Callable[[str], dict]] = None) -> 
     elif src.startswith(("http://", "https://")) and fetch_sync is not None:
         try:
             async with _fetch_sem():                # v99: at most a few downloads held in memory at once
-                r = await asyncio.wait_for(asyncio.to_thread(fetch_sync, src[:2000]), timeout=20)
+                r = await asyncio.wait_for(asyncio.to_thread(fetch_sync, src[:2000]), timeout=fetch_timeout)
         except Exception:
             r = None
         if isinstance(r, dict) and r.get("data") and not r.get("error"):
@@ -334,7 +334,8 @@ class Item:
         self.cached = bool(self.note)
 
 
-async def prepare(raw_items: List[Any], fetch_sync=None, limit: int = VISION_MAX_IMAGES) -> List[Item]:
+async def prepare(raw_items: List[Any], fetch_sync=None, limit: int = VISION_MAX_IMAGES,
+                  fetch_timeout: float = 20) -> List[Item]:
     """Browser/tool list [{key, label, src}] -> loaded, de-duplicated Items (max `limit`)."""
     want = []
     seen_src = set()
@@ -350,7 +351,7 @@ async def prepare(raw_items: List[Any], fetch_sync=None, limit: int = VISION_MAX
         want.append((key, label, src))
         if len(want) >= limit:
             break
-    loaded = await asyncio.gather(*[load(s, fetch_sync) for _, _, s in want], return_exceptions=True)
+    loaded = await asyncio.gather(*[load(s, fetch_sync, fetch_timeout) for _, _, s in want], return_exceptions=True)
     out: List[Item] = []
     seen_hash = set()
     for (key, label, _), jpeg in zip(want, loaded):
@@ -501,6 +502,7 @@ def clean_targets(targets: Any) -> List[str]:
 VISION_SEARCH_PER_QUERY = _env_int("VISION_SEARCH_PER_QUERY", 4, 0, 8)
 VISION_SEARCH_MAX = _env_int("VISION_SEARCH_MAX", 32, 0, 60)
 VISION_SEARCH_TIMEOUT = float(_env_int("VISION_SEARCH_TIMEOUT", 35, 5, 120))
+VISION_SEARCH_BATCH = _env_int("VISION_SEARCH_BATCH", 6, 1, 32)   # v101: pictures per model call (calls run in parallel)
 _SEE_QUESTION = ("These are picture SEARCH RESULTS for presentation slides; the label of each says what was searched. "
                  "In each note say plainly what the picture really shows (the main subject first), whether it is a real "
                  "photo or a drawing / logo / icon / chart / screenshot / text-heavy picture, and any watermark. "
@@ -544,11 +546,7 @@ async def see_search_results(client, groups: List[Tuple[str, List[dict]]], fetch
             raw.append({"key": key, "label": f"search: {str(query)[:60]}", "src": src})
             where[key] = r
 
-    async def go() -> int:
-        items = await prepare(raw, fetch_sync, limit=VISION_SEARCH_MAX)
-        if not items:
-            return 0
-        answer, n_new, _err = await analyze(client, items, _see_question(topic), user_id=user_id)
+    def apply(chunk: List[Item], answer: str, n_new: int) -> None:
         bad = set()
         m = re.search(r"mismatch\s*:?\s*([I\d,\s]+)", answer or "", re.I)
         if m:
@@ -557,8 +555,8 @@ async def see_search_results(client, groups: List[Tuple[str, List[dict]]], fetch
         mb = re.search(r"best\s*:?\s*([I\d,\s]+)", answer or "", re.I)
         if mb:
             best = {int(x) for x in re.findall(r"\d+", mb.group(1))}
-        todo_keys = [it.key for it in items if not it.cached] if n_new else []
-        for it in items:
+        todo_keys = [it.key for it in chunk if not it.cached] if n_new else []
+        for it in chunk:
             r = where.get(it.key)
             if r is None or not it.note or it.note.startswith("(could not"):
                 continue
@@ -571,12 +569,42 @@ async def see_search_results(client, groups: List[Tuple[str, List[dict]]], fetch
                 r["fits"] = False
             elif n and n in best:
                 r["best"] = True
-        return n_new
 
     if not raw:
         return 0
+    # v101: «Topilgan rasmlarni ko'rib bo'lmadi» — 12 downloads (4 at a time, 20 s each) + ONE model call with all
+    # pictures did not fit in the time budget, and the whole check was dropped. Now: short downloads, the pictures
+    # go to the model in small parallel batches, and every batch that answers in time is kept.
+    loop = asyncio.get_running_loop()
+    end = loop.time() + VISION_SEARCH_TIMEOUT
     try:
-        return await asyncio.wait_for(go(), timeout=VISION_SEARCH_TIMEOUT)
+        items = await asyncio.wait_for(prepare(raw, fetch_sync, limit=VISION_SEARCH_MAX, fetch_timeout=8),
+                                       timeout=max(3.0, min(14.0, VISION_SEARCH_TIMEOUT * 0.4)))
     except Exception as e:
-        print(f"[VISION] search check skipped: {type(e).__name__}")
+        print(f"[VISION] search check skipped (download): {type(e).__name__}")
         return 0
+    if not items:
+        return 0
+    for it in items:                                # pictures already seen before: no model call needed
+        if it.cached:
+            apply([it], "", 0)
+    fresh = [it for it in items if not it.cached]
+    chunks = [fresh[i:i + VISION_SEARCH_BATCH] for i in range(0, len(fresh), VISION_SEARCH_BATCH)]
+    if not chunks:
+        return 0
+    tasks = {asyncio.ensure_future(analyze(client, ch, _see_question(topic), user_id=user_id)): ch for ch in chunks}
+    done, pending = await asyncio.wait(list(tasks), timeout=max(1.0, end - loop.time()))
+    for t in pending:
+        t.cancel()
+    total = 0
+    for t in done:
+        try:
+            answer, n_new, _err = t.result()
+        except Exception as e:
+            print(f"[VISION] search batch failed: {type(e).__name__}")
+            continue
+        apply(tasks[t], answer, n_new)
+        total += n_new
+    if pending:
+        print(f"[VISION] search check: {len(pending)} of {len(chunks)} batches too slow")
+    return total
