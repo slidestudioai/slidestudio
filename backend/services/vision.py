@@ -501,7 +501,14 @@ def clean_targets(targets: Any) -> List[str]:
 # quality check of our own search, a few hundred tokens per picture (VISION_SEARCH_PER_QUERY / VISION_SEARCH_MAX).
 VISION_SEARCH_PER_QUERY = _env_int("VISION_SEARCH_PER_QUERY", 4, 0, 8)
 VISION_SEARCH_MAX = _env_int("VISION_SEARCH_MAX", 32, 0, 60)
-VISION_SEARCH_TIMEOUT = float(_env_int("VISION_SEARCH_TIMEOUT", 35, 5, 120))
+VISION_SEARCH_TIMEOUT = float(_env_int("VISION_SEARCH_TIMEOUT", 45, 5, 120))
+# v101 agent: the text model reads ALL result titles and picks what to look at; a picture that does not fit is
+# replaced by another pick; a search where nothing fits is searched again with new words.
+VISION_SEARCH_POOL = _env_int("VISION_SEARCH_POOL", 12, 1, 40)       # results per search the picker reads
+VISION_SEARCH_NEED = _env_int("VISION_SEARCH_NEED", 2, 1, 8)         # fitting pictures wanted per search
+VISION_SEARCH_ROUNDS = _env_int("VISION_SEARCH_ROUNDS", 3, 1, 5)     # look rounds (first + replacements)
+VISION_SEARCH_RESEARCH = _env_int("VISION_SEARCH_RESEARCH", 1, 0, 3)  # new searches per search where nothing fits
+VISION_PICK_MODEL = (os.environ.get("VISION_PICK_MODEL") or "deepseek-chat").strip()
 VISION_SEARCH_BATCH = _env_int("VISION_SEARCH_BATCH", 6, 1, 32)   # v101: pictures per model call (calls run in parallel)
 _SEE_QUESTION = ("These are picture SEARCH RESULTS for presentation slides; the label of each says what was searched. "
                  "In each note say plainly what the picture really shows (the main subject first), whether it is a real "
@@ -526,27 +533,104 @@ def _see_question(topic: str = "") -> str:
             "every picture that does not fit this topic, even if it matches its search words.")
 
 
-async def see_search_results(client, groups: List[Tuple[str, List[dict]]], fetch_sync=None, user_id: str = "",
-                             topic: str = "") -> int:
-    """groups = [(query, results)] (photo searches). Adds r["seen"] (and r["fits"]=False for a clear mismatch) to the
-    first VISION_SEARCH_PER_QUERY results of each group. Returns how many pictures were newly looked at."""
-    if not available() or VISION_SEARCH_PER_QUERY <= 0 or VISION_SEARCH_MAX <= 0:
-        return 0
-    raw, where = [], {}
+_PICK_SYS = (
+    "You are the picture editor of a presentation AI agent. For every image search you get the numbered results "
+    "(title, source, size) and what was already looked at. Choose which NOT-yet-seen results an image model should "
+    "look at: the ones whose title most likely shows exactly what was searched AND fits the presentation topic; real "
+    "photos over logos, icons, vectors and clipart (unless the search asks for one); big pictures over tiny ones. "
+    "Choose at most 'need' numbers per search. If no result of a search can fit (all seen ones failed and the rest "
+    "look wrong), give a NEW short concrete ENGLISH search query (2-5 words) for it instead. "
+    "Return JSON only (json): {\"look\": {\"S1\": [3, 7]}, \"search\": {\"S2\": \"new query\"}}")
+
+
+def _pick_listing(groups, state, want, topic: str) -> str:
+    lines = []
+    if topic:
+        lines.append("Presentation topic (data): " + " ".join(str(topic).split())[:400])
     for gi, (query, results) in enumerate(groups):
-        for ri, r in enumerate((results or [])[:VISION_SEARCH_PER_QUERY]):
-            if len(raw) >= VISION_SEARCH_MAX:
-                break
+        if gi not in want:
+            continue
+        lines.append(f"S{gi + 1} search «{str(query)[:80]}» — need {want[gi]}")
+        for ri, r in enumerate((results or [])[:VISION_SEARCH_POOL]):
             if not isinstance(r, dict):
                 continue
-            src = str(r.get("thumb") or r.get("url") or "")
-            if not src.startswith(("http://", "https://")):
-                continue
-            key = f"q{gi}r{ri}"
-            raw.append({"key": key, "label": f"search: {str(query)[:60]}", "src": src})
-            where[key] = r
+            st = state.get((gi, ri))
+            if st == "fit":
+                tag = "SEEN, fits: " + str(r.get("seen") or "")[:90]
+            elif st == "bad":
+                tag = "SEEN, does NOT fit: " + str(r.get("seen") or "could not be loaded")[:90]
+            else:
+                w, h = r.get("width") or "?", r.get("height") or "?"
+                tag = f"{' '.join(str(r.get('title') or '').split())[:110]} [{r.get('source') or '?'}, {w}x{h}]"
+            lines.append(f"  {ri + 1}. {tag}")
+    return "\n".join(lines)
 
-    def apply(chunk: List[Item], answer: str, n_new: int) -> None:
+
+async def pick_to_look(client, groups, state, want: Dict[int, int], topic: str = "", timeout: float = 6.0
+                       ) -> Tuple[Dict[int, List[int]], Dict[int, str]]:
+    """The agent step: the text model reads every result title and says which ones to look at (and which searches
+    to run again). On any problem: the first unseen results, in the search engine's order."""
+    def free(gi):
+        return [ri for ri, r in enumerate((groups[gi][1] or [])[:VISION_SEARCH_POOL])
+                if isinstance(r, dict) and (gi, ri) not in state and str(r.get("thumb") or r.get("url") or "").startswith("http")]
+    fallback = {gi: free(gi)[:n] for gi, n in want.items()}
+    # nothing to choose (no more results than needed) and nothing failed: no call
+    if client is None or all(len(free(gi)) <= n and not any(state.get((gi, ri)) == "bad" for ri in range(VISION_SEARCH_POOL))
+                             for gi, n in want.items()):
+        return fallback, {}
+    try:
+        r = await asyncio.wait_for(client.chat.completions.create(
+            model=VISION_PICK_MODEL, temperature=0, max_tokens=400, response_format={"type": "json_object"},
+            messages=[{"role": "system", "content": _PICK_SYS},
+                      {"role": "user", "content": _pick_listing(groups, state, want, topic)}]), timeout=timeout)
+        data = json.loads(r.choices[0].message.content or "{}")
+    except Exception as e:
+        print(f"[VISION] picker skipped: {type(e).__name__}")
+        return fallback, {}
+    look, again = {}, {}
+    for gi, n in want.items():
+        ok = set(free(gi))
+        raw = ((data.get("look") or {}) if isinstance(data, dict) else {}).get(f"S{gi + 1}") or []
+        nums = []
+        for x in raw if isinstance(raw, list) else []:
+            try:
+                ri = int(x) - 1
+            except Exception:
+                continue
+            if ri in ok and ri not in nums:
+                nums.append(ri)
+        q = str(((data.get("search") or {}) if isinstance(data, dict) else {}).get(f"S{gi + 1}") or "").strip()[:60]
+        if q:
+            again[gi] = q
+        look[gi] = nums[:n] if nums else ([] if q else fallback[gi])
+    return look, again
+
+
+async def see_search_results(client, groups: List[Tuple[str, List[dict]]], fetch_sync=None, user_id: str = "",
+                             topic: str = "", research=None, on_step=None) -> int:
+    """groups = [(query, results)] (photo searches). Works like an agent, in rounds within VISION_SEARCH_TIMEOUT:
+    1) the text model reads every result title and picks which ones to look at (pick_to_look);
+    2) the image model looks at them (small parallel batches): r["seen"], r["fits"]=False, r["best"];
+    3) a search with fewer than VISION_SEARCH_NEED fitting pictures gets replacements picked from the rest;
+    4) a search where nothing is left gets a new query (research(query) -> results, appended to its list).
+    Returns how many pictures were newly looked at."""
+    if not available() or VISION_SEARCH_PER_QUERY <= 0 or VISION_SEARCH_MAX <= 0 or not groups:
+        return 0
+    loop = asyncio.get_running_loop()
+    end = loop.time() + VISION_SEARCH_TIMEOUT
+    state: Dict[Tuple[int, int], str] = {}             # (search, result) -> "fit" / "bad"
+    researched: Dict[int, int] = {}
+    budget = [VISION_SEARCH_MAX]
+    total = 0
+
+    async def say(text: str) -> None:
+        if on_step is not None:
+            try:
+                await on_step(text)
+            except Exception:
+                pass
+
+    def apply(chunk: List[Item], where: dict, answer: str, n_new: int) -> None:
         bad = set()
         m = re.search(r"mismatch\s*:?\s*([I\d,\s]+)", answer or "", re.I)
         if m:
@@ -557,9 +641,10 @@ async def see_search_results(client, groups: List[Tuple[str, List[dict]]], fetch
             best = {int(x) for x in re.findall(r"\d+", mb.group(1))}
         todo_keys = [it.key for it in chunk if not it.cached] if n_new else []
         for it in chunk:
-            r = where.get(it.key)
-            if r is None or not it.note or it.note.startswith("(could not"):
+            gr = where.get(it.key)
+            if gr is None or not it.note or it.note.startswith("(could not"):
                 continue
+            pos, r = gr
             r["seen"] = it.note[:300]
             mf = re.search(r"focus\s*:\s*(left|right|top|bottom|cent(?:er|re))", it.note, re.I)   # v100: crop keeps the subject
             if mf:
@@ -569,42 +654,101 @@ async def see_search_results(client, groups: List[Tuple[str, List[dict]]], fetch
                 r["fits"] = False
             elif n and n in best:
                 r["best"] = True
+            state[pos] = "bad" if r.get("fits") is False else "fit"
 
-    if not raw:
-        return 0
-    # v101: «Topilgan rasmlarni ko'rib bo'lmadi» — 12 downloads (4 at a time, 20 s each) + ONE model call with all
-    # pictures did not fit in the time budget, and the whole check was dropped. Now: short downloads, the pictures
-    # go to the model in small parallel batches, and every batch that answers in time is kept.
-    loop = asyncio.get_running_loop()
-    end = loop.time() + VISION_SEARCH_TIMEOUT
-    try:
-        items = await asyncio.wait_for(prepare(raw, fetch_sync, limit=VISION_SEARCH_MAX, fetch_timeout=8),
-                                       timeout=max(3.0, min(14.0, VISION_SEARCH_TIMEOUT * 0.4)))
-    except Exception as e:
-        print(f"[VISION] search check skipped (download): {type(e).__name__}")
-        return 0
-    if not items:
-        return 0
-    for it in items:                                # pictures already seen before: no model call needed
-        if it.cached:
-            apply([it], "", 0)
-    fresh = [it for it in items if not it.cached]
-    chunks = [fresh[i:i + VISION_SEARCH_BATCH] for i in range(0, len(fresh), VISION_SEARCH_BATCH)]
-    if not chunks:
-        return 0
-    tasks = {asyncio.ensure_future(analyze(client, ch, _see_question(topic), user_id=user_id)): ch for ch in chunks}
-    done, pending = await asyncio.wait(list(tasks), timeout=max(1.0, end - loop.time()))
-    for t in pending:
-        t.cancel()
-    total = 0
-    for t in done:
+    async def look(chosen: Dict[int, List[int]]) -> int:
+        raw, where = [], {}
+        for gi, ris in chosen.items():
+            query, results = groups[gi]
+            for ri in ris:
+                if budget[0] <= 0:
+                    break
+                r = results[ri]
+                key = f"q{gi}r{ri}"
+                raw.append({"key": key, "label": f"search: {str(query)[:60]}", "src": str(r.get("thumb") or r.get("url"))})
+                where[key] = ((gi, ri), r)
+                state[(gi, ri)] = "bad"                 # until the model says it fits (a picture that does not load is bad)
+                budget[0] -= 1
+        if not raw:
+            return 0
+        left = end - loop.time()
         try:
-            answer, n_new, _err = t.result()
+            items = await asyncio.wait_for(prepare(raw, fetch_sync, limit=len(raw), fetch_timeout=min(8.0, left)),
+                                           timeout=max(2.0, min(14.0, left * 0.4)))
         except Exception as e:
-            print(f"[VISION] search batch failed: {type(e).__name__}")
-            continue
-        apply(tasks[t], answer, n_new)
-        total += n_new
-    if pending:
-        print(f"[VISION] search check: {len(pending)} of {len(chunks)} batches too slow")
+            print(f"[VISION] search check: download {type(e).__name__}")
+            return 0
+        for it in items:                                # pictures seen before: no model call
+            if it.cached:
+                apply([it], where, "", 0)
+        fresh = [it for it in items if not it.cached]
+        chunks = [fresh[i:i + VISION_SEARCH_BATCH] for i in range(0, len(fresh), VISION_SEARCH_BATCH)]
+        if not chunks:
+            return 0
+        tasks = {asyncio.ensure_future(analyze(client, ch, _see_question(topic), user_id=user_id)): ch for ch in chunks}
+        done, pending = await asyncio.wait(list(tasks), timeout=max(1.0, end - loop.time()))
+        for t in pending:
+            t.cancel()
+        n = 0
+        for t in done:
+            try:
+                answer, n_new, _err = t.result()
+            except Exception as e:
+                print(f"[VISION] search batch failed: {type(e).__name__}")
+                continue
+            apply(tasks[t], where, answer, n_new)
+            n += n_new
+        if pending:
+            print(f"[VISION] search check: {len(pending)} of {len(chunks)} batches too slow")
+        return n
+
+    for rnd in range(VISION_SEARCH_ROUNDS):
+        want: Dict[int, int] = {}
+        for gi in range(len(groups)):
+            fits = sum(1 for (g, _r), st in state.items() if g == gi and st == "fit")
+            n = VISION_SEARCH_PER_QUERY if rnd == 0 else min(VISION_SEARCH_PER_QUERY, VISION_SEARCH_NEED - fits)
+            if n > 0 and (rnd == 0 or fits < VISION_SEARCH_NEED):
+                want[gi] = n
+        if not want or budget[0] <= 0 or end - loop.time() < (2 if rnd == 0 else 10):
+            break
+        if rnd:
+            failed = sum(1 for st in state.values() if st == "bad")
+            await say(f"👁 {failed} ta rasm mos kelmadi — boshqasini tanlayapman…")
+        chosen, again = await pick_to_look(client if rnd or any(len(groups[g][1] or []) > want[g] for g in want) else None,
+                                           groups, state, want, topic, timeout=min(6.0, max(1.0, end - loop.time() - 8)))
+        # the agent may search again where nothing can fit
+        if research is not None and again:
+            for gi, q in list(again.items()):
+                if researched.get(gi, 0) >= VISION_SEARCH_RESEARCH or chosen.get(gi):
+                    continue
+                researched[gi] = researched.get(gi, 0) + 1
+                await say(f"🔍 Mos rasm yo'q — qayta qidiryapman: «{q}»…")
+                try:
+                    more = await asyncio.wait_for(research(q, gi), timeout=max(1.0, min(10.0, end - loop.time() - 8)))
+                except Exception as e:
+                    print(f"[VISION] new search {q!r}: {type(e).__name__}")
+                    more = []
+                results = groups[gi][1]
+                have = {str(r.get("url")) for r in results if isinstance(r, dict)}
+                fresh = [r for r in (more or []) if isinstance(r, dict) and str(r.get("url")) not in have]
+                if fresh:
+                    # the new results take the places of failed ones inside the list the picker reads
+                    keep = [r for i, r in enumerate(results) if state.get((gi, i)) == "fit"]
+                    rest = [r for i, r in enumerate(results) if state.get((gi, i)) != "fit"]
+                    results[:] = keep + fresh + rest
+                    old = {k: v for k, v in state.items() if k[0] == gi}
+                    for k in old:
+                        del state[k]
+                    for i in range(len(keep)):
+                        state[(gi, i)] = "fit"
+                    for i, r in enumerate(results[len(keep) + len(fresh):], start=len(keep) + len(fresh)):
+                        if r.get("seen") or r.get("fits") is False:
+                            state[(gi, i)] = "bad"
+                    chosen[gi] = list(range(len(keep), len(keep) + min(len(fresh), want.get(gi, VISION_SEARCH_NEED))))
+        chosen = {gi: ris for gi, ris in chosen.items() if ris}
+        if not chosen:
+            break
+        if rnd:
+            await say(f"👁 Yangi {sum(len(v) for v in chosen.values())} ta rasmni ko'ryapman…")
+        total += await look(chosen)
     return total

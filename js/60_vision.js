@@ -346,7 +346,8 @@
         try { sendOverSocket({ type: 'vision_capture', id: data.id, images: images }); } catch (e) {}
       });
     } else if (data.type === 'vision_start') {
-      step(data.search ? '👁 Topilgan rasmlarni tekshiryapman: mavzuga mosmi…' : ('👁 ' + (data.count || 1) + ' ta rasmni ko\'ryapman…'), 'run');
+      // v101 agent: the server tells each step («2 ta rasm mos kelmadi — boshqasini ko'ryapman», «🔍 Qayta qidiryapman…»)
+      step(data.search ? (data.text ? String(data.text).slice(0, 140) : '👁 Topilgan rasmlarni tekshiryapman: mavzuga mosmi…') : ('👁 ' + (data.count || 1) + ' ta rasmni ko\'ryapman…'), 'run');
       botStatus('👁 AI ' + (data.count || 1) + ' ta rasmni ko\'ryapti…');
     } else if (data.type === 'vision_notes' && data.search) {
       // v97: the automatic look at search results — a quiet line, never an error pop-up
