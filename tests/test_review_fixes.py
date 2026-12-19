@@ -68,10 +68,6 @@ def test_sequential_saves_use_new_version(sb):
     assert sb.usage("u1")["paid_credits"] == 50
 
 
-def test_bot_charge_uses_atomic_update(sb):
-    sb.tables["user_usage"] = [_row("u1", paid=0, free=200)]
-    usage, charged = asyncio.run(tg._charge("u1", "a@x.com", 2, 10, "fast", {"src": "test"}))
-    assert charged == 40 and sb.usage("u1")["free_credits"] == 160
 
 
 # ---------------------------------------------------------------------------------------------
@@ -126,8 +122,6 @@ def test_ads_media_range(client, monkeypatch):
 # ---------------------------------------------------------------------------------------------
 # 9) Bot matni narxni MODES dan oladi
 # ---------------------------------------------------------------------------------------------
-def test_deep_multiplier_matches_billing():
-    assert tg._deep_mult() == monitoring.DEEP_MULT == monitoring.MODES["deep"]["page"] // monitoring.MODES["fast"]["page"]
 
 
 # ---------------------------------------------------------------------------------------------

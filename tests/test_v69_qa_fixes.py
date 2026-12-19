@@ -113,38 +113,8 @@ def test_link_complete_retry_after_lost_answer_is_ok(client, monkeypatch):
 # ---------------------------------------------------------------------------------------------
 # Big audience: the bot queue must not refuse people at 30 waiting; heavy export has its own small limit
 # ---------------------------------------------------------------------------------------------
-def test_bot_capacity_defaults():
-    assert tg._GEN_PARALLEL >= 20
-    assert tg.GEN_QUEUE_MAX >= 300
-    assert tg.MAX_CHATS >= 2000
-    assert tg._EXPORT_PARALLEL <= 8          # RAM-heavy work stays small
 
 
-def test_300_waiting_users_are_queued_not_refused(monkeypatch):
-    """300 people ask at once: nobody gets «busy»; only _GEN_PARALLEL run at the same time."""
-    async def run():
-        running = peak = 0
-        refused = 0
-
-        async def one():
-            nonlocal running, peak, refused
-            if tg._overloaded():
-                refused += 1
-                return
-            async with tg._AiSlot():
-                running += 1
-                peak = max(peak, running)
-                await asyncio.sleep(0.01)
-                running -= 1
-        await asyncio.gather(*[one() for _ in range(300)])
-        return peak, refused
-    monkeypatch.setattr(tg, "_gen_sem", None)
-    async def wrap():
-        tg._gen_sem = asyncio.Semaphore(tg._GEN_PARALLEL)
-        return await run()
-    peak, refused = asyncio.run(wrap())
-    assert refused == 0
-    assert peak <= tg._GEN_PARALLEL
 
 
 def test_checkout_retries_once_on_dodo_5xx(monkeypatch):

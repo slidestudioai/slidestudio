@@ -1,6 +1,6 @@
 /* =====================================================================
  * 36_v45_tgdeck.js  (v45) — botdan keladigan havolalar
- *  ?tgdeck=TOKEN  — botdagi «Muharrirda ochish»: SHU slaydning o'zi PPTX qilib olinadi va editorga import qilinadi.
+ *  (v102: botning o'zi slayd yasamaydi — ?tgdeck= va «botdagi oxirgi taqdimot» olib tashlandi; slayd muharrirda yasaladi.)
  *  ?tglink=TOKEN  — botdagi YAGONA «🔗 Google akkauntni ulash» (v81): Google bilan kirilgach ulash o'zi tugaydi.
  * Token sahifa yangilansa / Google'ga o'tib qaytsa ham yo'qolmasin deb 'ss-auth-v39-*' kaliti ostida saqlanadi (vaqtincha).
  * ===================================================================== */
@@ -44,16 +44,12 @@
   }
 
   var qs = new URLSearchParams(location.search);
-  var deckTok = qs.get('tgdeck') || '', linkTok = qs.get('tglink') || '';
-  if (deckTok) { lsSet('tgdeck', JSON.stringify({ t: deckTok, exp: Date.now() + 30 * 60000 })); stripParams(['tgdeck', 'src']); }
+  var linkTok = qs.get('tglink') || '';
+  if (qs.has('tgdeck')) { lsDel('tgdeck'); stripParams(['tgdeck', 'src']); }    // eski bot xabaridagi havola
   // v69: the link token is kept in localStorage (survives the Google redirect, a closed tab, opening the site again)
   // and STAYS in the address bar until linking is finished — «⋮ → Open in browser» from Telegram must carry it along.
   // (Before it was removed at once, so the page opened in Chrome had no token and the user had to start again.)
   if (linkTok) lsSet('tglink', JSON.stringify({ t: linkTok, exp: tokExp(linkTok) }));
-  if (!deckTok) { try { var dk = JSON.parse(lsGet('tgdeck') || 'null'); if (dk && dk.t && dk.exp > Date.now()) deckTok = dk.t; else lsDel('tgdeck'); } catch (e) {} }
-  // v84: the bot's «✏️ Muharrirda tahrirlash» opens THIS deck — the start-up «Oldingi taqdimotingiz bor?» question is
-  // not asked then (its «Ochish» used to put the old draft over the deck that came from the bot)
-  if (deckTok) window.__ssTgDeckPending = true;
   linkTok = linkTok || storedLink();
   function linkFinished() { lsDel('tglink'); stripParams(['tglink', 'src']); }
   // Telegram's own in-app browser (not the Mini App): Google refuses to sign in there
@@ -82,33 +78,6 @@
     } catch (e) {}
   }
 
-  async function runDeck() {
-    if (!deckTok) return;
-    var ready = await waitFor(function () {
-      return window.importPptxClient && window.JSZip && typeof slides !== 'undefined' && slides && slides.length;
-    }, 45000);
-    if (!ready) { toast('Muharrir yuklanmadi — sahifani yangilang.', 'error'); return; }
-    if (inTg) await waitFor(logged, 20000);                       // Mini App: avtomatik kirish tugasin (u slaydlarni tegmaydi, lekin xavfsiz)
-    await sleep(600);
-    toast('⏳ Taqdimotingiz ochilmoqda…');
-    for (var a = 0; a < 3; a++) {
-      try {
-        var r = await fetch('/api/telegram/deck-file?t=' + encodeURIComponent(deckTok));
-        if (r.status === 410 || r.status === 404) { lsDel('tgdeck'); window.__ssTgDeckPending = false; toast('Havola eskirgan yoki slayd o‘chirilgan. Botdan «Muharrirda ochish» ni qayta bosing.', 'error'); return; }
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        var blob = await r.blob();
-        var f = new File([blob], 'slayd.pptx', { type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
-        lsDel('tgdeck');
-        await window.importPptxClient(f, { quiet: true });      // v83: no file dialogs — it is just «your deck»
-        window.__ssTgDeckPending = false;
-        toast('✅ Oxirgi taqdimotingiz ochildi');
-        try { if (window.ssPersistNow) window.ssPersistNow(); } catch (e) {}   // -> the account's cloud copy at once
-        return;
-      } catch (e) { await sleep(2500 * (a + 1)); }                // Render uyg'onguncha qayta urinadi
-    }
-    toast('Slaydni ochib bo‘lmadi. Keyinroq urinib ko‘ring.', 'error');
-  }
-
   async function runLink() {
     if (!linkTok) return;
     if (tokExp(linkTok) < Date.now()) { linkFinished(); toast('Havola eskirgan — botdagi «🔗 Google ulash» ni qayta bosing.', 'error'); return; }
@@ -126,10 +95,9 @@
         var r = await fetch('/api/telegram/link-complete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: tk, link: linkTok }) });
         var j = {}; try { j = await r.json(); } catch (e) {}
         if (r.ok && j.ok) {
-          linkFinished(); toast('✅ Google akkaunt ulandi! Balans va oxirgi taqdimot endi bot bilan bir xil.');
+          linkFinished(); toast('✅ Google akkaunt ulandi! Balans endi bot bilan bir xil.');
           try { window.ssTgDecorate && window.ssTgDecorate(); } catch (e) {}
           try { if (typeof loadUserStats === 'function') loadUserStats(true); } catch (e) {}
-          deckTok = ''; runLatest();                                // botdagi oxirgi taqdimot shu yerda ham
           return;
         }
         if (r.status === 410) { linkFinished(); toast('Havola eskirgan — botdagi «🔗 Google ulash» ni qayta bosing.', 'error'); return; }
@@ -148,50 +116,5 @@
     toast('Ulab bo‘lmadi. Sahifani yangilang — havola hali ishlaydi.', 'error');      // token kept: a reload retries
   }
 
-  /* v79: «🚀 Muharrir» (havolasiz) ochilganda — botdagi OXIRGI taqdimot muharrirdagi qoralamadan yangiroq bo'lsa, o'sha
-   * ochiladi: bot va muharrir bitta akkaunt, doim eng oxirgi ish ko'rinadi. Qoralamada ish bo'lsa — avval so'raladi
-   * (eski ish bexosdan almashmasin). Rad etilgan taqdimot qayta so'ralmaydi. */
-  async function runLatest() {
-    if (deckTok) return;
-    // v81: saytda ham (Google bilan kirgan, Telegram'i ulangan) — botdagi oxirgi taqdimot shu yerda ham eng oxirgisi
-    if (!inTg && !(await waitFor(logged, 20000, 500))) return;
-    var ready = await waitFor(function () {
-      return window.importPptxClient && window.JSZip && typeof slides !== 'undefined' && slides && slides.length && window.__ssRestoreChecked
-        && !window.__ssRestoreAsking;                 // v84: never two questions at once
-    }, 45000);
-    if (!ready) return;
-    var j = null;
-    try {
-      var ask = async function (force) {
-        return fetch('/api/telegram/latest-deck', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(inTg ? { init_data: tgw.initData } : { token: (window.ssFreshToken ? await window.ssFreshToken(force) : token()) }) });
-      };
-      var r = await ask(false);
-      if (r.status === 401 && !inTg) r = await ask(true);     // v101: an old token — refresh it once, then ask again
-      if (r.ok) j = await r.json();
-    } catch (e) { return; }
-    var d = j && j.deck;
-    if (!d || !d.token || !d.updated_ms) return;
-    var mark = d.id + ':' + d.updated_ms;
-    if (lsGet('tglatest') === mark) return;                         // shu taqdimot allaqachon ochilgan / rad etilgan
-    var draftAt = 0;
-    try { draftAt = window.ssDraftSavedAt ? await window.ssDraftSavedAt() : 0; } catch (e) {}
-    if (draftAt && draftAt >= d.updated_ms) return;                 // muharrirdagi ish yangiroq — o'sha qoladi
-    var pristine = false;
-    try { pristine = !!(window.ssIsPristineDeck && window.ssIsPristineDeck()); } catch (e) {}
-    lsSet('tglatest', mark);
-    if (draftAt && !pristine && window.Swal) {
-      try {
-        var q = await Swal.fire({ title: 'Botdagi oxirgi taqdimot', text: '«' + (d.title || 'Taqdimot') + '» botda yangiroq. Uni ochaymi? (muharrirdagi oldingi ish almashtiriladi)',
-          icon: 'question', showCancelButton: true, confirmButtonText: 'Ochish', cancelButtonText: 'Yo\u2018q', heightAuto: false });
-        if (!q.isConfirmed) return;
-      } catch (e) { return; }
-    }
-    deckTok = d.token;
-    await runDeck();
-  }
-
-  runDeck();
   runLink();
-  runLatest();
 })();

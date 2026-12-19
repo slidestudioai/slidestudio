@@ -1461,7 +1461,6 @@ try:
         ledger_log=lambda *a, **k: ledger_log(*a, **k),   # v44.1: ledger_log pastroqda e'lon qilingan -> kech bog'lanadi (NameError tuzatildi)
         total_credits=lambda u: (10 ** 9 if is_unlimited(u) else total_credits(u)),   # v47: cheksiz/VIP uchun bot hech qachon "varaq tugadi" demaydi
         MODES=MODES,
-        fetch_image=lambda u: _fetch_image_sync(u),   # v102: bot pictures downloaded like the site (kech bog'lanadi)
         ai_sem=GEMINI_SEMAPHORE,                   # v59: bot va sayt bitta AI kalitini UMUMIY navbat bilan ishlatadi
         checkout=lambda *a, **k: _checkout_for_bot(*a, **k),   # v45: botdan to'lov havolasi (kech bog'lanadi — NameError bo'lmasin)
         touch=lambda *a, **k: touch_user(*a, **k),   # v79: oxirgi faollik + Telegram ism / @username (admin panel)
@@ -1693,11 +1692,6 @@ async def _lifespan_v43(_app):
                 await tgbot.shutdown()
             except Exception:
                 pass
-        try:                              # v80: eksport jarayonlari ham yopiladi (deploy / restart)
-            from backend.services import export_pool as _xp
-            _xp.shutdown()
-        except Exception:
-            pass
 
 app.router.lifespan_context = _lifespan_v43
 

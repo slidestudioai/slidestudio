@@ -90,29 +90,6 @@ def test_missing_table_gives_clear_error(user, client):
 
 
 # ---------------------------------------------------------------- bot «📂 Slaydlarim» sees the editor deck
-def test_bot_my_slides_shows_the_editor_deck_of_the_same_account(user, client, monkeypatch):
-    import asyncio
-    from backend import telegram_bot as tb
-    _save(client, "t1", dict(DECK, title="Mini App taqdimoti"), saved_at=int(datetime.now(timezone.utc).timestamp() * 1000))
-    sent = []
-
-    async def fake_send(cid, text, kb=None):
-        sent.append((text, kb))
-
-    async def fake_uid(u):
-        return ("u-1", "one@x.uz")                       # the bot account = the same account the Mini App used
-    monkeypatch.setattr(tb, "_send", fake_send)
-    monkeypatch.setattr(tb, "_ensure_uid", fake_uid)
-    monkeypatch.setattr(tb, "SITE_URL", "https://slidestudio.example")
-    asyncio.run(tb._show_my(5551, {"id": 5551}))
-    text, kb = sent[-1]
-    assert "Mini App taqdimoti" in text and "3" in text
-    first = kb["inline_keyboard"][0][0]
-    assert "Mini App taqdimoti" in first["text"] and "web_app" in first          # opens the Mini App with that deck
-    # clearing in the bot clears the editor copy too (one deck for both)
-    tb._chats.pop(5551, None)
-    asyncio.run(tb._do_clear(5551, {"id": 5551}))
-    assert client.post("/api/draft/load", json={"token": "t1"}).json()["deck"] is None
 
 
 

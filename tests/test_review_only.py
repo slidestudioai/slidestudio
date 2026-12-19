@@ -28,9 +28,6 @@ def test_varoq_spelling_is_understood_like_varaq():
     # the site itself writes «varoq»; before, «5 ta varoq» / «3-varoqni» were not recognised
     assert main._N_SLIDES_RE.search("O'zbekiston, 5 ta varoq").group(1) == "5"
     assert main._N_SLIDES_RE.search("5 ta varaq").group(1) == "5"
-    from backend import telegram_bot
-    assert telegram_bot._NUM_A.search("3-varoqni qisqartir").group(1) == "3"
-    assert telegram_bot.COUNT_RE.search("8 ta varoq").group(1) == "8"
 
 
 def test_paid_stock_previews_are_not_offered():

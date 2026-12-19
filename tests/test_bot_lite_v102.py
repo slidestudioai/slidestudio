@@ -15,7 +15,6 @@ def _setup(monkeypatch):
 
     monkeypatch.setattr(tb, "_send", fake_send)
     monkeypatch.setattr(tb, "SITE_URL", "https://slidestudio.example")
-    monkeypatch.setattr(tb, "LITE", True)
     spawned = []
     monkeypatch.setattr(tb, "_spawn", lambda coro: (spawned.append(coro), coro.close()))
     return sent, spawned
@@ -57,8 +56,3 @@ def test_greeting_is_not_a_topic(monkeypatch):
     assert calls and not spawned
 
 
-def test_lite_off_keeps_the_old_way(monkeypatch):
-    _setup(monkeypatch)
-    monkeypatch.setattr(tb, "LITE", False)
-    assert not tb._lite()
-    assert tb.kb_home()["inline_keyboard"][0][0].get("callback_data") == "new"

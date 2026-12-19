@@ -115,24 +115,10 @@ def _now_iso():
     return datetime.now(timezone.utc).isoformat()
 
 
-def test_balance_footer_linked_user():
-    user = {"id": 555}
-    usage = {"free_credits": 200, "paid_credits": 0, "last_reset_time": _now_iso()}
-    foot = tg._balance_footer(usage, "fast", "real@gmail.com", user)
-    assert "Qoldi" in foot and "varaq" in foot
 
 
-def test_balance_footer_shown_for_telegram_account():
-    """v78: Telegram akkaunti mustaqil — balans har doim ko'rinadi (avval Google ulanmaguncha yashirilardi)."""
-    user = {"id": 556}
-    usage = {"free_credits": 200, "paid_credits": 0}
-    assert "Qoldi" in tg._balance_footer(usage, "fast", tg._tg_email(556), user)
 
 
-def test_balance_footer_unlimited():
-    user = {"id": 557}
-    usage = {"free_credits": 0, "paid_credits": 0, "unlimited": True}
-    assert "cheksiz" in tg._balance_footer(usage, "fast", "vip@gmail.com", user)
 
 
 def test_welcome_is_short_and_not_blocked_by_slow_db(monkeypatch):
@@ -162,4 +148,4 @@ def test_welcome_is_short_and_not_blocked_by_slow_db(monkeypatch):
         c.close()
     text, kb = sent[0]
     assert "Salom" in text and "Mavzuni yozing" in text and "Google" not in text and "Akkauntingiz tayyor" not in text
-    assert [b.get("callback_data") or b["text"] for row in kb["inline_keyboard"] for b in row] == ["new", "🚀 Muharrir", "bal", "set", "inv", "about"]
+    assert [b.get("callback_data") or b["text"] for row in kb["inline_keyboard"] for b in row] == ["🆕 Yangi slayd", "🌐 Saytda ochish (Google bilan)", "bal", "set", "inv", "about"]

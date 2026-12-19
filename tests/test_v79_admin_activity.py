@@ -130,36 +130,10 @@ def test_admin_entry_endpoint_for_google_admin_without_telegram(sb, client, monk
 
 
 # ------------------------------------------------------------------ eng oxirgi taqdimot (bot + muharrir)
-def test_latest_deck_endpoint_returns_only_own_newest(sb, client, monkeypatch):
-    monkeypatch.setattr(tb, "ENABLED", True)
-    monkeypatch.setattr(tb, "BOT_TOKEN", "123:TEST")
-    sb.tables["tg_decks"] = [
-        {"id": 1, "tg_id": 5551, "title": "Eski", "updated_at": _ago(10), "deck": {}},
-        {"id": 2, "tg_id": 5551, "title": "Yangi", "updated_at": _ago(1), "deck": {}},
-        {"id": 3, "tg_id": 9999, "title": "Begona", "updated_at": _ago(0), "deck": {}},
-    ]
-    r = client.post("/api/telegram/latest-deck", json={"init_data": _init_data()})
-    d = r.json()["deck"]
-    assert d["id"] == 2 and d["title"] == "Yangi" and d["updated_ms"] > 0
-    assert tb._check_token("D", d["token"]) == (2, 5551)
-    assert client.post("/api/telegram/latest-deck", json={"init_data": "fake"}).status_code == 401
 
 
-def test_opening_saved_deck_makes_it_latest(sb, monkeypatch):
-    sb.tables["tg_decks"] = [{"id": 5, "tg_id": 31, "title": "A", "updated_at": _ago(50), "deck": {}}]
-    tb._deck_bump_sync(5, 31)
-    assert sb.tables["tg_decks"][0]["updated_at"] > _ago(0.01)
-    tb._deck_bump_sync(5, 32)                                     # begona tg_id — tegmaydi
-    assert len(sb.tables["tg_decks"]) == 1
 
 
-def test_restored_deck_is_not_changed_by_answer_key_rule():
-    from backend import tg_decks as decks
-    words = [{"answer": "ZEVS", "clue": "a"}, {"answer": "AFINA", "clue": "b"}, {"answer": "OLIMP", "clue": "c"}]
-    raw = {"title": "X", "theme": "office", "slides": [{"layout": "title", "title": "X"},
-                                                         {"layout": "crossword", "title": "K", "words": words}]}
-    assert len(decks.normalize_deck(raw, 30, answer_keys=False)["slides"]) == 2
-    assert len(decks.normalize_deck(raw, 30)["slides"]) == 3
 
 
 def test_editor_never_saves_one_account_into_another():
@@ -184,19 +158,6 @@ def test_miniapp_account_follows_the_google_link(sb, client, monkeypatch):
     assert client.post("/api/telegram/account", json={"init_data": "fake"}).status_code == 401
 
 
-def test_site_google_user_gets_the_bot_latest_deck(sb, client, monkeypatch):
-    """Saytda Google bilan kirgan, Telegram'i ulangan foydalanuvchi — o'sha Telegram'ning oxirgi bot taqdimoti."""
-    monkeypatch.setattr(tb, "ENABLED", True)
-    sb.add_user("tok-g", "g-1", "ali@gmail.com")
-    sb.add_user("tok-x", "x-1", "other@gmail.com")
-    sb.tables["tg_links"] = [{"tg_id": 5551, "user_id": "g-1", "email": "ali@gmail.com"}]
-    sb.tables["user_usage"] = [{"user_id": "g-1", "email": "ali@gmail.com"}, {"user_id": "x-1", "email": "other@gmail.com"}]
-    sb.tables["tg_decks"] = [{"id": 7, "tg_id": 5551, "title": "Bot", "updated_at": _ago(1), "deck": {}},
-                             {"id": 8, "tg_id": 6000, "title": "Begona", "updated_at": _ago(0), "deck": {}}]
-    d = client.post("/api/telegram/latest-deck", json={"token": "tok-g"}).json()["deck"]
-    assert d["id"] == 7 and tb._check_token("D", d["token"]) == (7, 5551)
-    assert client.post("/api/telegram/latest-deck", json={"token": "tok-x"}).json() == {"deck": None}     # ulanmagan
-    assert client.post("/api/telegram/latest-deck", json={"token": "bad"}).status_code == 401
 
 
 def test_old_link_unlink_endpoints_and_buttons_are_back():
@@ -254,7 +215,6 @@ def test_telegram_web_endpoints_accept_valid_token_when_supabase_get_user_fails(
     tok = tb._make_token("L", 4545, 0, 600)
     r = client.post("/api/telegram/link-complete", json={"token": "tok-g", "link": tok})
     assert r.status_code == 200 and r.json()["ok"]
-    assert client.post("/api/telegram/latest-deck", json={"token": "tok-g"}).status_code == 200
     assert client.post("/api/telegram/link-status", json={"token": "bad"}).status_code == 401      # haqiqatan yaroqsiz — 401
 
 
@@ -262,7 +222,7 @@ def test_site_sends_fresh_token_for_telegram_calls():
     js = {n: open(os.path.join(ROOT, "js", n), encoding="utf-8").read() for n in ("03_auth_project.js", "35_v45_tglink.js", "36_v45_tgdeck.js")}
     assert "window.ssFreshToken = async function" in js["03_auth_project.js"] and "refreshSession()" in js["03_auth_project.js"]
     assert "ssFreshToken(true)" in js["35_v45_tglink.js"]                      # 401 -> yangilab qayta
-    assert js["36_v45_tgdeck.js"].count("ssFreshToken") >= 2                  # link-complete va latest-deck
+    assert js["36_v45_tgdeck.js"].count("ssFreshToken") >= 1                  # link-complete
 
 
 def test_topup_prices_follow_the_admin_tariff(client, monkeypatch):

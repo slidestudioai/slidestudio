@@ -29,13 +29,13 @@ def test_big_reply_keyboard_is_gone():
 
 
 def test_home_keyboard_three_buttons(monkeypatch):
-    """v78: /start — faqat 🆕 Yangi slayd · 🚀 Muharrir (Mini App) · 💳 Balans."""
+    """v102: /start — 🆕 Yangi slayd (Mini App) · 🌐 Saytda ochish (oddiy brauzer, Google) · balans · sozlamalar."""
     monkeypatch.setattr(tb, "SITE_URL", "https://slidestudio.example")
     rows = tb.kb_home()["inline_keyboard"]
     assert [len(r) for r in rows] == [1, 1, 2, 2]
-    assert rows[0][0]["callback_data"] == "new" and rows[2][0]["callback_data"] == "bal"
-    assert rows[2][1]["callback_data"] == "set"                      # visible settings button (language is there)
-    assert rows[1][0]["text"] == "🚀 Muharrir" and "web_app" in rows[1][0]
+    assert "web_app" in rows[0][0] and rows[0][0]["web_app"]["url"].endswith("new=1")
+    assert rows[2][0]["callback_data"] == "bal" and rows[2][1]["callback_data"] == "set"
+    assert rows[1][0]["url"] == "https://slidestudio.example" and "web_app" not in rows[1][0]
 
 
 def test_start_greets_short_and_sets_menu_button(sb, monkeypatch):
@@ -48,7 +48,7 @@ def test_start_greets_short_and_sets_menu_button(sb, monkeypatch):
     asyncio.run(tb.handle_update(_cb("lang:en")))
     greet = [p for m, p in http.calls if m == "sendMessage" and "inline_keyboard" in (p.get("reply_markup") or {})][-1]
     assert "Write a topic" in greet["text"] and len(greet["text"]) < 200 and greet["text"].count("\n") <= 2
-    assert greet["reply_markup"]["inline_keyboard"][1][0]["text"] == "🚀 Editor"
+    assert greet["reply_markup"]["inline_keyboard"][1][0]["text"] == "🌐 Open the website (Google sign-in)"
     menu = [p for m, p in http.calls if m == "setChatMenuButton"]
     assert menu and menu[-1]["menu_button"]["text"] == "✨ Editor" and "lang=en" in menu[-1]["menu_button"]["web_app"]["url"]
     # v83: no «⌛» helper message any more (it flashed for a second on the first message after a pause)
@@ -134,58 +134,14 @@ def test_settings_button_opens_settings_with_language(sb, monkeypatch):
     assert "langpick" in datas
 
 
-def test_bot_deep_mode_is_locked_for_a_free_user(sb, monkeypatch):
-    monkeypatch.setattr(tb, "SITE_URL", "https://slidestudio.example")
-    http = _bot(monkeypatch)
-    tb._chats.pop(5551, None)
-    sb.tables.setdefault("user_usage", [])
-    asyncio.run(tb.handle_update(_cb("smode:deep")))
-    st = tb._state(5551)
-    assert st.get("mode") != "deep"
-    assert any("🔒" in str(p.get("text")) for m, p in http.calls if m == "sendMessage")
 
 
-@pytest.mark.parametrize("text", ["salom", "Assalomu alaykum aka", "salooom", "Ассалому алайкум", "Привет бот",
-                                  "Доброе утро", "Hiii", "Good morning!", "xayrli tong", "👋", "Salom, bot!"])
-def test_many_greetings_are_recognised(text):
-    assert tb.is_greeting(text)
 
 
-@pytest.mark.parametrize("text", ["salom kosmos haqida slayd", "Assalomu alaykum, menga 5 ta slayd kerak",
-                                  "Amir Temur", "Hello world prezentatsiyasi", "привет мир"])
-def test_topics_are_not_greetings(text):
-    assert not tb.is_greeting(text)
 
 
-def test_after_new_slide_even_a_greeting_is_the_topic(sb, monkeypatch):
-    """v83 (owner's rule): after «🆕 Yangi slayd» the greeting filter is OFF — «salom» becomes the topic."""
-    monkeypatch.setattr(tb, "SITE_URL", "https://slidestudio.example")
-    _bot(monkeypatch)
-    tb._chats.pop(5551, None)
-    st = tb._state(5551)
-    st.update(ui="new", ui_ts=time.time())
-    started = []
-
-    async def fake_gen(cid, user, topic, n):
-        started.append((topic, n))
-    monkeypatch.setattr(tb, "_run_generate", fake_gen)
-    monkeypatch.setattr(tb, "_spawn", lambda c: asyncio.get_event_loop().create_task(c))
-
-    async def run():
-        await tb.handle_update(_msg("Assalomu alaykum"))
-        await asyncio.sleep(0.01)
-    asyncio.run(run())
-    assert started == [("Assalomu alaykum", tb.DEFAULT_SLIDES)]
-    # without «🆕 Yangi slayd» the same text is just a greeting (no deck)
-    started.clear()
-    tb._chats.pop(5551, None)
-    asyncio.run(run())
-    assert started == []
 
 
-@pytest.mark.parametrize("text", ["slm", "asalm", "privt", "helo", "slaom", "hormang", "kak dela", "how r u", "are you there"])
-def test_misspelled_greetings_are_recognised(text):
-    assert tb.is_greeting(text)
 
 
 def test_repeated_greetings_get_the_same_standard_answer(sb, monkeypatch):
@@ -194,7 +150,6 @@ def test_repeated_greetings_get_the_same_standard_answer(sb, monkeypatch):
     http = _bot(monkeypatch)
     tb._chats.pop(5551, None)
     asked = []
-    monkeypatch.setattr(tb, "_run_new", lambda *a: asked.append(a))
     sent = []
     for t in ("salom", "salom", "slm", "salom"):
         asyncio.run(tb.handle_update(_msg(t)))
@@ -284,30 +239,6 @@ def test_first_message_after_a_pause_answers_at_once_and_adds_the_balance_in_pla
                       or "Аккаунт" in edits[-1]["text"])
 
 
-def test_topic_right_after_start_makes_a_deck_without_pressing_new(sb, monkeypatch):
-    """v83: the welcome says «Mavzuni yozing» — a topic typed right after /start must start a deck (it was refused)."""
-    monkeypatch.setattr(tb, "SITE_URL", "https://slidestudio.example")
-    http = _bot(monkeypatch)
-    tb._chats.pop(5551, None)
-    started = []
-
-    async def fake_new(cid, user, text):
-        started.append(text)
-    monkeypatch.setattr(tb, "_run_new", fake_new)
-    monkeypatch.setattr(tb, "_spawn", lambda c: asyncio.get_event_loop().create_task(c))
-
-    async def run(t):
-        await tb.handle_update(_msg(t))
-        await asyncio.sleep(0.01)
-    asyncio.run(run("/start"))
-    asyncio.run(run("Kosmos haqida taqdimot"))
-    assert started == ["Kosmos haqida taqdimot"]
-    assert not any("avval" in str(p.get("text")) for m, p in http.calls if m == "sendMessage")
-    # with a deck already open the bot still asks (new deck or edit the last one) — nothing is mixed
-    tb._state(5551)["deck"] = {"title": "Eski", "slides": [{}]}
-    tb._state(5551)["ui"] = None
-    asyncio.run(run("Yana bir mavzu"))
-    assert started == ["Kosmos haqida taqdimot"]
 
 
 def test_funnel_counts_bot_steps(sb, monkeypatch):
