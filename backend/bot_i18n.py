@@ -66,12 +66,13 @@ BUTTONS: List[Tuple[str, str, str]] = [
 
 HELP_UZ = (
     "<b>Qanday ishlaydi</b>\n"
-    "1. <b>🆕 Yangi slayd</b> ni bosing va mavzuni yozing — bot taqdimot yasab, PPTX faylni yuboradi.\n"
-    "2. <b>✏️ Muharrirda tahrirlash</b> — aynan o'sha taqdimot muharrirda ochiladi, xohlagan joyini o'zgartirasiz.\n"
-    "3. <b>🚀 Muharrir</b> — bo'sh muharrir: slaydlarni jonli ko'rib, AI bilan yarating.\n"
+    "1. Mavzuni yozing yoki <b>🆕 Yangi slayd</b> ni bosing — muharrir (Mini App) ochiladi va AI saytdagidek dizayn "
+    "hamda mos rasmlar bilan taqdimot yasaydi.\n"
+    "2. Muharrirda xohlagan joyini qo'lda o'zgartirasiz, PPTX / PDF qilib yuklab olasiz yoki shu chatga yuborasiz.\n"
+    "3. <b>🌐 Saytda ochish</b> — oddiy brauzerda, Google bilan kirish.\n"
     "4. 1 slayd = 1 varaq. Varaq tugasa — «💳 Balans» orqali sotib oling.\n\n"
     "<b>Buyruqlar</b>\n"
-    "/my — slaydlarim\n"
+    "/new — yangi slayd\n"
     "/credits — balans\n"
     "/buy — varaq sotib olish\n"
     "/invite — do'st taklif qilish (+15 varaq)\n"
@@ -81,12 +82,13 @@ HELP_UZ = (
 )
 HELP_RU = (
     "<b>Как это работает</b>\n"
-    "1. Нажмите <b>🆕 Новые слайды</b> и напишите тему — бот сделает презентацию и пришлёт PPTX.\n"
-    "2. <b>✏️ Изменить в редакторе</b> — эта же презентация откроется в редакторе, меняйте что угодно.\n"
-    "3. <b>🚀 Редактор</b> — пустой редактор: создавайте слайды с AI, сразу видя результат.\n"
+    "1. Напишите тему или нажмите <b>🆕 Новые слайды</b> — откроется редактор (Mini App), и AI сделает презентацию "
+    "с дизайном и подходящими картинками, как на сайте.\n"
+    "2. В редакторе меняйте что угодно вручную, скачивайте PPTX / PDF или отправляйте в этот чат.\n"
+    "3. <b>🌐 Открыть сайт</b> — в обычном браузере, вход через Google.\n"
     "4. 1 слайд = 1 лист. Закончились листы — купите через «💳 Баланс».\n\n"
     "<b>Команды</b>\n"
-    "/my — мои слайды\n"
+    "/new — новые слайды\n"
     "/credits — баланс\n"
     "/buy — купить листы\n"
     "/invite — пригласить друга (+15 листов)\n"
@@ -96,12 +98,13 @@ HELP_RU = (
 )
 HELP_EN = (
     "<b>How it works</b>\n"
-    "1. Tap <b>🆕 New slides</b> and write a topic — the bot builds the deck and sends the PPTX.\n"
-    "2. <b>✏️ Edit in the editor</b> — the same deck opens in the editor, change anything by hand.\n"
-    "3. <b>🚀 Editor</b> — an empty editor: create slides with AI while you see them live.\n"
+    "1. Write a topic or tap <b>🆕 New slides</b> — the editor (Mini App) opens and the AI builds the deck with a design "
+    "and fitting pictures, like on the website.\n"
+    "2. Change anything by hand in the editor, download PPTX / PDF or send it to this chat.\n"
+    "3. <b>🌐 Open the website</b> — in a normal browser, sign in with Google.\n"
     "4. 1 slide = 1 page. Out of pages? Buy more via «💳 Balance».\n\n"
     "<b>Commands</b>\n"
-    "/my — my slides\n"
+    "/new — new slides\n"
     "/credits — balance\n"
     "/buy — buy pages\n"
     "/invite — invite a friend (+15 pages)\n"
@@ -111,6 +114,23 @@ HELP_EN = (
 )
 
 PHRASES: List[Tuple[str, str, str]] = BUTTONS + [
+    # v102 bot lite
+    ("🌐 Saytda ochish (Google bilan)", "🌐 Открыть сайт (вход через Google)", "🌐 Open the website (Google sign-in)"),
+    ("🚀 Muharrirda yangi slayd", "🚀 Новые слайды в редакторе", "🚀 New slides in the editor"),
+    ("🚀 Slaydni yaratish", "🚀 Создать слайды", "🚀 Create the slides"),
+    ("Muharrirni oching va mavzuni yozing — AI saytdagidek chiroyli dizayn va mos rasmlar bilan taqdimot tayyorlaydi. "
+     "Keyin qo'lda ham bemalol tahrirlaysiz.",
+     "Откройте редактор и напишите тему — AI сделает презентацию с красивым дизайном и подходящими картинками, как на сайте. "
+     "Потом легко отредактируете вручную.",
+     "Open the editor and write a topic — the AI builds a deck with a nice design and fitting pictures, like on the website. "
+     "Then edit it by hand as you like."),
+    ("<i>Yoki mavzuni shu yerga yozing, masalan: «Sun'iy intellekt, 8 ta slayd»</i>",
+     "<i>Или напишите тему прямо здесь, например: «Искусственный интеллект, 8 слайдов»</i>",
+     "<i>Or write the topic right here, for example: «Artificial intelligence, 8 slides»</i>"),
+    ("Taqdimot muharrirda tayyorlanadi: saytdagidek dizayn va AI ko'rib tanlagan mos rasmlar.",
+     "Презентация готовится в редакторе: дизайн как на сайте и картинки, которые AI выбрал, посмотрев на них.",
+     "The deck is made in the editor: a design like on the website and pictures the AI picked by looking at them."),
+    ("Tugmani bosing — AI darhol boshlaydi 👇", "Нажмите кнопку — AI сразу начнёт 👇", "Tap the button — the AI starts at once 👇"),
     # ---- v70: Yordam (Support) ----
     ("💬 Adminga yozish (Support)", "💬 Написать админу (Support)", "💬 Contact support"),
     ("💬 <b>Adminga yozish</b>", "💬 <b>Написать админу</b>", "💬 <b>Contact support</b>"),

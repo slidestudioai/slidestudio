@@ -10,9 +10,7 @@ import pytest
 
 import main
 from backend import telegram_bot as tb
-from backend import tg_decks as decks
 from backend.services import crossword as cw
-from backend.services import design_system as ds
 from tests_helpers_webhook import SECRET, _now_iso, _post
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -73,85 +71,19 @@ def test_crossword_matches_site_javascript_exactly(tmp_path):
 
 
 # ------------------------------------------------------------------ 2) dizayn: saytdagi mavzular, kontrast
-def test_site_themes_are_the_single_source():
-    rows = ds.load_site_themes()
-    assert len(rows) >= 30 and rows[0][0] == "clean"
-    src = open(ds.SITE_THEMES_JS, encoding="utf-8").read()
-    for r in rows:
-        assert f"'{r[0]}'" in src and r[2] in src                 # id va fon rangi aynan saytdagi
-    for k in ("tech", "academic", "spring", "midnight"):
-        assert k in decks.THEMES                                   # bot rendereri ham ko'radi
-    assert decks.THEMES["ocean"]["primary"] == "#1D4ED8"          # eski bot mavzusi o'zgarmadi (saqlangan slaydlar)
 
 
-def test_every_theme_has_readable_text():
-    for k, th in decks.THEMES.items():
-        assert ds.contrast(th["text"], th["bg"]) >= 4.5, k
-        assert ds.contrast(th.get("title") or th["primary"], th["bg"]) >= 4.5, k
-        assert ds.contrast(th["text"], th["card"]) >= 3.0, k
-        assert ds.contrast(th.get("on_primary", "#FFFFFF"), th["primary"]) >= 2.5, k
-        assert ds.contrast("#FFFFFF", th["dark"]) >= 4.5, k        # titul / yakuniy slaydlar oq matn
 
 
-def test_theme_follows_topic_and_user_choice():
-    assert ds.pick_theme("Kosmos va galaktikalar") in ("space", "midnight")
-    assert ds.pick_theme("Sun'iy intellekt kelajagi") in ("tech", "midnight", "ion")
-    assert ds.pick_theme("Amir Temur tarixi") in ("retro", "academic", "coffee")
-    assert ds.pick_theme("Kosmos", prefer="gold") == "gold"
-    d = decks.normalize_deck({"title": "Ekologiya", "theme": "noma'lum", "slides": [{"layout": "title", "title": "Ekologiya"}]},
-                             3, "Ekologiya va iqlim")
-    assert d["theme"] in ("leaf", "mint", "facet")
 
 
 # ------------------------------------------------------------------ 3) yangi maketlar + eksport
-def _rich_deck(theme="tech"):
-    raw = {"title": "Yunon mifologiyasi", "theme": theme, "slides": [
-        {"layout": "title", "title": "Yunon mifologiyasi", "subtitle": "Mustaqil ish"},
-        {"layout": "compare", "title": "Yunon va Rim", "left": {"heading": "Yunon", "bullets": ["Zevs", "Afina"]},
-         "right": {"heading": "Rim", "bullets": ["Yupiter", "Minerva"]}},
-        {"layout": "image", "title": "Olimp tog'i", "image": "mount olympus", "caption": "Xudolar maskani"},
-        {"layout": "table", "title": "Xudolar", "rows": [["Xudo", "Soha"], ["Zevs", "Osmon"], ["Afina", "Donolik"]]},
-        {"layout": "chart", "title": "Manbalar", "chart": "bar", "labels": ["A", "B"], "series": [{"values": [3, 5]}]},
-        {"layout": "crossword", "title": "Krossvord", "words": CW_WORDS},
-        {"layout": "closing", "title": "Rahmat"}]}
-    return decks.normalize_deck(raw, 9, "Yunon mifologiyasi")
 
 
-def test_crossword_answer_key_added_like_site():
-    d = _rich_deck()
-    lays = [s["layout"] for s in d["slides"]]
-    assert lays == ["title", "compare", "image", "table", "chart", "crossword", "crossword", "closing"]
-    q, a = d["slides"][5], d["slides"][6]
-    assert q["show_clues"] and not q["show_answers"]
-    assert a["show_answers"] and not a["show_clues"] and a["words"] == q["words"] and a["title"] == "Javoblar"
-    # joy yo'q (n = slaydlar soni) — kalit qo'shilmaydi, javoblar ma'ruzachi izohida
-    full = decks.normalize_deck({"title": "X", "slides": [{"layout": "title", "title": "X"},
-                                                          {"layout": "crossword", "title": "K", "words": CW_WORDS}]}, 2)
-    assert len(full["slides"]) == 2 and "GERAKL" in full["slides"][1]["notes"]
 
 
-@pytest.mark.parametrize("theme", ["tech", "spring", "ocean"])
-def test_all_layouts_export_in_every_format(theme):
-    d = _rich_deck(theme)
-    for fmt in ("pptx", "pdf", "html"):
-        name, data, _mime = decks.export(d, {}, fmt)
-        assert data and len(data) > 2000, (theme, fmt)
-    from pptx import Presentation
-    prs = Presentation(io.BytesIO(decks.export(d, {}, "pptx")[1]))
-    texts = ["".join(r.text for p in sh.text_frame.paragraphs for r in p.runs)
-             for sh in prs.slides[6].shapes if sh.has_text_frame]
-    grid = cw.layout(CW_WORDS)
-    letters = [t for t in texts if len(t) == 1 and t.isalpha()]
-    assert len(letters) == len(grid["cells"])                     # javoblar slaydida har katakda harf
-    assert any(t.startswith("ENIGA") for t in texts) and any("1. " in t for t in texts)   # javoblar ro'yxati (saytdagidek)
-    assert any("Rim" in t for sh in prs.slides[1].shapes if sh.has_text_frame
-               for t in [sh.text_frame.text])
 
 
-def test_bot_prompt_knows_all_site_layouts_and_themes():
-    for need in ('"layout":"crossword"', '"layout":"compare"', '"layout":"image"', "Javoblar", "mustaqil ish"):
-        assert need in tb.GEN_SYSTEM
-    assert "__THEMES__" not in tb.GEN_SYSTEM and "academic" in tb.GEN_SYSTEM and "academic" in tb.EDIT_SYSTEM
 
 
 # ------------------------------------------------------------------ 4) akkaunt / UX
@@ -205,72 +137,6 @@ def test_link_and_unlink_toggle_is_back_in_the_bot(monkeypatch):
         assert hasattr(tb, name), name
 
 
-def test_generation_sends_file_then_editor_card(monkeypatch):
-    """v78: slayd tayyor — avval PPTX fayl, keyin «✏️ Muharrirda tahrirlash» tugmali karta."""
-    order = []
-    tb._chats.pop(4242, None)
-    st = tb._state(4242)
-    st.update(mode="fast")
-    deck = _rich_deck("office")
-
-    async def ensure(user):
-        return ("u-42", "tg4242@t.me")
-
-    async def ai_json(system, prompt, mode):
-        return ({"title": deck["title"], "theme": "office", "images": False, "slides": deck["slides"]}, 100)
-
-    async def fake_send(cid, text, kb=None):
-        order.append(("send", text[:20], kb))
-        return {"message_id": 5}
-
-    async def fake_edit(cid, mid, text, kb=None):
-        order.append(("edit", text[:20], kb))
-
-    async def fake_files(cid, fmt, followup=True):
-        order.append(("file", fmt, followup))
-        return True
-
-    async def charge(*a, **k):
-        return ({"free_credits": 2000, "paid_credits": 0}, 8 * 20)
-
-    async def noop(*a, **k):
-        return None
-    monkeypatch.setattr(tb, "_ensure_uid", ensure)
-    monkeypatch.setattr(tb, "_usage_now_sync", lambda uid, email: {"free_credits": 4000, "paid_credits": 0, "email": email})
-    monkeypatch.setattr(tb, "_ai_json", ai_json)
-    monkeypatch.setattr(tb, "_send", fake_send)
-    monkeypatch.setattr(tb, "_edit", fake_edit)
-    monkeypatch.setattr(tb, "_send_files", fake_files)
-    monkeypatch.setattr(tb, "_charge", charge)
-    monkeypatch.setattr(tb, "_maybe_ad", noop)
-    monkeypatch.setattr(tb, "tg", noop)
-    monkeypatch.setattr(tb, "_spawn", lambda c: c.close() if hasattr(c, "close") else None)
-    monkeypatch.setattr(tb, "_deck_insert_sync", lambda *a: 77)
-
-    async def no_imgs(deck, have, enabled):
-        return {}
-    monkeypatch.setattr(tb, "_fetch_images", no_imgs)
-
-    async def no_see(deck, have, topic, uid, usage, step=None):
-        return dict(have), 0
-    monkeypatch.setattr(tb, "_see_images", no_see)               # v102: picture check has its own tests
-    monkeypatch.setattr(tb, "_ensure_image_queries", lambda deck, topic: asyncio.sleep(0, 0))
-    warns = []
-    monkeypatch.setattr(tb, "_warn", lambda k, m: warns.append(m))
-    monkeypatch.setattr(tb, "_deps", {**tb._deps, "total_credits": lambda u: 4000,
-                                       "MODES": {"fast": {"page": 20, "chat": 1}, "deep": {"page": 60, "chat": 3}}})
-    monkeypatch.setattr(tb, "_page_units", lambda mode, usage=None: 20)
-    monkeypatch.setattr(tb, "AUTO_SEND_FMT", "pptx")
-    asyncio.run(tb._run_generate(4242, {"id": 4242}, "Yunon mifologiyasi", 8))
-    assert not warns, warns
-    kinds = [o[0] for o in order]
-    fi = kinds.index("file")
-    assert order[fi][1:] == ("pptx", False)
-    card = order[-1]
-    assert card[0] == "send" and fi < len(order) - 1
-    first_btn = card[2]["inline_keyboard"][0][0]
-    assert first_btn["text"] == "✏️ Muharrirda tahrirlash" and "tgdeck=" in (first_btn.get("url") or first_btn["web_app"]["url"])
-    assert st["deck_id"] == 77
 
 
 # ------------------------------------------------------------------ 5) Dodo: telegram_id metadata va webhook

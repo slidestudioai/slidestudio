@@ -14,10 +14,8 @@ supabase>=2.4
 redis>=5.0
 python-dotenv>=1.0
 
-# --- Telegram bot (backend/telegram_bot.py, backend/tg_decks.py): PPTX / PDF / HTML eksport ---
-python-pptx>=1.0
+# --- rasmlar (image_shrink, vision) ---
 lxml>=4.9
-reportlab>=4.0
 pillow>=10.0
 
 # --- PDF import (backend/pdf_import.py) ---

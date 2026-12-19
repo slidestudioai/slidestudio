@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import pytest
 
 import main
-from backend import ads, tg_decks as decks
+from backend import ads
 from backend import telegram_bot as tg
 
 pytestmark = pytest.mark.timeout(60)
@@ -162,25 +162,8 @@ def test_tool_search_kind():
 # ---------------------------------------------------------------------------------------------
 # 3) Bot slaydlari: tugma / havola / GIF / YouTube / video
 # ---------------------------------------------------------------------------------------------
-def test_norm_url():
-    assert decks.norm_url("example.org") == "https://example.org"
-    assert decks.norm_url("t.me/kanal") == "https://t.me/kanal"
-    assert decks.norm_url("https://a.uz/x?y=1") == "https://a.uz/x?y=1"
-    for bad in ("javascript:alert(1)", "data:text/html,x", "ftp://a.b", "http://", "salom", 'https://a.uz/"><script>'):
-        assert decks.norm_url(bad) == "", bad
 
 
-def test_normalize_buttons_and_media():
-    s = decks.normalize_slide({"layout": "bullets", "title": "T", "bullets": ["a", "b"],
-                               "buttons": [{"text": "Sayt", "url": "example.com"}, {"url": "javascript:x"}, "t.me/a", "https://b.uz", "https://c.uz"],
-                               "media": {"type": "youtube", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10"}})
-    assert [b["url"] for b in s["buttons"]] == ["https://example.com", "https://t.me/a", "https://b.uz"]      # max 3, yomoni tashlandi
-    assert s["media"] == {"type": "youtube", "id": "dQw4w9WgXcQ", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}
-    assert decks.media_key(s) == "yt:dQw4w9WgXcQ"
-    g = decks.normalize_slide({"layout": "bullets", "title": "T", "bullets": ["a"], "media": {"type": "gif", "query": "happy cat"}})
-    assert decks.media_key(g) == "gifq:happy cat"
-    c = decks.normalize_slide({"layout": "cards", "title": "T", "cards": ["a", "b"], "media": {"type": "gif", "query": "x"}})
-    assert "media" not in c                       # rasm joyi yo'q maketda media yo'q
 
 
 def _gif():
@@ -191,90 +174,21 @@ def _gif():
     return b.getvalue()
 
 
-def _deck():
-    return decks.normalize_deck({"title": "Test", "slides": [
-        {"layout": "title", "title": "Salom", "media": {"type": "youtube", "url": "https://youtu.be/dQw4w9WgXcQ"},
-         "buttons": [{"text": "Sayt", "url": "https://example.com"}]},
-        {"layout": "bullets", "title": "GIF", "bullets": ["a", "b"], "media": {"type": "gif", "url": "https://x.example/a.gif"}},
-        {"layout": "bullets", "title": "Video", "bullets": ["a"], "media": {"type": "video", "url": "https://x.example/v.mp4"}},
-        {"layout": "cards", "title": "C", "cards": ["a", "b"], "buttons": ["https://t.me/x"]},
-        {"layout": "closing", "title": "Rahmat"}]}, 5)
 
 
-def test_pptx_has_links_and_animated_gif():
-    from pptx import Presentation
-    deck = _deck()
-    gif = _gif()
-    _, data, _ = decks.export(deck, {1: gif}, "pptx")
-    prs = Presentation(io.BytesIO(data))
-    links = []
-    for s in prs.slides:
-        for sh in s.shapes:
-            try:
-                if sh.click_action.hyperlink.address:
-                    links.append(sh.click_action.hyperlink.address)
-            except Exception:
-                pass
-    assert "https://example.com" in links and "https://t.me/x" in links
-    assert "https://x.example/v.mp4" in links                          # video o'rinbosari bosiladi
-    pics = [sh for sh in prs.slides[1].shapes if sh.shape_type == 13]
-    assert pics and pics[0].image.content_type == "image/gif"            # GIF animatsiyasi saqlangan
 
 
-def test_html_embeds_players_and_gif():
-    _, data, _ = decks.export(_deck(), {1: _gif()}, "html")
-    h = data.decode()
-    assert "youtube.com/embed/dQw4w9WgXcQ" in h
-    assert '<video src="https://x.example/v.mp4"' in h
-    assert "data:image/gif;base64" in h
-    assert 'class="btn" href="https://example.com"' in h
 
 
-def test_pdf_has_link_annotations():
-    _, data, _ = decks.export(_deck(), {}, "pdf")
-    assert b"/URI" in data and b"example.com" in data
 
 
 # ---------------------------------------------------------------------------------------------
 # 4) Bot AI foydalanuvchi balansini biladi
 # ---------------------------------------------------------------------------------------------
-def test_account_context_has_real_balance():
-    usage = {"free_credits": 200, "paid_credits": 0, "last_reset_time": datetime.now(timezone.utc).isoformat()}
-    ctx = tg._account_context(usage, "real@gmail.com", {"id": 99})
-    assert "Balance" in ctx and "pages" in ctx
-    assert str(tg._fmt_pages(tg._pages_left(usage, "fast"))) in ctx
 
 
-def test_account_context_telegram_account_has_balance():
-    """v78: Telegram akkaunti — AI ham haqiqiy balansni biladi (Google so'ralmaydi)."""
-    ctx = tg._account_context({"free_credits": 200}, tg._tg_email(98), {"id": 98})
-    assert "Balance" in ctx and "NOT linked" not in ctx and "Google" not in ctx
 
 
-def test_new_mode_sends_balance_to_ai(sb, monkeypatch):
-    seen = {}
-
-    async def fake_ai(system, user, mode):
-        seen["user"] = user
-        return {"intent": "chat", "reply": "Sizda 10 varaq bor"}, 5
-    sent = []
-
-    async def fake_send(cid, text, kb=None):
-        sent.append(text)
-        return {"message_id": 1}
-    monkeypatch.setattr(tg, "_ai_json", fake_ai)
-    monkeypatch.setattr(tg, "_send", fake_send)
-    monkeypatch.setattr(tg, "tg", lambda *a, **k: asyncio.sleep(0))
-    uid = "u-bal"
-    sb.tables["user_usage"] = [{"user_id": uid, "email": "bal@gmail.com", "free_credits": 200, "paid_credits": 0,
-                                "last_reset_time": datetime.now(timezone.utc).isoformat()}]
-
-    async def fake_uid(user):
-        return uid, "bal@gmail.com"
-    monkeypatch.setattr(tg, "_ensure_uid", fake_uid)
-    asyncio.run(tg._run_new(777, {"id": 777}, "balansim qancha?"))
-    assert "[ACCOUNT" in seen["user"] and "Balance" in seen["user"]
-    assert any("10 varaq" in t for t in sent)
 
 
 def test_notice_only_latest_and_cancel(client, monkeypatch):

@@ -2,7 +2,6 @@
 import pytest
 
 import main
-from backend import tg_decks
 
 pytestmark = pytest.mark.timeout(60)
 
@@ -37,14 +36,6 @@ def test_embed_player_rejects_bad_input(client, params):
     assert client.get("/embed-player", params=params).status_code == 400
 
 
-def test_bot_html_uses_relay_when_site_url_known(monkeypatch):
-    it = {"embed": {"kind": "youtube", "id": "dQw4w9WgXcQ"}}
-    monkeypatch.setenv("PUBLIC_BASE_URL", "https://slides.example.com/")
-    html = tg_decks._html_embed(it, "")
-    assert 'src="https://slides.example.com/embed-player?k=youtube&id=dQw4w9WgXcQ' in html
-    monkeypatch.delenv("PUBLIC_BASE_URL")
-    monkeypatch.delenv("RENDER_EXTERNAL_URL", raising=False)
-    assert 'src="https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0"' in tg_decks._html_embed(it, "")
 
 
 def test_prompt_lists_every_theme_and_free_action():

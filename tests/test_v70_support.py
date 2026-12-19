@@ -140,13 +140,9 @@ def test_bot_user_writes_to_support(sb, monkeypatch):
     rows = sb.tables["support_messages"]
     assert rows[-1]["body"] == "Botda PDF ochilmayapti" and rows[-1]["source"] == "tg" and rows[-1]["author"] == "Ali"
     assert "sup_await" not in st and "yuborildi" in sent[-1][1]
-    # keyingi oddiy matn endi adminga ketmaydi
-    calls = []
-    monkeypatch.setattr(tb, "_run_new", lambda cid, u, t: ("new", t))
-    monkeypatch.setattr(tb, "_spawn", lambda c: calls.append(c))
-    st.update(ui="new", ui_ts=tb.time.time())            # v76: slayd faqat «🆕 Yangi slayd» bosilgandan keyin
+    # keyingi oddiy matn endi adminga ketmaydi — mavzu sifatida Mini App tugmasi bilan javob beriladi
     asyncio.run(tb._handle_text(cid, user, "Kosmos haqida slayd"))
-    assert calls == [("new", "Kosmos haqida slayd")] and len(sb.tables["support_messages"]) == 1
+    assert "Slaydni yaratish" in str(sent[-1]) and len(sb.tables["support_messages"]) == 1
 
 
 def test_bot_menu_button_cancels_support_wait(sb, monkeypatch):

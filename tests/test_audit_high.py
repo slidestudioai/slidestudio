@@ -131,12 +131,6 @@ def test_update_usage_atomic_never_writes_without_cas(sb, monkeypatch):
     assert sb.usage("u1")["paid_credits"] == 4 * U                    # every payment is still there
 
 
-def test_bot_charge_uses_atomic_rpc(sb):
-    sb.tables["user_usage"] = [_row("u1", free=200)]
-    calls = _rpc_calls(sb)
-    usage, charged = asyncio.run(tg._charge("u1", "a@x.com", 2, 10, "fast", {"src": "test"}))
-    assert calls["c"] == 1 and charged == 2 * U
-    assert sb.tables["usage_ledger"][0]["kind"] == "tg_slide_actions"
 
 
 def _chunk(content=None, finish=None):
