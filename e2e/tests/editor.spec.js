@@ -153,7 +153,7 @@ test('e\'lon: sahifani yangilamasdan chiqadi, faqat oxirgisi, bekor qilinsa o\'z
 test('chap panel tugmalari chetga yopishmagan, ikki tomonda teng joy', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await openEditor(page);
-  const sizes = await page.$$eval('.sidebar-slides-scroll > .btn-add-slide-bottom, .ss-clear-dock > .btn-reset-canvas',
+  const sizes = await page.$$eval('.sidebar-slides-scroll > .btn-add-slide-bottom, .ss-clear-dock > .btn-reset-canvas:not(.ss-phone-menu)',
     (els) => els.map((e) => { const r = e.getBoundingClientRect(), p = e.parentElement.getBoundingClientRect(); return [Math.round(r.left - p.left), Math.round(p.right - r.right)]; }));
   expect(sizes.length).toBe(2);
   for (const [l, rgt] of sizes) { expect(l).toBeGreaterThanOrEqual(12); expect(Math.abs(l - rgt)).toBeLessThanOrEqual(10); }

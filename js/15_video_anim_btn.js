@@ -2216,6 +2216,9 @@
       const o = current();
       const b = ensureBar();
       if (!o) { b.classList.remove('open'); return; }
+      // v102: on a phone the panel covered the slide as soon as a picture / shape was touched — there it opens only
+      // from the phone toolbar («Sozlash»), see js/70_phone_edit.js
+      if (window.ssPhoneHold && window.ssPhoneHold(o)) { b.classList.remove('open'); return; }
       const media = isMedia(o);
       const kind = isEmbedObj(o) ? 'Video' : ((o.type === 'gifImage' || o.isGif) ? 'GIF' : (o.type === 'image' ? 'Rasm' : 'Shakl'));
       const canRound = media || o.type === 'rect';
@@ -2320,7 +2323,7 @@
       circle: function () { const o = current(); if (o) { setRadius(o, 50); commit(); render(); } },
       resetAll: function () { const o = current(); if (o) { reset(o, false); commit(); render(); } },
       setMode: function (m) { mode = m; render(); },
-      hide: function () { if (bar) bar.classList.remove('open'); }
+      hide: function () { if (bar) bar.classList.remove('open'); try { window.ssPhonePanelClosed && ssPhonePanelClosed(); } catch (e) {} }
     };
   })();
   window.MediaFx = MediaFx;
@@ -2519,6 +2522,7 @@
     function render() {
       const o = current(), b = ensureBar();
       if (!o) { b.classList.remove('open'); return; }
+      if (window.ssPhoneHold && window.ssPhoneHold(o)) { b.classList.remove('open'); return; }   // v102
       if (b.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && b.classList.contains('open') && b.dataset.oid === String(o._oid)) return;   // yozayotganda qayta chizmaymiz
       b.dataset.oid = String(o._oid);
       let h;
@@ -2568,7 +2572,7 @@
       render: function (force) { if (force && bar) bar.dataset.oid = ''; render(); },
       set: set, target: target, toggle: toggle, unlink: unlink,
       commit: function () { commit(); },
-      hide: function () { if (bar) bar.classList.remove('open'); }
+      hide: function () { if (bar) bar.classList.remove('open'); try { window.ssPhonePanelClosed && ssPhonePanelClosed(); } catch (e) {} }
     };
   })();
   window.ButtonFx = ButtonFx;
