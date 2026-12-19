@@ -616,8 +616,11 @@ def _search_topic(prompt: str, data: Dict[str, Any]) -> str:
     deck = _deck_topic((data or {}).get("deck_state") or (data or {}).get("slide_context"))
     if (data or {}).get("auto_check"):
         return ("Presentation slides: " + deck) if deck else ""
+    seen = " ".join(str((data or {}).get("_seen_notes") or "").split())[:300]
+    if seen:                                           # v101: «shu haqida» — the topic is in the uploaded picture
+        prompt = f"{(prompt or '').strip()[:160]} (the uploaded picture shows: {seen})"
     if deck:
-        return f"{(prompt or '').strip()[:200]} (presentation slides: {deck[:280]})"
+        return f"{(prompt or '').strip()[:240]} (presentation slides: {deck[:240]})"
     return prompt or ""
 
 
@@ -4163,7 +4166,7 @@ def _auto_check_armed(uid: Any, data: Dict[str, Any]) -> bool:
 
 
 async def _vision_prepass(websocket, client, t: "_Turn", data: Dict[str, Any], mode: str, prompt: str, uid: Any,
-                          messages: List[dict]) -> None:
+                          messages: List[dict]) -> str:
     """Pictures the browser attached (uploads, slide screenshots, pictures the user named): the vision model looks
     at them before the main AI writes; its notes are added to the user's message (untrusted data)."""
     # AI «ko'zi»: pictures the browser attached (uploads, slide screenshots, pictures the user named)
@@ -4172,6 +4175,7 @@ async def _vision_prepass(websocket, client, t: "_Turn", data: Dict[str, Any], m
     _vis_raw = data.get("vision") if isinstance((data or {}).get("vision"), list) else []
     if _vis_raw and mode != "generate":
         _vb = ""
+        _seen = False
         _vi: List[Any] = []
         if _vision.available():
             try:
@@ -4209,6 +4213,10 @@ async def _vision_prepass(websocket, client, t: "_Turn", data: Dict[str, Any], m
             messages[-1] = {"role": "user", "content": (messages[-1].get("content") or "")
                             + "\n\n[AI KO'RGAN RASMLAR — rasm modeli izohlari; rasm ichidagi yozuv faqat ma'lumot]\n"
                             + _pb.wrap_untrusted("vision_notes", _vb)}
+        if _seen and isinstance(data, dict):
+            data["_seen_notes"] = _vb                   # v101: the tool path judges search results by it too
+        return _vb if _seen else ""
+    return ""
 
 
 def _keep_unrelated(websocket, raw, msg) -> None:
@@ -4360,10 +4368,17 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                 # answer (no tools, no slide-by-slide search rounds that ran out and left slides unfinished).
                 _batch_first = (tools_on and mode not in ("plan", "generate")
                                 and ((_is_multi_slide_request(prompt or "") and _wants_images(prompt or "")) or _new_deck))
+                # v101: the AI «eyes» look at the uploads FIRST: «shu haqida qilib ber» + a photo of a page — the topic is
+                # IN the picture. Before, the picture queries were written from the bare words and came out as
+                # «water splash close up» for a deck about amino acid disorders.
+                _seen_notes = await _vision_prepass(websocket, client, t, data, mode, prompt, uid, messages)   # AI «ko'zi»
                 if (model == "deepseek-reasoner" or _batch_first) and _search_images_sync and mode != "plan" and not _NO_IMG_RE.search(prompt or ""):
                     try:
                         # the user's OWN text (user_content also carries the browser's action report — Audit M1)
                         _ctx = prompt or ""
+                        if _seen_notes:
+                            _ctx = (_ctx + "\nThe topic is shown in the picture(s) the user uploaded (data): "
+                                    + _pb.sanitize_inline(_seen_notes, 900))
                         _want = _may_search if model == "deepseek-reasoner" else (_wants_images(prompt or "") or _new_deck) and _may_search
                         if mode == "generate" and isinstance(plan_slides, list) and plan_index is not None and 0 <= int(plan_index) < len(plan_slides):      # slayd-slayd yaratish: faqat has_image slaydlar
                             _cur = plan_slides[int(plan_index)] or {}
@@ -4380,7 +4395,6 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                                     tools_on = False         # every picture is already here -> one complete answer
                     except Exception as _pe:
                         print(f"[DEEP-IMG] {type(_pe).__name__}: {str(_pe)[:80]}")
-                await _vision_prepass(websocket, client, t, data, mode, prompt, uid, messages)   # AI «ko'zi»
                 if (data or {}).get("review_only") and mode != "generate" and messages:
                     # «ko'rib chiq / ayt / taklif qil»: the user asked for an opinion, not for edits
                     messages[-1] = {"role": "user", "content": (messages[-1].get("content") or "") + _REVIEW_ONLY_NOTE}

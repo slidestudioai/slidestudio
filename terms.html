@@ -67,22 +67,22 @@
       <ul>
         <li><strong>1 credit = 1 slide</strong> created, edited, or deleted with Fast AI. Deep AI uses 2 credits per slide.</li>
         <li>Chat messages and image/GIF/video searches use small parts of a credit (for example, several chat messages = 1 credit). The current rates are shown in the app before you use them.</li>
-        <li>Accounts signed in with Google may receive up to <strong>10 free credits every 24 hours</strong>. Free credits are not added while your paid balance is 10 credits or more. The free amount may change.</li>
+        <li>Accounts signed in with Google may receive up to <strong><span data-free>10</span> free credits every 24 hours</strong>. Free credits are not added while your paid balance is <span data-free>10</span> credits or more. The free amount may change.</li>
         <li>Paid credits do not expire. Credits are non-transferable and have no cash value outside the Service.</li>
       </ul>
       <p>Credit packages:</p>
       <table class="prices">
         <tr><th>Package</th><th>Package price</th><th>Credits</th></tr>
-        <tr><td>Starter</td><td>$1.00</td><td>100</td></tr>
-        <tr><td>Popular</td><td>$5.00</td><td>550 (+10% bonus)</td></tr>
-        <tr><td>Pro</td><td>$10.00</td><td>1,200 (+20% bonus)</td></tr>
-        <tr><td>Business</td><td>$20.00</td><td>2,600 (+30% bonus)</td></tr>
-        <tr><td>Custom amount</td><td>from $1.00 to $1,000</td><td>100 credits per $1 (no bonus)</td></tr>
+        <tr><td>Starter</td><td data-pkg-price="starter">$1.00</td><td data-pkg-credits="starter">100</td></tr>
+        <tr><td>Popular</td><td data-pkg-price="popular">$5.00</td><td data-pkg-credits="popular">550 (+10% bonus)</td></tr>
+        <tr><td>Pro</td><td data-pkg-price="pro">$10.00</td><td data-pkg-credits="pro">1,200 (+20% bonus)</td></tr>
+        <tr><td>Business</td><td data-pkg-price="business">$20.00</td><td data-pkg-credits="business">2,600 (+30% bonus)</td></tr>
+        <tr><td>Custom amount</td><td>from $1.00 to $1,000</td><td><span data-per-usd>100</span> credits per $1 (no bonus)</td></tr>
       </table>
       <ul>
-        <li><strong>Service fee:</strong> the payment processing fee (currently 6.5% + $0.50) is added to the package price. The package price, the fee, and the total are shown before you pay. Example: the $1.00 package costs $1.61 in total.</li>
+        <li><strong>Service fee:</strong> the payment processing fee (currently <span data-fee>6.5% + $0.50</span>) is added to the package price. The package price, the fee, and the total are shown before you pay. Example: the $1.00 package costs <span data-starter-total>$1.61</span> in total.</li>
         <li><strong>Taxes:</strong> sales tax or VAT may be added at checkout depending on your country. Taxes are not converted into credits.</li>
-        <li><strong>Credits follow the amount actually paid.</strong> Credits are calculated from the amount you paid (without tax and the service fee). If the amount is changed at checkout and is lower than the package price, the package bonus does not apply and you receive 100 credits per $1 paid.</li>
+        <li><strong>Credits follow the amount actually paid.</strong> Credits are calculated from the amount you paid (without tax and the service fee). If the amount is changed at checkout and is lower than the package price, the package bonus does not apply and you receive <span data-per-usd>100</span> credits per $1 paid.</li>
         <li>Credits are added to your balance automatically after the payment provider confirms the payment, usually within a few seconds.</li>
         <li>Because generation uses paid AI and server resources at the time of the request, credits used for completed or partially completed generations are generally not returned except as described in our <a href="/refund.html">Refund Policy</a>.</li>
         <li>We may correct a balance (add or remove credits) to fix technical errors or in cases of abuse.</li>
@@ -120,5 +120,6 @@
     <a href="/refund.html">Refund Policy</a>
     <p style="margin-top:10px;">© 2026 Slide Studio</p>
   </footer>
+<script src="/js/live_prices.js" defer></script>
 </body>
 </html>

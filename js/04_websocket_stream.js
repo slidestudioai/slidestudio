@@ -372,6 +372,8 @@
           } else if (data.type === 'image_pool') {
             // unused images of this presentation (server session pool) — last guard against a duplicate URL
             window._ssImagePool = Array.isArray(data.unused) ? data.unused : [];
+            // v101: after reset_deck the server still lists the earlier decks' pictures until the next message
+            try { if (window._ssPoolDropOld && window._ssPoolOld) window._ssImagePool = window._ssImagePool.filter(function (x) { return !(x && window._ssPoolOld.has(x.url)); }); } catch (e) {}
             // v101: pictures the picture model said do not fit: never placed (treated like a dead link -> replaced)
             if (Array.isArray(data.rejected)) { window._ssRejected = window._ssRejected || new Set(); data.rejected.forEach(function (u) { window._ssRejected.add(String(u)); }); }
           } else if (data.type === 'thinking') {

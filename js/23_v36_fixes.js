@@ -344,6 +344,24 @@
         });
         if (best) marks.push({ m: m, it: best, dy: m.__aiTop0 - best.t0 });
       });
+      // v101: a text that starts UNDER its own ✓ (the AI gave one bullet another left) moves right of it, with the
+      // same gap as the other bullets of the slide (the last line of «Xulosa» was written over its check mark)
+      (function () {
+        var gaps = [];
+        marks.forEach(function (k) { var mb = box(k.m); if (k.it.l >= mb.l + mb.w) gaps.push(k.it.l - (mb.l + mb.w)); });
+        gaps.sort(function (a, b) { return a - b; });
+        var gap = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 12;
+        gap = Math.max(6, Math.min(30, gap));
+        marks.forEach(function (k) {
+          var mb = box(k.m), mr = mb.l + mb.w, it = k.it, o = it.o;
+          if (it.l >= mr - 1 || it.l < mb.l - 140) return;
+          var nl = mr + gap, cut = nl - it.l;
+          if (it.w - cut < 80) return;
+          o.left = (o.left || 0) + cut; o.width = Math.max(80, (o.width || it.w) - cut);
+          it.l += cut; it.w -= cut; it.r = it.l + it.w;
+          o.setCoords && o.setCoords();
+        });
+      })();
       function heightAt(it, fs) {
         var o = it.o, keep = o._boxH;
         o.__ssFitting = true;

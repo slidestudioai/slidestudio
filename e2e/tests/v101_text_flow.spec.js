@@ -62,3 +62,20 @@ test('AI card and stacked bullets: no overlapping text, one font scale per card'
   expect(k.bad).toEqual([]);
   k.marks.forEach((m, i) => { expect(m).toBeGreaterThanOrEqual(items[i].top - 2); expect(m).toBeLessThan(items[i].top + 20); });
 });
+
+test('a bullet that starts under its own ✓ moves right of it (Xulosa last line)', async ({ page }) => {
+  await openEditor(page);
+  const r = await page.evaluate(async () => {
+    const els = [{ type: 'rect', left: 48, top: 160, width: 864, height: 340, fill: '#e6f4ea' }];
+    [180, 230, 280, 330].forEach((t, i) => {
+      els.push({ type: 'rect', left: 70, top: t + 4, width: 24, height: 24, fill: '#1b7f3b' });
+      els.push({ type: 'text', text: 'Genetik maslahat va oilaviy skrining muhim profilaktik chora.', left: i === 3 ? 66 : 108, top: t, width: i === 3 ? 820 : 778, fontSize: 22, fontFamily: 'Arial' });
+    });
+    const cv = await createFabricCanvasFromElements(els, '#fff');
+    const marks = cv.getObjects().filter((o) => o.type === 'rect' && o.width < 40);
+    const texts = cv.getObjects().filter((o) => o.type === 'textbox');
+    return texts.map((t, i) => ({ left: Math.round(t.left), markRight: Math.round(marks[i].left + marks[i].width * (marks[i].scaleX || 1)) }));
+  });
+  r.forEach((x) => expect(x.left).toBeGreaterThan(x.markRight));
+  expect(r[3].left).toBe(r[0].left);                                               // the same gap as the other bullets
+});
