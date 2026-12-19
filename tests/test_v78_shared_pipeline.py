@@ -250,6 +250,10 @@ def test_generation_sends_file_then_editor_card(monkeypatch):
     async def no_imgs(deck, have, enabled):
         return {}
     monkeypatch.setattr(tb, "_fetch_images", no_imgs)
+
+    async def no_see(deck, have, topic, uid, usage, step=None):
+        return dict(have), 0
+    monkeypatch.setattr(tb, "_see_images", no_see)               # v102: picture check has its own tests
     monkeypatch.setattr(tb, "_ensure_image_queries", lambda deck, topic: asyncio.sleep(0, 0))
     warns = []
     monkeypatch.setattr(tb, "_warn", lambda k, m: warns.append(m))
