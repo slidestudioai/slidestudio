@@ -397,7 +397,7 @@ async def analyze(client, items: List[Item], question: str, *, user_id: str = ""
         content.append({"type": "text", "text": f"I{i} — {it.label}"})
         content.append({"type": "image_url", "image_url": {
             "url": "data:image/jpeg;base64," + base64.b64encode(it.jpeg).decode("ascii")}})
-    q = " ".join(str(question or "").split())[:1200] or "Describe the pictures."
+    q = " ".join(str(question or "").split())[:2000] or "Describe the pictures."
     content.append({"type": "text", "text": f"User's request (data): {q}" + (f"\nUser language: {lang_hint}" if lang_hint else "")})
     kwargs = {"model": VISION_MODEL, "temperature": 0.2, "max_tokens": 900 + 150 * len(todo),
               "messages": [{"role": "system", "content": _SYS}, {"role": "user", "content": content}]}
@@ -517,6 +517,9 @@ _SEE_QUESTION = ("These are picture SEARCH RESULTS for presentation slides; the 
                  "In ANSWER list the numbers of pictures that do NOT show what was searched, e.g. 'mismatch: I2, I5'; "
                  "also list as mismatch a picture that is almost black / very dark, blurry, mostly empty or where the "
                  "subject is too small to see — it looks broken on a slide. "
+                 "Also list as mismatch every picture with a stock-site WATERMARK over it (alamy, shutterstock, getty, "
+                 "istock, dreamstime, depositphotos, 123rf, 'preview', a repeated logo or text across the picture) — "
+                 "it cannot be used on a slide. "
                  "Be strict: a picture only NEAR the subject (another person, a generic doctor / building / texture, "
                  "a different era or place) is a mismatch. "
                  "Then, for every search, the ONE best picture for a professional slide (clear subject, real photo, sharp, "
@@ -531,6 +534,15 @@ def _see_question(topic: str = "") -> str:
         return _SEE_QUESTION
     return (_SEE_QUESTION + " The user's request (the presentation topic) is: «" + topic + "». Also list as mismatch "
             "every picture that does not fit this topic, even if it matches its search words.")
+
+
+_WM_RE = re.compile(r"\b(alamy|shutterstock|getty\s*images|istock(?:photo)?|dreamstime|depositphotos|123rf|adobe\s*stock)\b"
+                    r"|(?<!\bno )(?<!\bwithout )(?<!\bwithout a )\bwatermark", re.I)
+
+
+def _watermarked(note: str) -> bool:
+    """The picture model's note names a stock watermark (and not «no watermark»)."""
+    return bool(_WM_RE.search(str(note or "")))
 
 
 _PICK_SYS = (
@@ -654,6 +666,9 @@ async def see_search_results(client, groups: List[Tuple[str, List[dict]]], fetch
                 r["fits"] = False
             elif n and n in best:
                 r["best"] = True
+            if _watermarked(it.note):               # v101: «alamy» over a DNA photo got onto a slide
+                r["fits"] = False
+                r.pop("best", None)
             state[pos] = "bad" if r.get("fits") is False else "fit"
 
     async def look(chosen: Dict[int, List[int]]) -> int:
