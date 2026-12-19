@@ -150,6 +150,9 @@
       card.style.webkitTransform = `translate(${offsetX}px, ${offsetY}px) scale(${scale})`;
       card.style.willChange = 'transform';
       card.style.backfaceVisibility = 'hidden';
+      // v103: during a two-finger pinch only the CSS transform changes — the canvas itself does not need a redraw each
+      // frame (that was the heavy part on phones); it is done once when the fingers are lifted (72_touch_gestures.js)
+      if (window.__ssPinching) return;
       try {
         if (canvas) {
           canvas.calcOffset();
@@ -292,12 +295,12 @@
       });
       return best;
     }
-    function _showGuide(g, axis, at) { g.style[axis] = at + 'px'; g.style.display = 'block'; }
+    // v103: guide lines are written to the DOM only when they change (before: hidden + shown again on every move frame)
+    function _showGuide(g, axis, at) { const v = at + 'px'; if (g.style[axis] !== v) g.style[axis] = v; if (g.style.display !== 'block') g.style.display = 'block'; }
+    function _hideGuide(g) { if (g.style.display !== 'none') g.style.display = 'none'; }
     function handleSnapping(target, ev) {
       if (!target) return;
-      guideV.style.display = 'none';
-      guideH.style.display = 'none';
-      if (ev && ev.altKey) return;
+      if (ev && ev.altKey) { _hideGuide(guideV); _hideGuide(guideH); return; }
       const W = canvas.getWidth() || 960, H = canvas.getHeight() || 540;
       target.setCoords();
       const br = target.getBoundingRect(true);
@@ -305,8 +308,8 @@
                            [0, W / 2, W], 'mx');
       const by = _snapPick([{ k: 't', at: br.top }, { k: 'c', at: br.top + br.height / 2 }, { k: 'b', at: br.top + br.height }],
                            [0, H / 2, H], 'my');
-      if (bx) { target.set({ left: (target.left || 0) + bx.d }); _snapDrag.snapped[bx.key] = true; _showGuide(guideV, 'left', bx.line); }
-      if (by) { target.set({ top: (target.top || 0) + by.d }); _snapDrag.snapped[by.key] = true; _showGuide(guideH, 'top', by.line); }
+      if (bx) { target.set({ left: (target.left || 0) + bx.d }); _snapDrag.snapped[bx.key] = true; _showGuide(guideV, 'left', bx.line); } else _hideGuide(guideV);
+      if (by) { target.set({ top: (target.top || 0) + by.d }); _snapDrag.snapped[by.key] = true; _showGuide(guideH, 'top', by.line); } else _hideGuide(guideH);
       if (bx || by) target.setCoords();
     }
     function handleScaleSnap(e) {
