@@ -54,14 +54,22 @@
       }
     }, { capture: true, passive: false });
 
+    // v103: one zoom/pan update per frame (touchmove comes 2–4 times a frame on phones; each update re-laid out the card)
+    var pinchRaf = 0, pinchNext = null;
+    function pinchFrame() {
+      pinchRaf = 0;
+      var p = pinchNext; pinchNext = null;
+      if (!p || !gesture) return;
+      safe(function () { zoomCanvasAt(p.mul, p.cur.x, p.cur.y); });
+      safe(function () { panCanvasBy(p.cur.x - gesture.lastMid.x, p.cur.y - gesture.lastMid.y); });
+      gesture.lastMid = p.cur;
+    }
     wrap.addEventListener('touchmove', function (e) {
       if (gesture && e.touches.length >= 2) {
         e.preventDefault(); e.stopPropagation();
         var r = wrapRect(), m = mid(e.touches), cur = { x: m.x - r.left, y: m.y - r.top };
-        var mul = gesture.startMul * (dist(e.touches) / gesture.startDist);
-        safe(function () { zoomCanvasAt(mul, cur.x, cur.y); });
-        safe(function () { panCanvasBy(cur.x - gesture.lastMid.x, cur.y - gesture.lastMid.y); });
-        gesture.lastMid = cur;
+        pinchNext = { mul: gesture.startMul * (dist(e.touches) / gesture.startDist), cur: cur };
+        if (!pinchRaf) pinchRaf = requestAnimationFrame(pinchFrame);
         return;
       }
       if (swallowUntilEnd) { e.preventDefault(); e.stopPropagation(); return; }
@@ -75,6 +83,7 @@
 
     var end = function (e) {
       if (gesture && e.touches.length < 2) {
+        if (pinchRaf) { cancelAnimationFrame(pinchRaf); pinchFrame(); }
         gesture = null; setCardAnim(true);
 
         if (e.touches.length === 1) swallowUntilEnd = true;
@@ -154,52 +163,9 @@
 
   // ===== v27: ikki barmoq bilan tanlangan obyektni kattalashtirish, slaydlar orasida surish =====
   function zoomNow() { return (typeof getCanvasZoom === 'function') ? getCanvasZoom() : 1; }
-  function pt(touch) {
-    return canvas.getPointer({ clientX: touch.clientX, clientY: touch.clientY, target: canvas.upperCanvasEl, type: 'touchstart' }, true);
-  }
-  function initObjectPinch() {
-    var wrap = $('canvasWrapper');
-    if (!wrap || wrap._objPinchReady) return;
-    wrap._objPinchReady = true;
-    var op = null;
-    document.addEventListener('touchstart', function (e) {
-      if (!wrap.contains(e.target) || e.touches.length !== 2) return;
-      var obj = null;
-      try { obj = canvas.getActiveObject(); } catch (er) {}
-      if (!obj || obj.type === 'activeSelection' || obj.isEditing || obj.lockScalingX) return;
-      try {
-        var a = pt(e.touches[0]), b = pt(e.touches[1]);
-        if (!obj.containsPoint(a) && !obj.containsPoint(b)) return;
-      } catch (er) { return; }
-      e.preventDefault(); e.stopPropagation();
-      abortFabricTransform();
-      op = { obj: obj, d0: dist(e.touches) || 1, sx: obj.scaleX || 1, sy: obj.scaleY || 1, fs: obj.fontSize || null, ang: Math.atan2(e.touches[1].clientY - e.touches[0].clientY, e.touches[1].clientX - e.touches[0].clientX), a0: obj.angle || 0 };
-    }, { capture: true, passive: false });
-    document.addEventListener('touchmove', function (e) {
-      if (!op) return;
-      if (e.touches.length < 2) return;
-      e.preventDefault(); e.stopPropagation();
-      var k = dist(e.touches) / op.d0;
-      k = Math.max(0.1, Math.min(8, k));
-      var o = op.obj;
-      o.set({ scaleX: op.sx * k, scaleY: op.sy * k });
-      var ang = Math.atan2(e.touches[1].clientY - e.touches[0].clientY, e.touches[1].clientX - e.touches[0].clientX);
-      var da = (ang - op.ang) * 180 / Math.PI;
-      if (Math.abs(da) > 6) o.set('angle', op.a0 + da);   // kichik qo'l titrashi burchakni buzmasin
-      try { o.setCoords(); canvas.requestRenderAll(); } catch (er) {}
-    }, { capture: true, passive: false });
-    var fin = function (e) {
-      if (!op) return;
-      if (e.touches.length < 2) {
-        e.stopPropagation();
-        op = null;
-        if (e.touches.length === 0) { /* hammasi ko'tarildi */ }
-        try { saveCurrentSlideState(); recordGlobalState(); } catch (er) {}
-      }
-    };
-    document.addEventListener('touchend', fin, { capture: true, passive: false });
-    document.addEventListener('touchcancel', fin, { capture: true, passive: false });
-  }
+  // v103: «ikki barmoq bilan tanlangan elementni kattalashtirish» olib tashlandi — ikki barmoq doim VAROQNI kattalashtiradi.
+  // (Birinchi barmoq ostidagi elementni tanlab olardi va Undo'dan keyin ham, tanlov ko'rinmasa ham, element o'zgarib ketardi.
+  // Elementning o'lchami: tutqichlar yoki pastki paneldagi «Joylash → − / +».)
   function initSwipeSlides() {
     var wrap = $('canvasWrapper');
     if (!wrap || wrap._swipeReady) return;
@@ -279,7 +245,6 @@
   function init() {
     initGestures();
     safe(initTouchGuard);
-    safe(initObjectPinch);
     safe(initSwipeSlides);
     safe(initPresentationSwipe);
     buildZoomControls();
