@@ -3537,6 +3537,10 @@ async def _run_edit(chat_id: int, user: dict, text: str) -> None:
         sent = await _send(chat_id, "✏️ <b>AI o'qimoqda…</b>")
         msg_id = (sent or {}).get("message_id") if isinstance(sent, dict) else None
         await tg("sendChatAction", chat_id=chat_id, action="typing")
+        src = _src_file(st)
+        if src:
+            await _edit_inplace(chat_id, st, src, text, mode, uid, email, usage, msg_id)
+            return
         async with _AiSlot():
             data, tokens = await _ai_json(EDIT_SYSTEM, _edit_prompt(deck, text) + _account_context(usage, email, user), mode)
         data = data if isinstance(data, dict) else {}
@@ -4217,7 +4221,57 @@ async def _photo_text_route(chat_id: int, user: dict, st: dict, text: str) -> bo
     return False
 
 
-async def _run_import(chat_id: int, user: dict, file_id: str, fname: str, pre: Optional[bytes] = None) -> None:
+def _src_kb(cid: int, key: int) -> dict:
+    url = _file_url(cid, key)
+    btn = {"text": "✏️ Redaktorda ochish", "web_app": {"url": url}} if _https() else {"text": "✏️ Redaktorda ochish", "url": url}
+    return {"inline_keyboard": [[btn]]}
+
+
+def _src_file(st: dict) -> Optional[dict]:
+    """v102: the user's own PPTX that edits go into (same deck, file not expired) or None."""
+    src = st.get("src_pptx")
+    f = _files.get(src["key"]) if src else None
+    if not f or src.get("deck_id") != st.get("deck_id") or f["exp"] < time.time():
+        return None
+    return f
+
+
+async def _edit_inplace(chat_id: int, st: dict, f: dict, text: str, mode: str, uid: str, email: str, usage: dict,
+                        msg_id: Optional[int]) -> None:
+    """v102: AI text edit written into the user's own PPTX — the design does not change."""
+    from backend.services import pptx_inplace as px
+    slides = await asyncio.to_thread(px.paragraphs, f["data"])
+    async with _AiSlot():
+        data, tokens = await _ai_json(px.SYSTEM, px.prompt(slides, text), mode)
+    data = data if isinstance(data, dict) else {}
+    edits = px.clean_edits(data.get("edits"), slides)
+    reply = decks.clean(data.get("reply"), 600)
+    kb = _src_kb(chat_id, st["src_pptx"]["key"])
+    if not edits:
+        await _charge(uid, email, 0, tokens, mode, {"src": "telegram", "kind": "chat"})
+        reply = reply or "Nimani o'zgartirishni yozing — masalan: «3-slaydni qisqartir»."
+        await _edit(chat_id, msg_id, f"💬 {esc(reply)}", kb)
+        return
+    new, changed = await asyncio.to_thread(px.apply, f["data"], edits)
+    afford = int(_deps["total_credits"](usage) // _page_units(mode, usage))
+    if len(changed) > afford:
+        await _edit(chat_id, msg_id, f"😔 Bu o'zgarish {len(changed)} varaq talab qiladi, sizda {afford} varaq bor.", kb_main())
+        return
+    usage2, charged = await _charge(uid, email, len(changed), tokens, mode, {"src": "telegram", "kind": "edit", "changed": len(changed)})
+    f["data"] = new
+    f["exp"] = time.time() + FILE_TTL
+    nums = ", ".join(str(n) for n in sorted(changed))
+    await _edit(chat_id, msg_id, f"✅ <b>Yangilandi</b> — {nums}-slayd(lar). Dizayn o'zgarmadi.\n"
+                                 + (esc(reply) + "\n" if reply else "")
+                                 + f"💳 Sarflandi: <b>{_fmt_pages(charged / _page_units(mode))}</b> varaq · Qoldi: <b>{_fmt_pages(_pages_left(usage2, mode))}</b>")
+    await tg_send_document(chat_id, f["name"] if f["name"].lower().endswith(".pptx") else f["name"] + ".pptx", new,
+                           "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                           "<i>Yana o'zgartirish kerak bo'lsa — shu yerga yozing.</i>")
+    await _send(chat_id, "✏️ Muharrirda ko'rish yoki qo'lda tahrirlash:", kb)
+
+
+async def _run_import(chat_id: int, user: dict, file_id: str, fname: str, pre: Optional[bytes] = None,
+                      keep_key: Optional[int] = None) -> None:
     st = _state(chat_id)
     _set_busy(st)
     msg_id: Optional[int] = None
@@ -4238,6 +4292,17 @@ async def _run_import(chat_id: int, user: dict, file_id: str, fname: str, pre: O
         lang = _guess_lang(json.dumps(deck, ensure_ascii=False)[:2000])
         st.update(deck=deck, imgs={}, topic=deck["title"], awaiting=None, lang=lang, uid=uid, email=email, ui=None)
         st["deck_id"] = await asyncio.to_thread(_deck_insert_sync, chat_id, uid, deck, deck["title"], lang)
+        st["src_pptx"] = None
+        if keep_key and keep_key in _files:
+            # v102: «AI bilan matnini tahrirlash» — keyingi buyruqlar ASL faylning o'zida matnni almashtiradi (dizayn saqlanadi)
+            st["src_pptx"] = {"key": keep_key, "deck_id": st["deck_id"]}
+            st["ui"], st["ui_ts"] = "edit", time.time()           # keyingi matn — shu faylni tahrirlash
+            await _edit(chat_id, msg_id,
+                        f"✅ <b>{esc(deck['title'])}</b> o'qildi (bepul) · 🎞 {len(deck['slides'])} ta slayd\n\n"
+                        "🎨 <b>Dizayningiz saqlanadi</b> — AI faqat matnni o'zgartiradi, ranglar, shriftlar va rasmlar joyida qoladi.\n\n"
+                        "✍️ Nimani o'zgartirishni yozing, masalan:\n«3-slaydni qisqartir» · «imlo xatolarini tuzat» · «rus tiliga tarjima qil»",
+                        _src_kb(chat_id, keep_key))
+            return
         note = f"\n<i>{skipped} ta bo'sh/rasmli slayd o'tkazib yuborildi.</i>" if skipped else ""
         await _edit(
             chat_id, msg_id,
@@ -4703,7 +4768,7 @@ async def _handle_callback(cb: dict) -> None:
         elif _is_busy(st):
             await _send(cid, "⏳ Oldingi so'rov hali bajarilmoqda — biroz kuting.")
         else:
-            _spawn(_run_import(cid, user, "", f["name"], f["data"]))
+            _spawn(_run_import(cid, user, "", f["name"], f["data"], keep_key=int(data.split(":", 1)[1])))
     elif data == "my":
         await _show_my(cid, user)
     elif data == "clr":
