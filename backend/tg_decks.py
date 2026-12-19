@@ -2123,6 +2123,30 @@ def fetch_media(key: str) -> Optional[bytes]:
     return find_image(key)
 
 
+def seen_order(results: List[dict]) -> List[str]:
+    """v102: URLs in the order the bot should try them after the picture model looked at the search results:
+    the best fit, then other pictures it saw and kept, then the ones it did not look at. Rejected ones never."""
+    def rank(r: dict) -> int:
+        return 0 if r.get("best") else (1 if r.get("seen") else 2)
+    good = [r for r in results if isinstance(r, dict) and r.get("fits") is not False and r.get("url")
+            and not str(r["url"]).lower().split("?")[0].endswith(".gif")]
+    return [str(r["url"]) for r in sorted(good, key=rank)]
+
+
+def download_seen(query: str, results: List[dict], tries: int = 3) -> Optional[bytes]:
+    """v102: downloads the first working picture in seen_order() and remembers it for this query (re-exports and
+    colour changes then use the SAME checked picture)."""
+    key = (query or "").strip().lower()
+    for u in seen_order(results)[:tries]:
+        data = download_image(u)
+        if data and cover_jpeg(data, 100, 100, scale=1.0) is not None:
+            _IMG_URL_CACHE[key] = u
+            while len(_IMG_URL_CACHE) > 800:
+                _IMG_URL_CACHE.popitem(last=False)
+            return data
+    return None
+
+
 def find_image(query: str) -> Optional[bytes]:
     """Sinxron: qidiruv + yuklash. Bir mavzu uchun BIR XIL rasm: oldin tanlangan manzil eslab qolinadi,
     shuning uchun rang o'zgartirib qayta yuklaganda rasm almashib ketmaydi."""
