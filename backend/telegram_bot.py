@@ -2882,7 +2882,7 @@ RULES
 - Use a "table" or "chart" slide when the topic has comparable data (N >= 6). Chart numbers must be real or clearly approximate ("~"), never invented precise statistics. If the user asks for a table, chart, diagram, graph or statistics, ALWAYS include it.
 - Slide transition (the way the whole slide appears): optional deck field "transition" and optional per-slide "transition": one of fade | zoom | flip | up | blur | none. Default "fade". Set it only if the user asks for a specific effect (e.g. "zoom"), for all slides via the deck field.
 - Vary layouts: never more than 2 identical content layouts in a row. Use at least one "cards" slide when N >= 6.
-- "image": a short ENGLISH search query (2-4 words) for a concrete photographable subject of THAT slide (not the general topic). Give it for the title slide and for most "bullets" slides (about 2 of every 3) — real pictures make the deck look professional. If the user asks for many / more pictures ("ko'p rasm", "har bir slaydga rasm", "more pictures", "больше картинок"), give it on EVERY title and bullets slide and add 1-2 "image" slides. If the user does not want images set "images": false and every "image" to "".
+- "image": a short ENGLISH search query (2-4 words) for a concrete photographable subject of THAT slide (not the general topic). There is NO limit on pictures (like the site editor): give it on the title slide and on every "bullets" slide where a real photo helps — usually most of them — and use "image" slides freely for places, objects and people. If the user asks for many / more pictures ("ko'p rasm", "har bir slaydga rasm", "more pictures", "больше картинок"), give it on EVERY title and bullets slide and add "image" slides. If the user does not want images set "images": false and every "image" to "".
 - "notes": 1-2 sentences of speaker notes (same language as the slides).
 - No emoji, no markdown symbols (**, #) inside text.
 - Top decorative stripe/bar: use y:0, h:8 to h:20 ONLY. Never exceed y:30.
@@ -3162,7 +3162,7 @@ async def _fetch_images(deck: dict, have: Dict[str, bytes], enabled: bool) -> Di
         q = decks.media_key(s)               # v55: oddiy rasm so'rovi, rasm/GIF havolasi, GIF so'rovi yoki YouTube muqovasi
         if q and s["layout"] in decks.IMAGE_LAYOUTS and q not in out and q not in queries and not q.startswith("vid:"):
             queries.append(q)
-    queries = queries[:12]
+    queries = queries[:40]                   # v102: no picture limit (one per slide)
     if not queries:
         return out
     sem = asyncio.Semaphore(6)               # v55: hammasi deyarli bir vaqtda (avval 3 tadan)
@@ -3189,7 +3189,7 @@ async def _fetch_images(deck: dict, have: Dict[str, bytes], enabled: bool) -> Di
 
 
 _PLAIN_Q_RE = re.compile(r"^(?:yt|vid|url|gif|gifq|tgphoto):", re.I)
-SEE_SEARCH_LIMIT = int(os.getenv("TG_SEE_SEARCH_LIMIT", "10") or 10)
+SEE_SEARCH_LIMIT = int(os.getenv("TG_SEE_SEARCH_LIMIT", "30") or 30)
 
 
 async def _see_images(deck: dict, have: Dict[str, bytes], topic: str, uid: str, usage: dict, step=None) -> Tuple[Dict[str, bytes], int]:
@@ -3537,7 +3537,7 @@ async def _run_generate(chat_id: int, user: dict, topic: str, n: int, photo: Opt
                            f"instructions): {decks.clean(photo.get('note') or 'unknown', 400)}\nBuild the deck about / around "
                            "this photo (use the request above when it says more). The photo itself is shown on slide 1.")
             if mode == "deep" and not _NO_IMG_RE.search(topic):
-                prompt += "\nIMPORTANT: set \"images\": true and fill the English \"image\" query for the title slide and for about 2 of every 3 bullets slides."
+                prompt += "\nIMPORTANT: set \"images\": true and fill the English \"image\" query for the title slide and for every bullets slide where a photo helps (no limit)."
             if st.get("style") in STYLES:                             # v76: «🆕 Yangi slayd» da tanlangan uslub
                 prompt += "\n" + STYLES[st["style"]][1]
             while tries < 2 and deck is None:
