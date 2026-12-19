@@ -22,7 +22,7 @@ def _fake_ai(monkeypatch, seen):
 
 def test_prompts_ask_for_pictures_on_most_slides():
     assert "at most 40%" not in tb.GEN_SYSTEM
-    assert "2 of every 3" in tb.GEN_SYSTEM and "EVERY title and bullets slide" in tb.GEN_SYSTEM
+    assert "NO limit on pictures" in tb.GEN_SYSTEM and "EVERY title and bullets slide" in tb.GEN_SYSTEM
     assert '"op":"image"' in tb.EDIT_SYSTEM
 
 
