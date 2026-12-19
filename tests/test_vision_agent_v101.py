@@ -113,3 +113,25 @@ def test_no_picker_call_when_there_is_nothing_to_choose():
     agent = _Agent([])
     asyncio.run(vz.see_search_results(agent, [("q", res)], _fetch))
     assert agent.pick_calls == [] and sorted(agent.looked) == [1, 2]
+
+
+def test_a_watermarked_picture_is_replaced():
+    from backend.services import vision as v
+    res = _res(range(1, 11))
+
+    class _WM(_Agent):
+        pass
+    agent = _Agent([{"look": {"S1": [1, 2]}}, {"look": {"S1": [6]}}])
+    real = agent.chat.completions.create
+
+    async def create(**kw):
+        r = await real(**kw)
+        if not kw.get("response_format"):
+            txt = r.choices[0].message.content.replace("photo number 2", "photo number 2, alamy watermark across it")
+            r.choices[0].message.content = txt
+        return r
+    agent.chat.completions.create = create
+    asyncio.run(v.see_search_results(agent, [("q", res)], _fetch))
+    assert res[1].get("fits") is False                              # the watermarked one is out
+    assert agent.looked == [1, 2, 6] and res[5]["seen"]             # and another one was looked at instead
+    assert v._watermarked("photo without watermark") is False
