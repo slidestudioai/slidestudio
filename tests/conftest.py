@@ -44,3 +44,14 @@ def client():
     from fastapi.testclient import TestClient
     main._RL.clear()
     return TestClient(main.app)       # lifespan ishga tushirilmaydi (bot / keepalive yo'q)
+
+
+@pytest.fixture(autouse=True)
+def _bot_full_mode(monkeypatch):
+    """v102: the bot runs «lite» (routes to the Mini App) in production. The older bot tests check the bot's own deck
+    pipeline, so they run with lite off; tests/test_bot_lite_v102.py turns it on itself."""
+    try:
+        from backend import telegram_bot as _tb
+        monkeypatch.setattr(_tb, "LITE", False)
+    except Exception:
+        pass

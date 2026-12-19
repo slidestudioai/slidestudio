@@ -346,12 +346,46 @@ COUNT_RE = re.compile(r"(\d{1,2})\s*(?:ta|tadan|ta\.)?\s*[-–]?\s*(?:slayd\w*|s
 MIN_SLIDES, MAX_SLIDES = 3, 20
 
 
-def _app_url(topic: str = "") -> str:
+def _app_url(topic: str = "", new: bool = False) -> str:
     lang = _ctx_lang.get()
     lq = f"&lang={lang}" if lang else ""                      # v66: Mini App bot tilida ochiladi
     if topic:
-        return f"{SITE_URL}/?src=tg{lq}&topic={quote(topic[:200], safe='')}"
+        return f"{SITE_URL}/?src=tg{lq}&topic={quote(topic[:500], safe='')}"
+    if new:
+        return f"{SITE_URL}/?src=tg{lq}&new=1"                 # v102: yangi taqdimot + AI oynasi ochiq
     return f"{SITE_URL}/?src=tg{lq}"
+
+
+# v102 «bot lite»: slaydni bot O'ZI yasamaydi. Botda yasalgan fayl standart shablonda chiqardi, rasmlar esa serverdan
+# (Render IP — 429 / bloklar) qidirilib mos kelmasdi. Endi mavzu, «Yangi slayd» va fayllar Mini App (sayt muharriri)
+# ga yo'naltiriladi: dizayn va AI ko'rib tanlagan rasmlar saytdagidek. Botda qoladi: balans, to'lov, taklif,
+# sozlamalar, admin, yordam. (Favqulodda eski yo'lni qaytarish: TG_BOT_LITE=0.)
+LITE = os.getenv("TG_BOT_LITE", "1").strip() != "0"
+
+
+def _lite() -> bool:
+    return LITE and _https()          # Mini App faqat https da ochiladi
+
+
+LITE_NEW_TEXT = ("🆕 <b>Yangi slayd</b>\n"
+                 "Muharrirni oching va mavzuni yozing — AI saytdagidek chiroyli dizayn va mos rasmlar bilan "
+                 "taqdimot tayyorlaydi. Keyin qo'lda ham bemalol tahrirlaysiz.\n\n"
+                 "<i>Yoki mavzuni shu yerga yozing, masalan: «Sun'iy intellekt, 8 ta slayd»</i>")
+
+
+def kb_lite_new() -> dict:
+    return {"inline_keyboard": [[{"text": "🚀 Muharrirda yangi slayd", "web_app": {"url": _app_url(new=True)}}]]}
+
+
+def kb_lite_topic(topic: str) -> dict:
+    return {"inline_keyboard": [[{"text": "🚀 Slaydni yaratish", "web_app": {"url": _app_url(topic)}}]]}
+
+
+def lite_topic_text(topic: str) -> str:
+    t = topic if len(topic) <= 120 else topic[:117] + "…"
+    return (f"✨ <b>«{esc(t)}»</b>\n"
+            "Taqdimot muharrirda tayyorlanadi: saytdagidek dizayn va AI ko'rib tanlagan mos rasmlar.\n"
+            "Tugmani bosing — AI darhol boshlaydi 👇")
 
 
 def _btn(text: str, data: str) -> dict:
@@ -381,7 +415,8 @@ def kb_home() -> dict:
     editor = ({"text": BTN_HOME_EDITOR, "web_app": {"url": _app_url()}} if _https()
               else {"text": BTN_HOME_EDITOR, "url": _app_url()})
     # Sozlamalar (til, AI rejimi, Google) — oldin faqat /settings buyrug'i bilan ochilardi, ko'rinadigan tugma yo'q edi
-    return {"inline_keyboard": [[_btn("🆕 Yangi slayd", "new")], [editor],
+    new = ({"text": "🆕 Yangi slayd", "web_app": {"url": _app_url(new=True)}} if _lite() else _btn("🆕 Yangi slayd", "new"))
+    return {"inline_keyboard": [[new], [editor],
                                 [_btn("💳 Balans", "bal"), _btn("⚙️ Sozlamalar", "set")],
                                 # v83: referal (do'st taklif qilish — har do'st uchun bonus varaq) va qo'llanma
                                 [_btn("🎁 Do'st taklif qilish", "inv"), _btn("ℹ️ Bot haqida", "about")]]}
@@ -4128,7 +4163,7 @@ async def _run_file(chat_id: int, user: dict, file_id: str, fname: str, size: in
         data = None
         url = _file_url(chat_id, key)
         rows = [[{"text": "✏️ Redaktorda ochish", "web_app": {"url": url}}]]
-        if fname.lower().endswith(".pptx"):
+        if fname.lower().endswith(".pptx") and not _lite():
             rows.append([_btn("🤖 AI bilan matnini tahrirlash", f"pptxai:{key}")])
         rows.append([{"text": "🌐 Brauzerda ochish", "url": url}])
         size_txt = f"{n / 1048576:.1f} MB" if n >= 1048576 else f"{max(1, n // 1024)} KB"
@@ -4868,7 +4903,11 @@ async def _ask_new(cid: int, st: dict, text: str, expired: bool = False) -> None
 
 async def _menu_action(cid: int, user: dict, action: str) -> None:
     st = _state(cid)
-    if action == "new":
+    if action == "new" and _lite():
+        _funnel("new_btn")
+        st["ui"] = None
+        await _send(cid, LITE_NEW_TEXT, kb_lite_new())
+    elif action == "new":
         _funnel("new_btn")
         _new_session(st)
         await _send(cid, NEW_TEXT, kb_design(st))
@@ -5265,6 +5304,16 @@ async def _handle_text(chat_id: int, user: dict, text: str) -> None:
     if st.get("sup_await"):                               # v70: «💬 Adminga yozish» dan keyingi xabar — adminga
         await _support_take(chat_id, user, text)
         return
+    if _lite():
+        talk = _smalltalk.classify(text) or ({"intent": "greet", "lang": ""} if GREETING_RE.match(text) else None)
+        st["ui"] = None
+        if talk:                                   # salom / rahmat — AI tokenisiz standart javob
+            await _smalltalk_reply(chat_id, user, st, talk)
+            return
+        topic = " ".join(text.split())[:500]
+        _funnel("topic_lite")
+        await _send(chat_id, lite_topic_text(topic), kb_lite_topic(topic))
+        return
     if _is_busy(st):
         await _send(chat_id, "⏳ Oldingi so'rov hali bajarilmoqda — biroz kuting.\n<i>Qotib qolgan bo'lsa — «🆕 Yangi slayd» ni bosing.</i>",
                     {"inline_keyboard": [[_btn("🆕 Yangi slayd", "new")]]})
@@ -5447,7 +5496,7 @@ async def handle_update(data: dict) -> None:
     if incoming:
         if _is_busy(_state(chat_id)):
             await _send(chat_id, "⏳ Oldingi so'rov hali bajarilmoqda — biroz kuting.")
-        elif _PHOTO_NAME_RE.search(incoming[1]) and not msg.get("animation"):
+        elif _PHOTO_NAME_RE.search(incoming[1]) and not msg.get("animation") and not _lite():
             # AI «ko'zi»: rasm muharrirsiz ham ishlaydi (izoh bo'lsa — darhol bajariladi)
             _spawn(_run_photo_in(chat_id, user, *incoming, " ".join(str(msg.get("caption") or "").split())[:1500]))
         else:

@@ -16,7 +16,8 @@
   var tg = window.Telegram && window.Telegram.WebApp;
   var inTg = !!(tg && tg.initData);
   var qs = new URLSearchParams(location.search);
-  var topic = (qs.get('topic') || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  var topic = (qs.get('topic') || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+  var wantNew = qs.get('new') === '1';          // v102: botdagi «🆕 Yangi slayd» — yangi taqdimot, AI oynasi ochiq
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function toast(m, k) { try { if (typeof showToast === 'function') showToast(m, k || 'info'); } catch (e) {} }
@@ -25,9 +26,9 @@
   function isGuestToken(t) { return !t || t === 'dev-token'; }
 
   /* URL'dan ?topic= ni olib tashlaymiz — sahifa yangilanganda qayta yuborilmasin */
-  if (topic || qs.has('src')) {
+  if (topic || wantNew || qs.has('src')) {
     try {
-      qs.delete('topic'); qs.delete('src');
+      qs.delete('topic'); qs.delete('src'); qs.delete('new');
       var clean = location.pathname + (qs.toString() ? '?' + qs.toString() : '') + location.hash;
       history.replaceState(null, '', clean);
     } catch (e) {}
@@ -122,8 +123,28 @@
     try { var s = document.getElementById('aiSidebar'); if (s && !s.classList.contains('open')) s.classList.add('open'); } catch (e) {}
   }
 
+  // «Oldingi taqdimotingiz bor» savoli chiqsa — botdan yangi slayd so'ralgan: javob «Yangi taqdimot»
+  async function startFresh() {
+    var t0 = Date.now();
+    while (Date.now() - t0 < 6000) {
+      if (window.__ssRestoreAsking && typeof window.__ssRestoreAskDone === 'function') { try { window.__ssRestoreAskDone(false); } catch (e) {} return; }
+      await sleep(200);
+    }
+  }
+
+  async function runNew() {
+    if (!wantNew || topic) return;
+    startFresh();
+    var input = await waitFor(function () { return document.getElementById('aiSidebarInput'); }, 15000);
+    if (!input) return;
+    openAiSidebar();
+    try { input.placeholder = (typeof window.t === 'function' ? window.t('Mavzuni yozing') : 'Mavzuni yozing') + '…'; } catch (e) {}
+    try { if (!window.__ssTgPhone) input.focus({ preventScroll: true }); } catch (e) {}
+  }
+
   async function runTopic() {
     if (!topic) return;
+    startFresh();
     var input = await waitFor(function () { return document.getElementById('aiSidebarInput'); }, 15000);
     if (!input || typeof sendSidebarAiPrompt !== 'function') return;
     openAiSidebar();
@@ -139,5 +160,6 @@
   (async function main() {
     if (inTg) await telegramLogin();
     await runTopic();
+    await runNew();
   })();
 })();
