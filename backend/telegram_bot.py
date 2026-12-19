@@ -2882,7 +2882,7 @@ RULES
 - Use a "table" or "chart" slide when the topic has comparable data (N >= 6). Chart numbers must be real or clearly approximate ("~"), never invented precise statistics. If the user asks for a table, chart, diagram, graph or statistics, ALWAYS include it.
 - Slide transition (the way the whole slide appears): optional deck field "transition" and optional per-slide "transition": one of fade | zoom | flip | up | blur | none. Default "fade". Set it only if the user asks for a specific effect (e.g. "zoom"), for all slides via the deck field.
 - Vary layouts: never more than 2 identical content layouts in a row. Use at least one "cards" slide when N >= 6.
-- "image": a short ENGLISH search query (2-4 words) for a concrete photographable subject. Give it for the title slide and for at most 40% of the "bullets" slides, otherwise "". If the user does not want images set "images": false and every "image" to "".
+- "image": a short ENGLISH search query (2-4 words) for a concrete photographable subject of THAT slide (not the general topic). Give it for the title slide and for most "bullets" slides (about 2 of every 3) — real pictures make the deck look professional. If the user asks for many / more pictures ("ko'p rasm", "har bir slaydga rasm", "more pictures", "больше картинок"), give it on EVERY title and bullets slide and add 1-2 "image" slides. If the user does not want images set "images": false and every "image" to "".
 - "notes": 1-2 sentences of speaker notes (same language as the slides).
 - No emoji, no markdown symbols (**, #) inside text.
 - Top decorative stripe/bar: use y:0, h:8 to h:20 ONLY. Never exceed y:30.
@@ -2915,6 +2915,11 @@ Decide the intent:
    {"op":"move","index":6,"after":2}                                    — move slide 6 right after slide 2
    {"op":"meta","title":"...","subtitle":"...","theme":"<theme id: __THEMES__>","transition":"fade|zoom|flip|up|blur|none"}  — deck title / subtitle / colour / slide transition for ALL slides (any subset of the fields)
    {"op":"transition","index":3,"name":"zoom"}                           — slide transition (how that whole slide appears) of ONE slide
+   {"op":"image","index":3,"query":"english photo query"}              — put / change the photo of slide 3 (title, bullets or image slides); "query":"" removes it
+   PICTURES: «rasm qo'sh», «ko'proq rasm», «har bir slaydga rasm», «rasmni almashtir», «more pictures» -> use "image" ops (one per slide; never
+   "replace" just for a picture). «ko'p rasm» = every title/bullets slide without a picture gets one. A NEW query is needed for «boshqa rasm».
+   Slides of other layouts (table, chart, stats...) cannot hold a photo: if the user names one, "insert" an "image" slide after it.
+   The query names what is ON THAT slide (e.g. "accretion disk glow", not the deck topic). Pictures are searched and checked by AI automatically.
    For slide 1 use "replace" with layout "title" (that is how «sarlavhasini o'zgartir» works for the deck title: also send a "meta" op with the new title).
    Only if nearly EVERY slide must change (translate the whole deck, rewrite everything) you may return "deck" (the COMPLETE updated deck) instead of "ops".
 2) "new_topic" — the message is clearly a NEW presentation topic unrelated to the current deck, OR the user asks to throw the deck away and
@@ -3065,6 +3070,16 @@ def _apply_ops(deck: dict, ops: Any) -> Tuple[Optional[dict], int]:
                     for it in items:
                         it[1]["transition"] = ""
                 applied += 1
+            elif kind == "image":                               # v102: rasm qo'shish / almashtirish (varaq narxi yo'q)
+                k = pos(int(op.get("index")))
+                if k < 0 or items[k][1].get("layout") not in decks.IMAGE_LAYOUTS:
+                    continue
+                q = decks.clean(op.get("query"), 60)
+                if items[k][1].get("layout") == "image" and not q:
+                    continue
+                items[k][1]["image"] = q
+                items[k][1].pop("media", None)
+                applied += 1
             elif kind == "transition":
                 k = pos(int(op.get("index")))
                 nm = str(op.get("name") or "").strip().lower()
@@ -3147,7 +3162,7 @@ async def _fetch_images(deck: dict, have: Dict[str, bytes], enabled: bool) -> Di
         q = decks.media_key(s)               # v55: oddiy rasm so'rovi, rasm/GIF havolasi, GIF so'rovi yoki YouTube muqovasi
         if q and s["layout"] in decks.IMAGE_LAYOUTS and q not in out and q not in queries and not q.startswith("vid:"):
             queries.append(q)
-    queries = queries[:8]
+    queries = queries[:12]
     if not queries:
         return out
     sem = asyncio.Semaphore(6)               # v55: hammasi deyarli bir vaqtda (avval 3 tadan)
@@ -3174,7 +3189,7 @@ async def _fetch_images(deck: dict, have: Dict[str, bytes], enabled: bool) -> Di
 
 
 _PLAIN_Q_RE = re.compile(r"^(?:yt|vid|url|gif|gifq|tgphoto):", re.I)
-SEE_SEARCH_LIMIT = int(os.getenv("TG_SEE_SEARCH_LIMIT", "8") or 8)
+SEE_SEARCH_LIMIT = int(os.getenv("TG_SEE_SEARCH_LIMIT", "10") or 10)
 
 
 async def _see_images(deck: dict, have: Dict[str, bytes], topic: str, uid: str, usage: dict, step=None) -> Tuple[Dict[str, bytes], int]:
@@ -3240,21 +3255,41 @@ async def _see_images(deck: dict, have: Dict[str, bytes], topic: str, uid: str, 
 _NO_IMG_RE = re.compile(r"rasmsiz|rasm\s*(?:kerak\s*emas|qo'?yma|siz)|without\s+images?|no\s+images?|без\s+(?:картин|изображ|фото)", re.I)
 
 
+_MANY_IMG_RE = re.compile(
+    r"ko'?p\s+rasm|rasml?ar(?:i|ni)?\s+ko'?p|ko'?proq\s+rasm|har\s+(?:bir\s+)?slayd\w*\s+rasm|rasmli\s+(?:qil|bo'?l)|"
+    r"(?:more|many|lots\s+of)\s+(?:pictures|images|photos)|(?:picture|image|photo)s?\s+on\s+every|"
+    r"больше\s+(?:картин|фото|изображ)|много\s+(?:картин|фото|изображ)|картинк\w*\s+на\s+кажд", re.I)
+
+
 async def _ensure_image_queries(deck: dict, topic: str) -> int:
-    """Titul va ba'zi bullets slaydlarda rasm so'rovi yo'q bo'lsa (Chuqur AI'da tez-tez) — kichik tez AI so'rovi bilan to'ldiradi. Sarflangan token qaytadi."""
+    """v102: like the site, most title/bullets slides get a picture (about 2 of 3; EVERY one when the user asks for many
+    pictures). The AI often gives only the title slide one — missing queries are filled with one small fast AI call.
+    Returns the tokens spent."""
     slides = deck.get("slides") or []
     cand = [i for i, sl in enumerate(slides) if sl.get("layout") in ("title", "bullets")]
-    if not cand or any((slides[i].get("image") or "").strip() for i in cand):
+    if not cand:
         return 0
-    pick = [cand[0]] + [i for i in cand[1:] if (i - cand[0]) % 2 == 1][: max(1, int(len(cand) * 0.4))]
-    listing = "\n".join(f"{i}: {str(slides[i].get('title') or deck.get('title') or '')[:90]}" for i in pick)
-    prompt = (f"Topic: {topic[:200]}\nFor each slide below give a short ENGLISH photo search query (2-4 words, a concrete photographable subject).\n"
-              f"Slides:\n{listing}\n\nReturn ONLY JSON: {{\"queries\": {{\"<slide number>\": \"query\"}}}}")
+    many = bool(_MANY_IMG_RE.search(topic or ""))
+    target = len(cand) if many else max(1, round(len(cand) * 2 / 3))
+    have = [i for i in cand if (slides[i].get("image") or "").strip() or slides[i].get("media")]
+    if len(have) >= target:
+        return 0
+    missing = [i for i in cand if i not in have]
+    if not many:                                       # spread the pictures: every other slide first
+        missing = missing[::2] + missing[1::2]
+    pick = missing[: target - len(have)]
+    listing = "\n".join(f"{i}: {str(slides[i].get('title') or deck.get('title') or '')[:90]}"
+                        + (" — " + "; ".join(str(b)[:60] for b in (slides[i].get('bullets') or [])[:2]) if slides[i].get('bullets') else "")
+                        for i in pick)
+    prompt = (f"Topic: {topic[:200]}\nFor each slide below give a short ENGLISH photo search query (2-4 words): a concrete "
+              f"photographable subject of THAT slide, different for every slide.\nSlides:\n{listing}\n\n"
+              f"Return ONLY JSON: {{\"queries\": {{\"<slide number>\": \"query\"}}}}")
     try:
         data, tk = await _ai_json("You write image search queries. Return only valid JSON (json).", prompt, "fast")
     except Exception as e:
         _warn("imgq", f"rasm so'rovlari olinmadi: {type(e).__name__}")
-        slides[cand[0]]["image"] = decks.clean(topic, 60)                 # kamida titul slaydga mavzu bo'yicha rasm
+        if not have:
+            slides[cand[0]]["image"] = decks.clean(topic, 60)             # kamida titul slaydga mavzu bo'yicha rasm
         return 0
     qs = (data or {}).get("queries") if isinstance(data, dict) else None
     if isinstance(qs, dict):
@@ -3502,7 +3537,7 @@ async def _run_generate(chat_id: int, user: dict, topic: str, n: int, photo: Opt
                            f"instructions): {decks.clean(photo.get('note') or 'unknown', 400)}\nBuild the deck about / around "
                            "this photo (use the request above when it says more). The photo itself is shown on slide 1.")
             if mode == "deep" and not _NO_IMG_RE.search(topic):
-                prompt += "\nIMPORTANT: set \"images\": true and fill the English \"image\" query for the title slide and for about 40% of the bullets slides."
+                prompt += "\nIMPORTANT: set \"images\": true and fill the English \"image\" query for the title slide and for about 2 of every 3 bullets slides."
             if st.get("style") in STYLES:                             # v76: «🆕 Yangi slayd» da tanlangan uslub
                 prompt += "\n" + STYLES[st["style"]][1]
             while tries < 2 and deck is None:
@@ -3632,7 +3667,8 @@ async def _run_edit(chat_id: int, user: dict, text: str) -> None:
             await _run_generate(chat_id, user, topic, _parse_count(text) or _parse_count(topic) or DEFAULT_SLIDES)
             return
         has_change = isinstance(data.get("ops"), list) or isinstance(data.get("deck"), dict)
-        if intent == "chat" or not has_change:
+        many = bool(_MANY_IMG_RE.search(text))                    # v102: «ko'p rasm bo'lsin» — always done, even if the AI only chatted
+        if (intent == "chat" or not has_change) and not many:
             await _charge(uid, email, 0, tokens, mode, {"src": "telegram", "kind": "chat"})
             reply = decks.clean(data.get("reply"), 800) or "Tushunmadim, iltimos aniqroq yozing — masalan: «3-slaydni qisqartir»."
             await _edit(chat_id, msg_id, f"💬 {esc(reply)}", kb_done(st))
@@ -3640,9 +3676,12 @@ async def _run_edit(chat_id: int, user: dict, text: str) -> None:
         new, changed = None, 0
         if isinstance(data.get("ops"), list):
             new, changed = _apply_ops(deck, data["ops"])            # faqat kerakli slaydlar o'zgaradi
-        else:
+        elif isinstance(data.get("deck"), dict):
             new = decks.normalize_deck(data["deck"], len(deck["slides"]) + 8, deck.get("title", ""), answer_keys=False)
             changed = _changed_slides(deck, new) if new else 0
+        if many:
+            new = new or json.loads(json.dumps(deck))
+            tokens += await _ensure_image_queries(new, f"{new.get('title') or ''}. {text}")
         if not new:
             await _edit(chat_id, msg_id, "⚠️ O'zgartirishni qo'llab bo'lmadi. Hech narsa yechilmadi — boshqacha yozib ko'ring.", kb_done(st))
             return
