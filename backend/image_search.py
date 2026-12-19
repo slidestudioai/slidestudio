@@ -14,7 +14,48 @@ import urllib.parse
 import urllib.request
 from typing import Any, Dict, List
 
-_UA = {"User-Agent": "SlideStudio/1.0 (image search)", "Accept": "application/json"}
+# v102: Wikimedia answers 429 to clients without a descriptive User-Agent with a contact (their API policy)
+_UA = {"User-Agent": "SlideStudio/1.0 (https://slidestudio.onrender.com; slide editor image search) python-urllib",
+       "Accept": "application/json"}
+
+# v102: the server's shared IP got «429 Too Many Requests» from Openverse / Wikimedia and DuckDuckGo timed out — every
+# picture search waited on all of them again and found nothing. A source that refused is skipped for a while
+# (Retry-After, at least 2 minutes), and found results are remembered for 30 minutes (the same query is not re-sent).
+import threading as _threading
+import time as _time
+from collections import OrderedDict as _OrderedDict
+_COOL: Dict[str, float] = {}
+_RES_CACHE: "_OrderedDict[tuple, tuple]" = _OrderedDict()
+_LOCK = _threading.Lock()
+RES_TTL = 1800
+
+
+def _cool_down(name: str, e: Exception) -> None:
+    secs = 120.0
+    try:
+        ra = float(getattr(e, "headers", {}).get("Retry-After") or 0)
+        secs = max(secs, min(ra, 900.0))
+    except Exception:
+        pass
+    with _LOCK:
+        _COOL[name] = _time.time() + secs
+
+
+def _cooling(name: str) -> bool:
+    return _COOL.get(name, 0) > _time.time()
+
+
+def _call(fn, q: str, n: int) -> List[dict]:
+    """A source call that is skipped while the source is cooling down and starts a cool-down when it fails."""
+    name = fn.__name__
+    if _cooling(name):
+        return []
+    try:
+        return fn(q, n) or []
+    except Exception as e:
+        print(f"[IMG-SEARCH] {name}: {str(e)[:100]}")
+        _cool_down(name, e)
+        return []
 _BAD_EXT = re.compile(r"\.(svg|tiff?|bmp|ico|pdf|webm|mp4)(\?|#|$)", re.I)
 _BAD_WORDS = re.compile(r"\b(logo|icon|watermark|stock photo preview|shutterstock|alamy|dreamstime|istock)\b", re.I)
 
@@ -230,7 +271,7 @@ def _duckduckgo(q: str, n: int) -> List[dict]:
             f"https://duckduckgo.com/?q={urllib.parse.quote(q)}&iax=images&ia=images",
             headers={**_UA, "Accept": "text/html"},
         )
-        with urllib.request.urlopen(req, timeout=8) as r:
+        with urllib.request.urlopen(req, timeout=5) as r:
             html = r.read(400_000).decode("utf-8", "replace")
         m = re.search(r"vqd=['\"]([^'\"]+)['\"]", html)
         vqd = m.group(1) if m else ""
@@ -257,6 +298,7 @@ def _duckduckgo(q: str, n: int) -> List[dict]:
             })
     except Exception as e:
         print(f"[IMG-SEARCH] duckduckgo: {str(e)[:100]}")
+        _cool_down("_duckduckgo", e)
     return out
 
 def _loremflickr(q: str, n: int) -> List[dict]:
@@ -348,13 +390,25 @@ def search_images(query: str, kind: str = "photo", limit: int = 12) -> List[dict
         return [{k: v for k, v in it.items() if k in ("url", "thumb", "title", "width", "height", "source")}
                 for it in clean[:limit]]
 
+    ck = (query.lower(), kind, limit)
+    with _LOCK:
+        hit = _RES_CACHE.get(ck)
+    if hit and _time.time() - hit[0] < RES_TTL:
+        return [dict(x) for x in hit[1]]
+    res = _search_photos(query, limit)
+    if res:
+        with _LOCK:
+            _RES_CACHE[ck] = (_time.time(), [dict(x) for x in res])
+            while len(_RES_CACHE) > 400:
+                _RES_CACHE.popitem(last=False)
+    return res
+
+
+def _search_photos(query: str, limit: int) -> List[dict]:
     providers = [_pexels, _unsplash, _pixabay, _duckduckgo, _openverse, _wikimedia]
     pool = []
     for fn in providers:
-        try:
-            pool.extend(fn(query, max(12, limit)))
-        except Exception as e:
-            print(f"[IMG-SEARCH] {fn.__name__}: {str(e)[:100]}")
+        pool.extend(_call(fn, query, max(12, limit)))
 
         if len([p for p in pool if p.get("source") in ("pexels", "unsplash", "pixabay")]) >= limit:
             break
@@ -380,9 +434,9 @@ def search_images(query: str, kind: str = "photo", limit: int = 12) -> List[dict
         words = query.split()
         short = " ".join(words[:2]) if len(words) > 1 else query
         if short.lower() != query.lower():
-            for fn in (_pexels, _unsplash, _pixabay, _duckduckgo, _openverse):
+            for fn in (_pexels, _unsplash, _pixabay, _duckduckgo, _openverse, _wikimedia):
                 try:
-                    for it in fn(short, 8):
+                    for it in _call(fn, short, 8):
                         u = it.get("url")
                         if not u or u in seen or not str(u).startswith("http"):
                             continue
