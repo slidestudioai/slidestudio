@@ -141,3 +141,31 @@ def test_photo_buttons_offer_adding_when_a_deck_is_open():
     place = tb._photo_place_kb(3, {"slides": [{}] * 7})["inline_keyboard"]
     assert [b["callback_data"] for b in place[0]] == [f"vput:3:{i}" for i in range(5)]
     assert place[-1][0]["callback_data"] == "vput:3:new"
+
+
+def test_bot_downloads_pictures_with_the_site_fetcher(monkeypatch):
+    calls = []
+
+    def site_fetch(u):
+        calls.append(u)
+        return {"data": _jpeg(), "content_type": "image/jpeg", "final_url": u}
+    monkeypatch.setattr(decks, "_EXT_FETCH", None)
+    tb.configure(fetch_image=site_fetch)
+    try:
+        assert decks.download_image("https://upload.wikimedia.org/x.jpg") and calls == ["https://upload.wikimedia.org/x.jpg"]
+    finally:
+        decks.set_fetcher(None)
+
+
+def test_site_fetcher_is_wired_in_main():
+    src = open("main.py", encoding="utf-8").read()
+    assert "fetch_image=lambda u: _fetch_image_sync(u)" in src
+
+
+def test_download_seen_falls_back_to_the_thumbnail(monkeypatch):
+    def dl(u, timeout=8.0):
+        return _jpeg() if u.endswith("_t.jpg") else None
+    monkeypatch.setattr(decks, "download_image", dl)
+    res = [{"url": "http://h/1.jpg", "thumb": "http://h/1_t.jpg", "seen": "ok", "best": True}]
+    assert decks.download_seen("q thumb", res)
+    assert decks._IMG_URL_CACHE["q thumb"] == "http://h/1_t.jpg"
