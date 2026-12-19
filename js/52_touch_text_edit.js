@@ -73,7 +73,7 @@
       if (dbl || again) {
         if (edit(t)) { last.t = null; return; }
       }
-      if (!hinted) {
+      if (!hinted && !(window.ssIsPhone && window.ssIsPhone())) {   // v102: the phone toolbar has «Tahrirlash»
         hinted = true;
         try { if (window.ssPref) ssPref.set('touchEditHint', '1'); } catch (er) {}
         toast("Matnni o'zgartirish uchun unga yana bir marta bosing");

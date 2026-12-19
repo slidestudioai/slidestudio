@@ -83,27 +83,22 @@ test('kompyuter: slayd o\'ngdagi zoom tugmalari ostida qolmaydi (AI panel ochiq,
 
 test.describe('telefon', () => {
   test.use({ viewport: { width: 340, height: 720 }, isMobile: true, hasTouch: true });
-  test('yuqori panel sig\'masa suriladi; Namoyish oldinda, sovg\'a/izohlar oxirida, surilganda ko\'rinadi', async ({ page }) => {
+  // v102: tor telefonda «Izohlar» va «Do'st taklif» yuqori paneldan ☰ menyuga ko'chdi — panel surishsiz sig'adi
+  test('tor telefonda yuqori panel sig\'adi; sovg\'a/izohlar ☰ menyuda', async ({ page }) => {
     await openEditor(page);
     const r = await page.evaluate(async () => {
       document.body.classList.remove('ss-auth-out'); document.body.classList.add('ss-auth-in');
       const q = document.getElementById('ssQuota'); q.style.cssText = 'display:inline-flex!important;width:90px';
       await new Promise((res) => setTimeout(res, 300));
-      const bar = document.querySelector('.header-actions');
-      bar.style.scrollBehavior = 'auto';
-      const show = document.querySelector('.btn-slideshow').getBoundingClientRect().left;
-      const gift = document.querySelector('.btn-gift').getBoundingClientRect().left;
-      const before = document.querySelector('.btn-feedback').getBoundingClientRect().right;
-      bar.scrollLeft = 10000;
-      await new Promise((res) => setTimeout(res, 300));
-      const after = document.querySelector('.btn-feedback').getBoundingClientRect().right;
-      return { overflowX: getComputedStyle(bar).overflowX, before, after, vw: innerWidth, cls: bar.className, show, gift };
+      const vis = (el) => !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0;
+      const show = document.querySelector('.btn-slideshow').getBoundingClientRect();
+      return { showRight: show.right, vw: innerWidth, gift: vis(document.querySelector('.btn-gift')), fb: vis(document.querySelector('.btn-feedback')),
+        menu: document.querySelectorAll('#sidebar .ss-phone-menu').length };
     });
-    expect(r.overflowX).toBe('auto');
-    expect(r.show).toBeLessThan(r.gift);              // tor ekranda «Namoyish» sovg'adan oldin
-    expect(r.before).toBeGreaterThan(r.vw);           // oxirgi tugma avval ekrandan tashqarida
-    expect(r.after).toBeLessThanOrEqual(r.vw);        // surilgach ko'rinadi
-    expect(r.cls).toContain('ss-more-left');
+    expect(r.showRight).toBeLessThanOrEqual(r.vw);
+    expect(r.gift).toBe(false);
+    expect(r.fb).toBe(false);
+    expect(r.menu).toBe(2);
   });
 });
 
