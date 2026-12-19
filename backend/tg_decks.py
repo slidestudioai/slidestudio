@@ -2053,8 +2053,28 @@ def _public_host(host: str) -> bool:
         return False
 
 
+_EXT_FETCH = None          # v102: the site's proven picture fetcher (main._fetch_image_sync), set by the bot
+
+
+def set_fetcher(fn) -> None:
+    """v102: bot pictures are downloaded with the SAME fetcher the site uses (browser-like headers, the Wikimedia
+    User-Agent rule, retries on 429, mirrors, a short RAM cache). The bot's own plain request («SlideStudio/1.0») was
+    refused by picture hosts on the server, so bot decks came out without pictures."""
+    global _EXT_FETCH
+    _EXT_FETCH = fn
+
+
 def download_image(url: str, timeout: float = 8.0) -> Optional[bytes]:
     """Sinxron (thread ichida chaqiriladi). Redirect'lar qo'lda tekshiriladi."""
+    if _EXT_FETCH is not None:
+        try:
+            r = _EXT_FETCH(url)
+        except Exception:
+            r = None
+        if isinstance(r, dict) and r.get("data") and not r.get("error"):
+            ct = str(r.get("content_type") or "image/").lower()
+            if ct.startswith("image/") and "svg" not in ct and len(r["data"]) <= MAX_IMG_BYTES:
+                return bytes(r["data"])
     import httpx
     cur = url
     try:
@@ -2137,7 +2157,14 @@ def download_seen(query: str, results: List[dict], tries: int = 3) -> Optional[b
     """v102: downloads the first working picture in seen_order() and remembers it for this query (re-exports and
     colour changes then use the SAME checked picture)."""
     key = (query or "").strip().lower()
+    thumbs = {str(r.get("url")): str(r.get("thumb") or "") for r in results if isinstance(r, dict)}
+    cands: List[str] = []
     for u in seen_order(results)[:tries]:
+        cands.append(u)
+        t = thumbs.get(u) or ""
+        if t and t != u:
+            cands.append(t)              # the picture model loaded the thumbnail — it is known to download
+    for u in cands:
         data = download_image(u)
         if data and cover_jpeg(data, 100, 100, scale=1.0) is not None:
             _IMG_URL_CACHE[key] = u

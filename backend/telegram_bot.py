@@ -72,6 +72,8 @@ _deps: Dict[str, Any] = {}
 def configure(**kw: Any) -> None:
     """main.py dan bog'lanadi (supabase, kredit funksiyalari, AI sozlamalari)."""
     _deps.update(kw)
+    if kw.get("fetch_image"):
+        decks.set_fetcher(kw["fetch_image"])        # v102: pictures downloaded like the site
 
 
 # ----------------------------------------------------------------------------------------------
@@ -3158,13 +3160,16 @@ async def _fetch_images(deck: dict, have: Dict[str, bytes], enabled: bool) -> Di
     done, pending = await asyncio.wait(tasks, timeout=28)
     for t in pending:
         t.cancel()
+    got = 0
     for t in done:
         try:
             q, data = t.result()
             if data:
                 out[q] = data
+                got += 1
         except Exception:
             pass
+    print(f"[TG-IMG] fetch: wanted={len(queries)} got={got} slow={len(pending)}", flush=True)
     return out
 
 
@@ -3222,9 +3227,13 @@ async def _see_images(deck: dict, have: Dict[str, bytes], topic: str, uid: str, 
     except Exception as e:
         _warn("vision", f"deck search: {type(e).__name__}: {str(e)[:100]}")
     got = await asyncio.gather(*[asyncio.to_thread(decks.download_seen, q, f) for q, f in groups], return_exceptions=True)
+    ok = 0
     for (q, _f), d in zip(groups, got):
         if isinstance(d, (bytes, bytearray)) and d:
             out[q] = bytes(d)
+            ok += 1
+    rej = sum(1 for _q, f in groups for r in f if r.get("fits") is False)
+    print(f"[TG-IMG] searches={len(queries)} with_results={len(groups)} looked={n} rejected={rej} downloaded={ok}", flush=True)
     return out, int(n or 0)
 
 
