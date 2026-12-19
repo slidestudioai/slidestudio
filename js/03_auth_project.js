@@ -258,6 +258,15 @@
             try { if (typeof updateAuthUI === 'function') updateAuthUI(); } catch (e) {}
           }
 
+          // v101: opened from Telegram with «?login=google» (Google refuses sign-in inside Telegram): start it here
+          try {
+            const _u = new URL(window.location.href);
+            if (_u.searchParams.get('login') === 'google') {
+              _u.searchParams.delete('login');
+              history.replaceState(null, '', _u.pathname + (_u.search || '') + _u.hash);
+              if (!session) setTimeout(function () { try { handleGoogleLogin(); } catch (e) {} }, 300);
+            }
+          } catch (e) {}
           supabaseClient.auth.onAuthStateChange((_event, _session) => {
             const prevEmail = (currentUserEmail || "").toLowerCase();
             const nextEmail = (_session && _session.user && _session.user.email)
@@ -516,6 +525,27 @@
           return;
         }
 
+        // v101: Google does not allow sign-in inside Telegram (Mini App or Telegram's own browser: «403
+        // disallowed_useragent»), so every «Google bilan kirish» button there failed or hung. Open the site in the
+        // phone's real browser instead (Mini App: Telegram.WebApp.openLink does it; in-app browser: ⋮ → Brauzerda ochish).
+        try {
+          const tgw = window.Telegram && window.Telegram.WebApp;
+          const inMini = !!(tgw && tgw.initData);
+          const inTgBrowser = !inMini && (typeof window.TelegramWebviewProxy !== 'undefined' || /Telegram/i.test(navigator.userAgent || ''));
+          if (inMini || inTgBrowser) {
+            const url = window.location.origin + '/?login=google';
+            if (inMini && typeof tgw.openLink === 'function') {
+              showToast("Google Telegram ichida kirishga ruxsat bermaydi — sayt brauzerda ochilmoqda…");
+              tgw.openLink(url, { try_instant_view: false });
+            } else {
+              try { await navigator.clipboard.writeText(url); } catch (e) {}
+              const msg = "Google Telegram ichidagi brauzerda kirishga ruxsat bermaydi. Yuqoridagi ⋮ (yoki ⋯) → «Brauzerda ochish» ni bosing (havola nusxalandi).";
+              if (window.Swal && Swal.fire) Swal.fire({ title: 'Brauzerda oching', text: msg, icon: 'info', heightAuto: false });
+              else showToast(msg);
+            }
+            return;
+          }
+        } catch (e) {}
         const redirectBase = window.location.origin + window.location.pathname;
         const { data, error } = await supabaseClient.auth.signInWithOAuth({
           provider: 'google',
