@@ -1110,6 +1110,31 @@
     var w = Math.max(1, num(el.width, 200) * sx), h = Math.max(1, num(el.height, 150) * sy);
     var cropped = num(el.cropX, 0) > 0 || num(el.cropY, 0) > 0 || !!el.clipPath;
     var lk = elementLink(el);
+    // v101: a photo cut to its box (cropX/cropY, no rounded/circle clip) is written ONCE as its own JPEG and PowerPoint
+    // crops it (<a:srcRect>). Before, the cut picture was drawn again as a PNG at x2 — 1.4 MB per photo, and the
+    // project copy could not point to it (a 5 MB file for 8 slides).
+    if (cropped && !el.clipPath && !isGif) {
+      try {
+        var raw0 = await pTimeout(getImageData(src, false), 25000, null);
+        var im0 = raw0 ? await pTimeout(loadImg(raw0), 15000, null) : null;
+        var nw = im0 && im0.naturalWidth, nh = im0 && im0.naturalHeight;
+        var cx0 = Math.max(0, num(el.cropX, 0)), cy0 = Math.max(0, num(el.cropY, 0));
+        var vw = num(el.width, 0), vh = num(el.height, 0);
+        if (nw && nh && vw > 0 && vh > 0 && cx0 + vw <= nw + 1 && cy0 + vh <= nh + 1) {
+          var bc = placeBox(el, w, h), ax = Math.abs(sx), ay = Math.abs(sy);
+          var co2 = { data: data, x: bc.x, y: bc.y, w: r4(nw * ax * SX), h: r4(nh * ay * SY),
+                      sizing: { type: 'crop', x: r4(cx0 * ax * SX), y: r4(cy0 * ay * SY), w: bc.w, h: bc.h } };
+          if (bc.rotate) co2.rotate = bc.rotate;
+          if (el.flipX) co2.flipH = true;
+          if (el.flipY) co2.flipV = true;
+          var op2 = num(el.opacity, 1);
+          if (op2 < 1) co2.transparency = Math.round((1 - op2) * 100);
+          if (lk) co2.hyperlink = lk;
+          slide.addImage(co2);
+          return true;
+        }
+      } catch (e) { console.warn('PPTX crop:', e); }
+    }
     if (cropped) {
       var pngc = await renderObjectPng(el);
       if (pngc) {
