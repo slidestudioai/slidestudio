@@ -113,6 +113,41 @@
   function isPlainTextbox(o) { return !!o && o.type === 'textbox' && !o.isButton; }
   function isPlainRect(o) { return !!o && o.type === 'rect' && !o.isButton && !o.isEmbed; }
 
+  // v104: matn qutisi balandligi = matnning haqiqiy balandligi (asl shriftda; bo'sh joy qolmaydi, matn kesilmaydi)
+  function textNaturalH(t, fs) {
+    const keepB = t._boxH, keepF = t.fontSize;
+    t.__ssFitting = true;
+    try { t._boxH = 0; if (fs) t.fontSize = fs; t.initDimensions(); return t.calcTextHeight(); }
+    finally { t._boxH = keepB; t.fontSize = keepF; t.__ssFitting = false; }
+  }
+  function autoHeight(t) {
+    if (t._baseFont && t.fontSize < t._baseFont) t.fontSize = t._baseFont;   // quti uchun kichraytirilgan shrift qaytadi
+    if (t._boxH) t._boxH = Math.max(10, Math.ceil(textNaturalH(t) + 1));
+    delete t._boxMax; delete t._ssKeepH;
+    t.initDimensions();
+  }
+  function scaleTextboxBy(t, k) {
+    if (!(k > 0) || !isFinite(k)) return;
+    const fs0 = t.fontSize || 24;
+    const fs = Math.max(4, Math.min(400, fs0 * k));
+    k = fs / fs0;
+    const st = t.styles || {};
+    Object.keys(st).forEach(function (ln) {
+      Object.keys(st[ln] || {}).forEach(function (ch) {
+        const c = st[ln][ch];
+        if (c && typeof c.fontSize === 'number') c.fontSize = Math.max(4, c.fontSize * k);
+      });
+    });
+    t.set({ fontSize: fs, width: Math.max(MIN_W, t.width * k), scaleX: 1, scaleY: 1 });
+    if (t._baseFont) t._baseFont = Math.max(4, t._baseFont * k);
+    if (t._ssWideW) t._ssWideW = t._ssWideW * k;
+    if (t._boxH) t._boxH = Math.max(10, Math.ceil(textNaturalH(t) + 1));
+    delete t._boxMax; delete t._ssKeepH;
+    t.initDimensions();
+  }
+  window.ssScaleTextbox = scaleTextboxBy;
+  window.ssTextAutoHeight = autoHeight;
+
   function normalizeScaling(e) {
     const t = e && e.target;
     if (!t || t.type === 'activeSelection' || t.type === 'group') return;
@@ -125,10 +160,16 @@
         const tr = e.transform || {};
         const ox = tr.originX || 'left', oy = tr.originY || 'top';
         const anchor = t.getPointByOrigin(ox, oy);        // qo'zg'almas tomon
-        const nw = sx !== 1 ? Math.max(MIN_W, t.width * sx) : t.width;
-        if (sy !== 1) t._boxH = Math.max(10, t.height * sy);
-        t.set({ width: nw, scaleX: 1, scaleY: 1 });      // shrift o'zgarmaydi, matn qatorlarga bo'linadi
-        t.initDimensions();
+        if (isCorner) {
+          // v104: burchak — matn PROPORSIONAL kattalashadi/kichrayadi (shrift ham, quti eni ham); balandlik = matn balandligi
+          const k = sx !== 1 ? sx : sy;
+          scaleTextboxBy(t, k);
+        } else {
+          // v104: yon (chap/o'ng) — eni o'zgaradi, shrift o'zgarmaydi, matn qayta o'raladi; balandlik = matn balandligi
+          const nw = sx !== 1 ? Math.max(MIN_W, t.width * sx) : t.width;
+          t.set({ width: nw, scaleX: 1, scaleY: 1 });
+          autoHeight(t);
+        }
         t.setPositionByOrigin(anchor, ox, oy);
         t.setCoords();
         return;
@@ -246,7 +287,9 @@
     objs.forEach(function (o) {
       try {
         if (o.setControlsVisibility && o.type !== 'activeSelection') {
-          o.setControlsVisibility({ mt: true, mb: true, ml: true, mr: true, tl: true, tr: true, bl: true, br: true, mtr: true });
+          // v104: matn qutisida tepa/past tutqich yo'q — balandlik doim matnning o'ziga teng (Canva kabi)
+          const tb = isPlainTextbox(o);
+          o.setControlsVisibility({ mt: !tb, mb: !tb, ml: true, mr: true, tl: true, tr: true, bl: true, br: true, mtr: true });
         }
       } catch (err) {}
     });
@@ -296,6 +339,18 @@
     canvas.on('mouse:down', startFrame);
     canvas.on('object:moving', moveFrameKids);
     canvas.on('object:scaling', function (e) { normalizeScaling(e); scaleFrameKids(e); });
+    // v104: matn qutisini chap/o'ng chetidan tortish (fabric changeWidth) — shrift o'zgarmaydi, balandlik = matn
+    canvas.on('object:resizing', function (e) {
+      const t = e && e.target;
+      if (!isPlainTextbox(t)) return;
+      const tr = e.transform || {};
+      const ox = tr.originX || 'left', oy = 'top';            // the top stays put, the box grows / shrinks downwards
+      const anchor = t.getPointByOrigin(ox, oy);
+      t._ssKeepW = true; delete t._ssWideW;
+      autoHeight(t);
+      t.setPositionByOrigin(anchor, ox, oy);
+      t.setCoords();
+    });
     canvas.on('mouse:up', function (e) {
       endFrame();
       try {

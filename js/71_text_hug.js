@@ -171,13 +171,11 @@
       var o = e && e.target;
       setTimeout(function () { if (hug(o)) canvas.requestRenderAll(); }, 0);
     });
-    // foydalanuvchi ramkani o'zi cho'zsa
+    // foydalanuvchi ramkani o'zi cho'zsa (v104: balandlik 17_ux_fix da matnga tenglanadi; bu yerda faqat en tanlovi saqlanadi)
     canvas.on('object:scaling', function (e) {
       var o = e && e.target; if (!isTB(o)) return;
       var c = (e.transform && e.transform.corner) || '';
-      if (c === 'mt' || c === 'mb' || c.length === 2 && c !== 'ml' && c !== 'mr') o._ssKeepH = true;
-      if (c === 'ml' || c === 'mr' || c.length === 2 && c !== 'mt' && c !== 'mb') { o._ssKeepW = true; delete o._ssWideW; }
-      if (c === 'ml' || c === 'mr') { regrow(o); o.initDimensions(); }   // en toraysa — quti pastga o'sadi
+      if (c === 'ml' || c === 'mr') { o._ssKeepW = true; delete o._ssWideW; }
     });
   }
 

@@ -55,11 +55,12 @@ test.describe('phone', () => {
     const size0 = await page.evaluate(() => canvas.getActiveObject().fontSize);
     await page.tap('#ssPhoneBar [data-fn="color"]');
     await page.tap('#ssPhoneSub [data-color="#ef4444"]');
-    await page.tap('#ssPhoneBar [data-fn="bigger"]');
+    await page.tap('#ssPhoneBar [data-fn="size"]');
+    await page.tap('#ssPhoneSub [data-fn="bigger"]');
     const st = await page.evaluate(() => { const o = canvas.getActiveObject(); return { fill: o.fill, size: o.fontSize }; });
     expect(st.fill).toBe('#ef4444');
     expect(st.size).toBeGreaterThan(size0);
-    await expect(page.locator('#ssPhoneBar .pb-size')).toHaveText(String(Math.round(st.size)));
+    await expect(page.locator('#ssPhoneSub .pb-size')).toHaveText(String(Math.round(st.size)));
     await page.tap('#ssPhoneBar [data-fn="edit"]');
     expect(await page.evaluate(() => canvas.getActiveObject().isEditing)).toBe(true);
     await expect(page.locator('#ssPhoneBar')).toBeHidden();
@@ -100,17 +101,20 @@ test.describe('phone precise moves', () => {
     await page.tap('#ssPhoneBar [data-fn="move"]');
     await page.tap('#ssPhoneSub [data-nudge="r"]');
     await page.tap('#ssPhoneSub [data-nudge="d"]');
+    const m = await pos();
+    expect(m.l).toBe(a.l + 1);                 // v104: exact 1 px steps
+    expect(m.t).toBe(a.t + 1);
     await page.tap('#ssPhoneSub [data-nudge="b"]');
     const b = await pos();
-    expect(b.l).not.toBe(a.l);
-    expect(b.t).toBeGreaterThan(a.t);
     expect(b.s).toBeGreaterThan(a.s);
     // all move buttons fit on a 360px screen
     const right = await page.evaluate(() => Math.max(...[...document.querySelectorAll('#ssPhoneSub button')].map((x) => x.getBoundingClientRect().right)));
     expect(right).toBeLessThanOrEqual(360);
-    await page.tap('#ssPhoneBar [data-fn="zoom"]');
+    await page.tap('#ssPhoneBar [data-fn="more"]');
+    await page.tap('#ssPhoneSub [data-fn="zoom"]');
     await expect.poll(() => page.evaluate(() => getCanvasZoom())).toBeGreaterThan(1.4);
-    await page.tap('#ssPhoneBar [data-fn="zoom"]');
+    await page.tap('#ssPhoneBar [data-fn="more"]');
+    await page.tap('#ssPhoneSub [data-fn="zoom"]');
     await expect.poll(() => page.evaluate(() => getCanvasZoom())).toBe(1);
     expect(await page.evaluate(() => !!canvas.getActiveObject())).toBe(true);
   });
