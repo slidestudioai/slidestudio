@@ -289,6 +289,7 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
         if (executedActionSignatures.has(_actionSig)) continue;
         executedActionSignatures.add(_actionSig);
         if (!cmd || !cmd.action) continue;
+        try { if (window.SSDeck) SSDeck.remapCmd(cmd); } catch (e) {}   // v104: a slide moved before the conclusion keeps its media
         let _liveSk = null;
         try {
           // v34: yangi slayd yaratuvchi amal balansdan oshsa — bajarilmaydi, foydalanuvchiga aniq aytiladi
@@ -490,6 +491,7 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
               newEl.imageNumber = num;
               const parsed = JSON.parse(slides[dest].json);
               parsed.objects = parsed.objects || [];
+              try { if (window.SSLayout && !(cmd.left != null && cmd.keep_position)) SSLayout.avoidText(parsed.objects, newEl); } catch (e) {}   // v104: never over a text
               parsed.objects.push(newEl);
               slides[dest].json = JSON.stringify(parsed);
               slides[dest].imageNumbers = slides[dest].imageNumbers || [];
@@ -578,6 +580,7 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
               newEl.imageHash = newEl.imageHash || ('url_' + num);
               const parsed = JSON.parse(slides[dest].json);
               parsed.objects = parsed.objects || [];
+              try { if (window.SSLayout && !(cmd.left != null && cmd.keep_position)) SSLayout.avoidText(parsed.objects, newEl); } catch (e) {}   // v104: never over a text
               parsed.objects.push(newEl);
               slides[dest].json = JSON.stringify(parsed);
               slides[dest].imageNumbers = slides[dest].imageNumbers || [];
@@ -1261,6 +1264,7 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
               const _sNum = parseInt(cmd.slide, 10);
               let afterRaw = !isNaN(_aNum) ? _aNum : (!isNaN(_sNum) ? _sNum : slides.length);
               if (afterRaw < 0) afterRaw = 0;
+              try { if (window.SSDeck) afterRaw = SSDeck.insertPoint(afterRaw); } catch (e) {}   // v104: before the closing slide
 
               while (slides.length < afterRaw) {
                 slides.push({

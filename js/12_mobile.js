@@ -239,6 +239,8 @@
       o.setCoords();
     });
     canvas.on('mouse:up', function () { g = null; });
+    // v104: while the guard holds the object in place, the magnet must not move it either
+    window.ssTouchHeld = function () { return !!g && !g.free; };
   }
   window.ssTouchGuardSlop = TOUCH_SLOP;
 

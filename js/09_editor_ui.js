@@ -334,7 +334,7 @@
     function _hideGuide(g) { if (g.style.display !== 'none') g.style.display = 'none'; }
     function handleSnapping(target, ev) {
       if (!target) return;
-      if (_snapNoMagnet(ev)) { _hideGuide(guideV); _hideGuide(guideH); return; }
+      if (_snapNoMagnet(ev) || (window.ssTouchHeld && window.ssTouchHeld())) { _hideGuide(guideV); _hideGuide(guideH); return; }
       target.setCoords();
       const br = target.getBoundingRect(true);
       const L = _snapLines(target);
