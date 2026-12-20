@@ -335,7 +335,9 @@
   var savedKeys = {};                 // shu sessiyada haqiqatan saqlangan qoralamalar (faqat shularni o'chirish mumkin)
   var restoredKeys = {};              // v83: shu sessiyada ochilgan (tiklangan) qoralamalar — tozalansa ular ham o'chadi
 
-  var lastSavedSig = '', saving = false;
+  var lastSavedSig = '', saving = false, lastSavedContent = '';
+  function contentSig() { return slideSig() + '|' + (typeof projectTitle === 'string' ? projectTitle : ''); }
+  window.ssDraftDirtyContent = function () { return !!lastSavedContent && contentSig() !== lastSavedContent; };
   // v79: 2 AKKAUNT XAVFSIZLIGI. Ekrandagi slaydlar qaysi akkauntga tegishli — shu yerda eslanadi. Boshqa akkauntga
   // o'tilganda (sahifa qayta yuklanguncha bo'lgan 80 ms ichida «pagehide» avto-saqlashni chaqirardi) A akkauntning
   // slaydlari B akkaunt qoralamasiga yozilib qolardi. Endi: egasi boshqa bo'lsa — HECH NARSA yozilmaydi.
@@ -385,8 +387,14 @@
       // cloudAt: the saved_at of the cloud copy this device already has (uploaded or opened). Before, a new local
       // save dropped it: when the last upload had not finished (too big, page closed), the account's OWN older cloud
       // copy looked like «a newer deck from another device» on the next start and replaced the newer local deck.
-      var rec = { v: 2, owner: key, title: projectTitle, activeIndex: activeIndex, slides: out, savedAt: Math.max(Date.now(), cloud.forceAt || 0),
+      var rec = { v: 2, owner: key, title: projectTitle, activeIndex: activeIndex, slides: out, savedAt: stamp(Math.max(Date.now(), cloud.forceAt || 0)),
                   cloudAt: cloud.mine || 0, device: DEVICE };
+      // v105: a REAL edit: the slides / title changed (not only the selected slide) and not the re-save right after a
+      // deck was opened / synced (pictures load, texts are measured again)
+      var content = contentSig();
+      if (Date.now() > cloud.settleUntil) { if (content !== lastSavedContent) cloud.seq++; }
+      else cloud.baseContent = content;                // still settling: the opened deck as it looks now
+      lastSavedContent = content;
       cloud.forceAt = 0;
       try { await idbPut(key, rec); }
       catch (eq) {
@@ -434,7 +442,15 @@
     } catch (e) { return ''; }
   })();
   window.ssDeviceId = function () { return DEVICE; };
+  // v105: the last 3 digits of every saved_at this browser writes are its own tag (0..999). Then a cloud copy saved by
+  // THIS browser — another tab, or the last save of the page before a reload that arrived late — is recognised as
+  // ours and never shown as «a newer deck on another device» (the server keeps the tag, also when it corrects a clock).
+  var TAG = (function () { var h = 7; for (var i = 0; i < DEVICE.length; i++) h = (h * 31 + DEVICE.charCodeAt(i)) % 1000; return h; })();
+  function stamp(t) { var v = Math.floor(t / 1000) * 1000 + TAG; return v < t ? v + 1000 : v; }
+  function isMine(at) { return !!(DEVICE && at > 0 && (at % 1000) === TAG); }
+  window.ssSaveStampIsMine = isMine;
   var cloud = { timer: null, pending: null, busy: false, tooBig: false, savedAt: 0,
+                seq: 0, syncedSeq: 0, settleUntil: 0, baseContent: '',   // v105: real edits made here / of them in the cloud
                 mine: 0,        // saved_at of the deck this device has in sync with the cloud (saved or opened)
                 localAt: 0 };   // saved_at of this device's last local save
   function cloudOn() {
@@ -471,7 +487,7 @@
       return;
     }
     if (cloud.tooBig || cloud.disabled) return;
-    cloud.pending = { rec: rec, key: draftKey() };
+    cloud.pending = { rec: rec, key: draftKey(), seq: cloud.seq, content: lastSavedContent };
     clearTimeout(cloud.timer);
     if (cloud.hold) return;                       // a conflict is waiting for the user's choice: nothing is uploaded
     cloud.timer = setTimeout(cloudFlush, now ? 0 : 4000);   // v84: 4 s after the last edit (was 10 s)
@@ -498,7 +514,10 @@
         if (status.ok === 1) console.info('[draft] bulutga saqlandi (' + Math.round(body.length / 1024) + ' KB)');
         cloud.savedAt = Math.max(cloud.savedAt, +j.saved_at || job.rec.savedAt);
         if (j.kept_newer) onNewerElsewhere(+j.saved_at || 0);    // another device of this account saved a newer deck
-        else { cloud.mine = Math.max(cloud.mine, +j.saved_at || job.rec.savedAt); markSynced(job.key, job.rec.savedAt); }
+        else {
+          cloud.mine = Math.max(cloud.mine, +j.saved_at || job.rec.savedAt); markSynced(job.key, job.rec.savedAt);
+          cloud.syncedSeq = Math.max(cloud.syncedSeq, job.seq || 0); cloud.unsyncedLocal = false; if (job.content) cloud.baseContent = job.content;
+        }
       } else {
         var msg = '';
         try { msg = String((await r.json()).error || ''); } catch (e) {}
@@ -567,10 +586,18 @@
     } catch (e) { return 0; }
   }
   function localUnsaved() {
-    // edits here that the cloud does not have: saved locally after the last sync, or not saved at all yet
-    if (cloud.localAt > cloud.mine + 500) return true;
-    try { return !!(window.ssDraftDirty && sigNow() !== lastSavedSig && !isPristineDeck()); } catch (e) { return false; }
+    // v105: edits made HERE that the cloud does not have. Before, any difference counted: another slide selected
+    // (activeIndex), a picture that finished loading, a text measured again after opening — and a newer deck from the
+    // other device then asked «Qaysi birini qoldiramiz?» although nothing was edited here.
+    if (isPristineDeck()) return false;
+    if (cloud.unsyncedLocal) return true;
+    if (cloud.seq > cloud.syncedSeq) return true;
+    if (Date.now() <= cloud.settleUntil) return false;  // a deck was just opened / synced: pictures, fonts settle
+    // edits not even saved here yet (the last 3.5 s): the slides differ from the deck last opened / synced here.
+    // No such deck: it was made here and never reached the cloud.
+    try { return !cloud.baseContent || contentSig() !== cloud.baseContent; } catch (e) { return false; }
   }
+  function settle(ms) { cloud.settleUntil = Math.max(cloud.settleUntil, Date.now() + (ms || 8000)); cloud.syncedSeq = cloud.seq; cloud.unsyncedLocal = false; try { cloud.baseContent = contentSig(); } catch (e) {} }
   function sigNow() {
     return draftKey() + '|' + slideSig() + '|' + (typeof projectTitle === 'string' ? projectTitle : '') + '|' + activeIndex;
   }
@@ -598,6 +625,8 @@
       cloud.localAt = cloud.mine;
       idbPut(draftKey(), Object.assign({}, d, { fromCloud: undefined, syncedAt: +d.savedAt || 0 })).catch(function () {});
       lastSavedSig = sigNow();                 // the opened deck is not «a new edit» to upload again
+      lastSavedContent = contentSig();
+      settle(8000);
       return true;
     } finally { syncBusy = false; }
   }
@@ -606,7 +635,7 @@
     hideSyncBar();
     syncBar = document.createElement('div');
     syncBar.className = 'ss-sync-bar'; syncBar.setAttribute('role', 'alert');
-    syncBar.innerHTML = '<span>Bu akkauntda <b>boshqa qurilmada</b> yangiroq taqdimot bor. Qaysi birini qoldiramiz?</span>' +
+    syncBar.innerHTML = '<span>Siz shu yerda tahrirlayotgan paytda bu akkauntda <b>boshqa joyda</b> (boshqa qurilma yoki Telegram Mini App) yangiroq taqdimot saqlandi. Qaysi birini qoldiramiz?</span>' +
       '<div class="ss-sync-btns"><button type="button" class="ss-sync-open">Yangisini ochish</button>' +
       '<button type="button" class="ss-sync-keep">Shu qurilmadagini qoldirish</button></div>';
     syncBar.querySelector('.ss-sync-open').addEventListener('click', async function () {
@@ -627,6 +656,14 @@
   async function onNewerElsewhere(at, force) {
     if (!at || (!force && at <= cloud.mine) || syncBusy) return;
     if (aiBusy() || canvasBusy()) return;          // not in the middle of an AI answer or a drag: the next check decides
+    if (isMine(at)) {
+      // v105: saved by THIS browser (another tab / the page before a reload) — never «another device»
+      cloud.mine = Math.max(cloud.mine, at);
+      if (localUnsaved() || window.__ssRestoreDeclined || window.__ssRestoreAsking) {
+        cloud.forceAt = at + 1000; lastSavedSig = ''; persistNow(true);    // this tab's deck is the newest edit
+      } else if (await applyCloudDeck()) toast('Boshqa oynadagi oxirgi o‘zgarishlar ochildi ✅');
+      return;
+    }
     if (!force && !localUnsaved()) {               // a known conflict (force) is always the user's choice
       if (await applyCloudDeck()) toast('Boshqa qurilmadagi oxirgi o‘zgarishlar ochildi ✅');
       return;
@@ -705,7 +742,7 @@
           rec = local;
           var knownCloud = Math.max(+local.cloudAt || 0, +local.syncedAt || 0);
           cloud.mine = Math.max(cloud.mine, knownCloud);
-          if (cl && DEVICE && cl.device === DEVICE) {
+          if (cl && DEVICE && (cl.device === DEVICE || isMine(+cl.savedAt || 0))) {
             // both copies are from THIS browser: the newer one simply opens, nothing to ask
             if ((+cl.savedAt || 0) > (+local.savedAt || 0)) rec = cl;
             cloud.mine = Math.max(cloud.mine, +cl.savedAt || 0);
@@ -741,9 +778,11 @@
       var working = false;
       if (window.__ssRestoreAsking || window.__ssRestoreDeclined) return null;   // already asked on this page load
       var accept = function () {
+        settle(10000);
         if (!rec.fromCloud) {                       // this device's own copy (edits not in the cloud yet)
           cloud.localAt = Math.max(cloud.localAt, +rec.savedAt || 0);
           cloud.mine = Math.max(cloud.mine, +rec.syncedAt || 0, +rec.cloudAt || 0);
+          if (unsynced) cloud.unsyncedLocal = true;
         }
         lastSavedSig = '';
         restoredKeys[key] = true;

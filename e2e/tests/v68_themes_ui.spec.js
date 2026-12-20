@@ -84,21 +84,26 @@ test('kompyuter: slayd o\'ngdagi zoom tugmalari ostida qolmaydi (AI panel ochiq,
 test.describe('telefon', () => {
   test.use({ viewport: { width: 340, height: 720 }, isMobile: true, hasTouch: true });
   // v102: tor telefonda «Izohlar» va «Do'st taklif» yuqori paneldan ☰ menyuga ko'chdi — panel surishsiz sig'adi
+  // v105: faqat sig'magani ☰ menyuga o'tadi; har biri yoki yuqorida, yoki menyuda — ikkalasida emas
   test('tor telefonda yuqori panel sig\'adi; sovg\'a/izohlar ☰ menyuda', async ({ page }) => {
     await openEditor(page);
-    const r = await page.evaluate(async () => {
-      document.body.classList.remove('ss-auth-out'); document.body.classList.add('ss-auth-in');
-      const q = document.getElementById('ssQuota'); q.style.cssText = 'display:inline-flex!important;width:90px';
-      await new Promise((res) => setTimeout(res, 300));
-      const vis = (el) => !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0;
-      const show = document.querySelector('.btn-slideshow').getBoundingClientRect();
-      return { showRight: show.right, vw: innerWidth, gift: vis(document.querySelector('.btn-gift')), fb: vis(document.querySelector('.btn-feedback')),
-        menu: document.querySelectorAll('#sidebar .ss-phone-menu').length };
-    });
-    expect(r.showRight).toBeLessThanOrEqual(r.vw);
-    expect(r.gift).toBe(false);
-    expect(r.fb).toBe(false);
-    expect(r.menu).toBe(2);
+    for (const qw of [90, 140]) {
+      const r = await page.evaluate(async (qw) => {
+        document.body.classList.remove('ss-auth-out'); document.body.classList.add('ss-auth-in');
+        const q = document.getElementById('ssQuota'); q.style.cssText = 'display:inline-flex!important;width:' + qw + 'px';
+        await new Promise((res) => setTimeout(res, 400));
+        const vis = (el) => !!el && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0;
+        const right = Math.max(...[...document.querySelectorAll('.top-header button')].filter(vis).map((b) => b.getBoundingClientRect().right));
+        const on = (id) => !!document.querySelector('#sidebar .ss-phone-menu.on[data-for="' + id + '"]');
+        return { right, vw: innerWidth, gift: vis(document.getElementById('btnReferral')), fb: vis(document.getElementById('btnFeedback')),
+          giftMenu: on('btnReferral'), fbMenu: on('btnFeedback'), menu: document.querySelectorAll('#sidebar .ss-phone-menu').length };
+      }, qw);
+      expect(r.right).toBeLessThanOrEqual(r.vw + 1);
+      expect(r.gift).not.toBe(r.giftMenu);
+      expect(r.fb).not.toBe(r.fbMenu);
+      expect(r.menu).toBe(2);
+      if (qw === 140) expect(r.gift || r.fb).toBe(false);                 // a wide balance chip: both go to ☰
+    }
   });
 });
 

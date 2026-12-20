@@ -23,7 +23,7 @@ test('restore card: the editor is ready behind it, «Ochish» puts the old deck 
   expect(errors).toEqual([]);
 });
 
-test('magnet: pulls to the edge once; dragged past it, it lets go until the mouse is released', async ({ page }) => {
+test('magnet: pulls to the edge within the threshold, lets go beyond it, pulls again when brought back', async ({ page }) => {
   const errors = await openEditor(page);
   const r = await page.evaluate(() => {
     canvas.getObjects().slice().forEach((x) => canvas.remove(x));   // v104: other objects are guides too — only the slide edges here
@@ -34,7 +34,7 @@ test('magnet: pulls to the edge once; dragged past it, it lets go until the mous
     const a = Math.round(o.left);
     o.set({ left: -20 }); ssSnap.move(o, {});   // pushed 20 px past the edge -> released, stays at -20
     const b = Math.round(o.left);
-    o.set({ left: 4 }); ssSnap.move(o, {});     // back near the edge in the same drag -> no pull any more
+    o.set({ left: 4 }); ssSnap.move(o, {});     // v105: back near the edge in the same drag -> pulled again
     const c = Math.round(o.left);
     ssSnap.reset();                              // a new drag
     o.set({ left: 4 }); ssSnap.move(o, {});
@@ -43,7 +43,7 @@ test('magnet: pulls to the edge once; dragged past it, it lets go until the mous
     const e = Math.round(o.left);
     return { a, b, c, d, e };
   });
-  expect(r).toEqual({ a: 0, b: -20, c: 4, d: 0, e: 4 });
+  expect(r).toEqual({ a: 0, b: -20, c: 0, d: 0, e: 4 });
   expect(errors).toEqual([]);
 });
 

@@ -182,7 +182,7 @@
     st.id = 'ssTouchGestureCss';
     st.textContent =
       'html,body,button,a,[role="button"],.header-actions,.mab-btn,#ssPhoneBar{touch-action:manipulation}' +
-      '@media (max-width:820px) and (pointer:coarse){#btn-ribbon-toggle{display:none!important}}';
+      '@media (max-width:820px) and (pointer:coarse){.header-actions>.btn-ribbon-toggle,.btn-ribbon-toggle{display:none!important}}';
     (document.head || document.documentElement).appendChild(st);
   })();
 

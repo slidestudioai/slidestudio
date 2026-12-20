@@ -337,6 +337,7 @@
     canvas.uniScaleKey = 'shiftKey';
     canvas.targetFindTolerance = 4;
     canvas.on('mouse:down', startFrame);
+    canvas.on('mouse:down', function (e) { const t = e && e.target; if (isPlainTextbox(t)) t.__ssW0 = t.width; });
     canvas.on('object:moving', moveFrameKids);
     canvas.on('object:scaling', function (e) { normalizeScaling(e); scaleFrameKids(e); });
     // v104: matn qutisini chap/o'ng chetidan tortish (fabric changeWidth) — shrift o'zgarmaydi, balandlik = matn
@@ -346,7 +347,10 @@
       const tr = e.transform || {};
       const ox = tr.originX || 'left', oy = 'top';            // the top stays put, the box grows / shrinks downwards
       const anchor = t.getPointByOrigin(ox, oy);
-      t._ssKeepW = true; delete t._ssWideW;
+      if (t.__ssW0 == null) t.__ssW0 = (tr.original && tr.original.width) || t.width;
+      // v105: only a REAL stretch (> 4 px) is the user's chosen width; a shaky finger on a side handle (a double tap
+      // on a narrow text on a phone) used to mark it and the frame never hugged the text again
+      if (Math.abs(t.width - t.__ssW0) > 4) { t._ssKeepW = true; delete t._ssWideW; }
       autoHeight(t);
       t.setPositionByOrigin(anchor, ox, oy);
       t.setCoords();
