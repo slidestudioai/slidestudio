@@ -88,6 +88,47 @@ def deck_json(full: Dict[str, Any], active: Any = None) -> str:
     out = json.dumps(slim, ensure_ascii=False)
     return out[:DECK_JSON_MAX]
 
+LAYOUTS = ("hero", "split_image", "full_image", "two_columns", "cards_3", "cards_4", "big_stat", "quote",
+           "table", "chart", "process", "text_list")
+
+
+def deck_outline_block(slides: List[dict]) -> str:
+    """v104: the deck's story as a short outline the AI must plan with (cover → body → conclusion), the exact place for
+    new slides (before the closing slide, not at the end) and the layout-variety rule with the neighbours' layouts."""
+    rows = [s for s in (slides or []) if isinstance(s, dict) and s.get("role")]
+    if not rows:
+        return ""
+    n = len(slides)
+    lines = []
+    for i, s in enumerate(slides):
+        no = s.get("slide") or (i + 1)
+        lines.append(f"  {no}. {s.get('role') or 'body'} · {s.get('layout') or '?'} · «{sanitize_inline(s.get('title') or '', 80)}»")
+    k = n
+    while k > 1 and (slides[k - 1].get("role") == "conclusion"):
+        k -= 1
+    closing = n - k
+    if closing:
+        where = (f"insert_slide \"after\": {k} (= right BEFORE the closing slide {k + 1}), then {k + 1}, {k + 2}, … — "
+                 f"the closing slide(s) {', '.join(str(x) for x in range(k + 1, n + 1))} must stay LAST")
+    else:
+        where = f"insert_slide \"after\": {n}, then {n + 1}, …"
+    used = [s.get("layout") for s in slides if s.get("layout")]
+    return (
+        "\n\n[DECK OUTLINE — SOURCE OF TRUTH FOR STRUCTURE] (slide · role · layout · title)\n" + "\n".join(lines) + "\n"
+        "STRUCTURE RULES:\n"
+        "- The story is cover → (agenda) → body … → conclusion. Read this outline BEFORE every edit / add / shorten / expand request.\n"
+        f"- New content slides go INSIDE the body: {where}. Put a slide after the conclusion ONLY if the user explicitly asks for the very end.\n"
+        "- «N ta qil / make it N slides» (total N): add the missing slides where the topic needs them — right after the body slide "
+        "each one continues (split a dense slide, add a missing sub-topic, an example, a statistic, a comparison). Use DIFFERENT "
+        "\"after\" numbers; never pile them all at the end. «qisqartir / shorten»: merge or delete body slides, keep cover and conclusion.\n"
+        "- An agenda slide (if any) lists the body titles: when you add / remove body slides, update its text too.\n"
+        "- Before placing anything, read the elements' boxes in LIVE DECK STATE: a new text / picture goes into FREE space "
+        "(no box may overlap a text box); if there is no room, make the picture smaller or rebuild the slide with replace_slide.\n"
+        "LAYOUT VARIETY RULE: every new or rebuilt slide uses a layout DIFFERENT from the slide before and after it "
+        f"(catalogue: {', '.join(LAYOUTS)}). Layouts in this deck now: {', '.join(used) or '-'}. "
+        "Prefer the layouts used least. Never three text_list slides in a row.\n"
+    )
+
 _NO_TOOLS_NOTE = ("\n\n[MUHIM — BU REJIMDA TOOL YO'Q]\nSizda hech qanday tool/funksiya yo'q: search_images, DSML, invoke, function_calls, tool_call YOZMANG va "
                   "«rasm qidiraman» deb va'da bermang. Rasmlar serverda oldindan topiladi: foydalanuvchi xabari oxiridagi [TAYYOR RASMLAR] bo'limidagi URL'lardan foydalaning. "
                   "U bo'lim bo'lmasa — rasm elementi qo'shmang. Javobni darhol yozing: qisqa PART A matn + bitta ```json blok.")
@@ -517,7 +558,7 @@ def build_turn_messages(*, base_prompt: str, data: Dict[str, Any], usage: dict, 
                     # v59: AI slaydni odamdan ham yaxshi «ko'rsin» — shakl, burchak, soya, chiziq, animatsiya vaqti ham beriladi
                     for _k in ("shape", "rx", "ry", "radius", "strokeDashArray", "shadow", "flipX", "flipY",
                                "lineHeight", "charSpacing", "fontColor", "textBackgroundColor",
-                               "animDur", "animDelay", "animLoop", "src", "url", "locked", "linethrough"):
+                               "animDur", "animDelay", "animLoop", "src", "url", "locked", "linethrough", "icon"):
                         _v = o.get(_k)
                         if isinstance(_v, str) and _v.startswith("data:"):
                             continue
@@ -577,6 +618,9 @@ def build_turn_messages(*, base_prompt: str, data: Dict[str, Any], usage: dict, 
                             "background": s.get("background") or "#ffffff",
                             "objects": [],
                         }
+                        for _k in ("title", "role", "layout"):                       # v104: the slide's place in the story
+                            if isinstance(s.get(_k), str) and s.get(_k):
+                                entry[_k] = sanitize_inline(s.get(_k), 90)
                         for _k in ("transition", "backgroundImageUrl", "backgroundVideo"):
                             if s.get(_k):
                                 entry[_k] = s.get(_k)
@@ -606,6 +650,7 @@ def build_turn_messages(*, base_prompt: str, data: Dict[str, Any], usage: dict, 
                                 entry["objects"].append(b)
                         slides_out.append(entry)
                 full["slides"] = slides_out
+                sys_p += deck_outline_block(slides_out)
                 sys_p += (
                     "\n\n[LIVE DECK STATE — GROUND TRUTH]\n"
                     "Use ONLY this data. Do not invent objects/images.\n"

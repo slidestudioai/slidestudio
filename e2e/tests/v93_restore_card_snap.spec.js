@@ -26,6 +26,7 @@ test('restore card: the editor is ready behind it, «Ochish» puts the old deck 
 test('magnet: pulls to the edge once; dragged past it, it lets go until the mouse is released', async ({ page }) => {
   const errors = await openEditor(page);
   const r = await page.evaluate(() => {
+    canvas.getObjects().slice().forEach((x) => canvas.remove(x));   // v104: other objects are guides too — only the slide edges here
     const o = new fabric.Rect({ left: 5, top: 200, width: 100, height: 80, fill: '#f00' });
     canvas.add(o);
     ssSnap.reset();

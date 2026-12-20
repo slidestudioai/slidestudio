@@ -278,18 +278,52 @@
     }
     // v92: magnet to the slide edges and centre lines. Each line pulls only ONCE per drag: after the user drags the
     // object (or a corner / side while resizing) past it, it lets go until the mouse is released — before, it kept
-    // pulling the object back, so it could not be put a little past a line. Alt held = no magnet at all.
+    // pulling the object back, so it could not be put a little past a line.
+    // v104: the pull is ~6 SCREEN pixels (on a phone the slide is shown ~0.35x: 8 slide px were under 3 px of finger);
+    // other objects' edges and centres are lines too (Smart Guides); Alt / Ctrl / ⌘ held = no magnet at all;
+    // arrow / nudge moves never snap (they fire object:moving with ssNoSnap).
     const SNAP_PULL = Math.min(SNAP_MARGIN, 8);
-    let _snapDrag = { snapped: {}, released: {} };
-    function _snapReset() { _snapDrag = { snapped: {}, released: {} }; }
+    const SNAP_SCREEN_PX = 6;
+    let _snapDrag = { snapped: {}, released: {}, pull: 0, lines: null };
+    function _snapReset() { _snapDrag = { snapped: {}, released: {}, pull: 0, lines: null }; }
+    function _snapPull() {
+      if (_snapDrag.pull) return _snapDrag.pull;
+      let k = 1;
+      try { const r = canvas.upperCanvasEl.getBoundingClientRect(); k = r.width / (canvas.getWidth() || 960) || 1; } catch (e) {}
+      _snapDrag.pull = Math.max(3, Math.min(12, SNAP_SCREEN_PX / k));
+      return _snapDrag.pull;
+    }
+    function _snapNoMagnet(ev) { return !!(ev && (ev.altKey || ev.ctrlKey || ev.metaKey)); }
+    // lines of the slide + of the other objects (computed once per drag)
+    function _snapLines(target) {
+      if (_snapDrag.lines) return _snapDrag.lines;
+      const W = canvas.getWidth() || 960, H = canvas.getHeight() || 540;
+      const xs = [0, W / 2, W], ys = [0, H / 2, H];
+      try {
+        const own = new Set(target && target.type === 'activeSelection' ? target.getObjects() : [target]);
+        let n = 0;
+        canvas.getObjects().forEach(function (o) {
+          if (n >= 60 || own.has(o) || o.visible === false || o.excludeFromExport || o.isBg || o.ssGuide) return;
+          const r = o.getBoundingRect(true, true);
+          if (r.width >= W * 0.95 && r.height >= H * 0.95) return;          // background panels
+          if (r.width < 2 && r.height < 2) return;
+          n++;
+          xs.push(r.left, r.left + r.width / 2, r.left + r.width);
+          ys.push(r.top, r.top + r.height / 2, r.top + r.height);
+        });
+      } catch (e) {}
+      _snapDrag.lines = { x: xs, y: ys };
+      return _snapDrag.lines;
+    }
     function _snapPick(edges, lines, kind) {
       // edges: [{k, at}], lines: [..] -> nearest {k, d, line} within the pull that was not let go in this drag
+      const pull = _snapPull();
       let best = null;
       edges.forEach(function (ed) {
         lines.forEach(function (ln) {
-          const key = kind + ed.k + '@' + ln, d = ln - ed.at;
-          if (_snapDrag.snapped[key] && Math.abs(d) >= SNAP_PULL) _snapDrag.released[key] = true;   // pulled past it
-          if (_snapDrag.released[key] || Math.abs(d) >= SNAP_PULL) return;
+          const key = kind + ed.k + '@' + Math.round(ln * 10), d = ln - ed.at;
+          if (_snapDrag.snapped[key] && Math.abs(d) >= pull) _snapDrag.released[key] = true;   // pulled past it
+          if (_snapDrag.released[key] || Math.abs(d) >= pull) return;
           if (!best || Math.abs(d) < Math.abs(best.d)) best = { key: key, d: d, line: ln };
         });
       });
@@ -300,14 +334,12 @@
     function _hideGuide(g) { if (g.style.display !== 'none') g.style.display = 'none'; }
     function handleSnapping(target, ev) {
       if (!target) return;
-      if (ev && ev.altKey) { _hideGuide(guideV); _hideGuide(guideH); return; }
-      const W = canvas.getWidth() || 960, H = canvas.getHeight() || 540;
+      if (_snapNoMagnet(ev) || (window.ssTouchHeld && window.ssTouchHeld())) { _hideGuide(guideV); _hideGuide(guideH); return; }
       target.setCoords();
       const br = target.getBoundingRect(true);
-      const bx = _snapPick([{ k: 'l', at: br.left }, { k: 'c', at: br.left + br.width / 2 }, { k: 'r', at: br.left + br.width }],
-                           [0, W / 2, W], 'mx');
-      const by = _snapPick([{ k: 't', at: br.top }, { k: 'c', at: br.top + br.height / 2 }, { k: 'b', at: br.top + br.height }],
-                           [0, H / 2, H], 'my');
+      const L = _snapLines(target);
+      const bx = _snapPick([{ k: 'l', at: br.left }, { k: 'c', at: br.left + br.width / 2 }, { k: 'r', at: br.left + br.width }], L.x, 'mx');
+      const by = _snapPick([{ k: 't', at: br.top }, { k: 'c', at: br.top + br.height / 2 }, { k: 'b', at: br.top + br.height }], L.y, 'my');
       if (bx) { target.set({ left: (target.left || 0) + bx.d }); _snapDrag.snapped[bx.key] = true; _showGuide(guideV, 'left', bx.line); } else _hideGuide(guideV);
       if (by) { target.set({ top: (target.top || 0) + by.d }); _snapDrag.snapped[by.key] = true; _showGuide(guideH, 'top', by.line); } else _hideGuide(guideH);
       if (bx || by) target.setCoords();
@@ -316,10 +348,11 @@
       const t = e && e.target, tr = e && e.transform;
       guideV.style.display = 'none';
       guideH.style.display = 'none';
-      if (!t || !tr || (e.e && e.e.altKey) || t.type === 'activeSelection') return;
+      if (!t || !tr || _snapNoMagnet(e.e) || t.type === 'activeSelection') return;
       if ((((t.angle || 0) % 360) + 360) % 360 > 0.01) return;          // rotated: its sides are not on these lines
       const corner = String(tr.corner || '');
       if (!corner || corner === 'mtr') return;
+      if (t.type === 'textbox' && corner.length === 2 && !/^m[lrtb]$/.test(corner)) return;   // v104: a text corner scales the letters
       const W = canvas.getWidth() || 960, H = canvas.getHeight() || 540;
       t.setCoords();
       const br = t.getBoundingRect(true);
@@ -351,7 +384,7 @@
       if (useX && sx) { _snapDrag.snapped[sx.key] = true; _showGuide(guideV, 'left', sx.line); }
       if (useY && sy) { _snapDrag.snapped[sy.key] = true; _showGuide(guideH, 'top', sy.line); }
     }
-    window.ssSnap = { move: handleSnapping, scale: handleScaleSnap, reset: _snapReset, pull: SNAP_PULL };
+    window.ssSnap = { move: handleSnapping, scale: handleScaleSnap, reset: _snapReset, pull: SNAP_PULL, pullNow: _snapPull };
     const ANGLE_SNAP_STEP = 45;
     const ANGLE_SNAP_THRESHOLD = 6;
     function handleRotationSnap(target) {
@@ -374,7 +407,8 @@
       if (_eventListenersBound) return;
       canvas.on('mouse:down', _snapReset);
       canvas.on('object:moving', (e) => {
-        handleSnapping(e.target, e.e);
+        if (e.ssNoSnap) { _hideGuide(guideV); _hideGuide(guideH); }   // v104: arrow keys / phone nudge: exact steps, no magnet
+        else handleSnapping(e.target, e.e);
         try { GifOverlay.updateObject(e.target); } catch (err) {}
       });
       canvas.on('object:rotating', (e) => {

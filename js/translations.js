@@ -571,6 +571,12 @@ window.SS_I18N = {
     "O'rtaga": ["По центру", "Center"],
     "Kichikroq": ["Меньше", "Smaller"],
     "Kattaroq": ["Больше", "Bigger"],
+    /* ---------- v104: telefon paneli — asosiy amallar + «Ko'proq» ---------- */
+    "Tahrir": ["Текст", "Edit"],
+    "Hajm": ["Размер", "Size"],
+    "O'chir": ["Удалить", "Delete"],
+    "Ko'proq": ["Ещё", "More"],
+    "Qatlam": ["Слой", "Layer"],
     /* ---------- v102: telefon asboblar paneli ---------- */
     "Qiya": ["Курсив", "Italic"],
     "Tekislash": ["Выравнивание", "Align"],

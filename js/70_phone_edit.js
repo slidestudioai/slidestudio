@@ -45,6 +45,13 @@
       'display:none;padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px));font:12px/1.2 system-ui,sans-serif}' +
       '#ssPhoneBar.on{display:block}' +
       '#ssPhoneBar .pb-row{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}' +
+      // v104: the primary row fits the screen — every main action is one thumb tap, no sideways scrolling
+      '#ssPhoneBar .pb-row>button{flex:1 1 0;min-width:0;max-width:76px;padding:0 1px;font-size:10.5px;white-space:nowrap}' +
+      '#ssPhoneBar .pb-row>button span:not(.material-symbols-outlined){overflow:hidden;text-overflow:ellipsis;max-width:100%}' +
+      '#ssPhoneSub .tl{flex:0 0 auto;min-width:52px;height:46px;border:1px solid #e5e7eb;border-radius:12px;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:10.5px;padding:0 6px;color:#1f2937}' +
+      '#ssPhoneSub .tl.on{background:#eef2ff;color:#4338ca;border-color:#c7d2fe}#ssPhoneSub .tl.danger{color:#dc2626}' +
+      '#ssPhoneSub .tl .material-symbols-outlined{font-size:20px}' +
+      '#ssPhoneSub .pb-size{flex:0 0 auto;min-width:40px;text-align:center;font-weight:600;align-self:center;font-size:15px}' +
       '#ssPhoneBar .pb-row::-webkit-scrollbar{display:none}' +
       '#ssPhoneBar button{flex:0 0 auto;min-width:54px;height:52px;border:0;background:transparent;border-radius:12px;color:#1f2937;' +
       'display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:inherit;padding:0 6px}' +
@@ -71,7 +78,11 @@
   }
 
   function btn(icon, label, fn, cls) {
-    return '<button type="button" class="' + (cls || '') + '" data-fn="' + fn + '"><span class="material-symbols-outlined">' + icon + '</span>' + label + '</button>';
+    return '<button type="button" class="' + (cls || '') + '" data-fn="' + fn + '"><span class="material-symbols-outlined">' + icon + '</span><span>' + label + '</span></button>';
+  }
+  // a tool inside the sub-row (secondary actions)
+  function tool(icon, label, fn, cls) {
+    return '<button type="button" class="tl ' + (cls || '') + '" data-fn="' + fn + '"><span class="material-symbols-outlined">' + icon + '</span>' + label + '</button>';
   }
 
   function ensureBar() {
@@ -102,7 +113,7 @@
       stopRep();
       var a = b.dataset.nudge, n = 0;
       nudge(a, 1);
-      rep = { t: setTimeout(function () { rep.i = setInterval(function () { n++; nudge(a, n > 12 ? 4 : 2); }, 60); }, 350) };
+      rep = { t: setTimeout(function () { rep.i = setInterval(function () { n++; nudge(a, n > 10 ? 5 : 1); }, 60); }, 350) };
     });
     ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) { bar.addEventListener(ev, stopRep); });
     document.body.appendChild(bar);
@@ -131,6 +142,13 @@
       h = nd('l', 'arrow_back', '←') + nd('u', 'arrow_upward', '↑') + nd('d', 'arrow_downward', '↓') + nd('r', 'arrow_forward', '→') +
         nd('s', 'remove', T('Kichikroq')) + nd('b', 'add', T('Kattaroq')) +
         '<button type="button" class="nd" data-fn="center" aria-label="' + T("O'rtaga") + '"><span class="material-symbols-outlined">align_horizontal_center</span></button>';
+    } else if (kind === 'size') {
+      h = tool('text_decrease', T('Kichikroq'), 'smaller') + '<span class="pb-size"></span>' + tool('text_increase', T('Kattaroq'), 'bigger');
+    } else if (kind === 'more') {
+      var o = active();
+      if (isText(o)) h += tool('format_bold', T('Qalin'), 'bold') + tool('format_italic', T('Qiya'), 'italic') + tool('format_align_left', T('Tekislash'), 'align');
+      h += tool('flip_to_front', T('Oldinga'), 'front') + tool('flip_to_back', T('Orqaga'), 'back') +
+        tool('align_horizontal_center', T("O'rtaga"), 'center') + tool('zoom_in', T('Yaqinlash'), 'zoom') + tool('check', T('Tayyor'), 'done');
     } else if (kind === 'font') {
       h = FONTS.map(function (f) { return '<button type="button" class="ft" data-font="' + f + '" style="font-family:\'' + f + '\'">' + f + '</button>'; }).join('');
     }
@@ -156,10 +174,12 @@
   function nudge(a, k) {
     var o = active(), c = cv();
     if (!o || o.lockMovementX) return;
-    var step = 3 * (k || 1);
-    if (a === 'l') o.left -= step; else if (a === 'r') o.left += step;
-    else if (a === 'u') o.top -= step; else if (a === 'd') o.top += step;
-    else if (a === 's' || a === 'b') {
+    var step = k || 1;                                   // v104: 1 slide px per tap (hold: 1, then 5)
+    if (a === 'l' || a === 'r' || a === 'u' || a === 'd') {
+      var dx = a === 'l' ? -step : a === 'r' ? step : 0, dy = a === 'u' ? -step : a === 'd' ? step : 0;
+      if (window.ssNudge) { window.ssNudge(dx, dy); return; }
+      o.left += dx; o.top += dy;
+    } else if (a === 's' || a === 'b') {
       var up = a === 'b';
       if (isText(o)) { try { changeFontSize(up ? 1 : -1); } catch (e) {} paint(); return; }
       var ctr = o.getCenterPoint(), f = up ? 1.03 : 1 / 1.03;
@@ -170,7 +190,7 @@
     }
     o.setCoords();
     c.requestRenderAll();
-    try { c.fire('object:moving', { target: o }); } catch (e) {}
+    try { c.fire('object:moving', { target: o, ssNoSnap: true }); } catch (e) {}
   }
   // tanlangan elementga yaqinlashish (kichik varoqda ham katta ko'rinsin); qayta bosilsa — butun varoq
   function zoomTo(o) {
@@ -214,6 +234,8 @@
       case 'font': openSub('font'); break;
       case 'move': openSub('move'); paint(); break;
       case 'zoom': closeSub(); zoomTo(o); break;
+      case 'size': openSub('size'); paint(); break;
+      case 'more': openSub('more'); paint(); break;
       case 'center':
         var sz = (c.getWidth() / (c.getZoom ? c.getZoom() || 1 : 1));
         var ct = o.getCenterPoint(); ct.x = sz / 2;
@@ -245,32 +267,26 @@
     var it = bar.querySelector('[data-fn="italic"]');
     if (it) it.classList.toggle('on', isText(o) && o.fontStyle === 'italic');
     var al = bar.querySelector('[data-fn="align"] .material-symbols-outlined');
-    var mv = bar.querySelector('[data-fn="move"]');
-    if (mv) mv.classList.toggle('on', subKind === 'move');
+    ['move', 'size', 'more', 'font', 'color'].forEach(function (k) {
+      var x = bar.querySelector('.pb-row [data-fn="' + k + '"]');
+      if (x) x.classList.toggle('on', subKind === k);
+    });
     var zm = bar.querySelector('[data-fn="zoom"] .material-symbols-outlined');
     if (zm) zm.textContent = (window.getCanvasZoom && getCanvasZoom() > 1.05) ? 'zoom_out' : 'zoom_in';
     if (al && isText(o)) al.textContent = 'format_align_' + ({ left: 'left', center: 'center', right: 'right' }[o.textAlign] || 'left');
   }
 
+  // v104: the bottom bar = the most used actions first, always on screen (thumb zone); the rest under «Ko'proq»
   function build(o) {
     var row = ensureBar().querySelector('.pb-row');
-    var h = '';
-    var pos = btn('open_with', T('Joylash'), 'move') + btn('zoom_in', T('Yaqinlash'), 'zoom');
-    var common = btn('content_copy', T('Nusxa'), 'dup') + btn('flip_to_front', T('Oldinga'), 'front') + btn('flip_to_back', T('Orqaga'), 'back') +
-      btn('delete', T("O'chirish"), 'del', 'danger') + btn('check', T('Tayyor'), 'done', 'done');
-    if (isButton(o)) {
-      h = btn('tune', T('Sozlash'), 'settings') + pos + common;
-    } else if (isText(o)) {
-      h = btn('edit', T('Tahrirlash'), 'edit') + pos + btn('text_decrease', 'A−', 'smaller') + '<span class="pb-size"></span>' + btn('text_increase', 'A+', 'bigger') +
-        btn('palette', T('Rang'), 'color') + btn('format_bold', T('Qalin'), 'bold') + btn('format_italic', T('Qiya'), 'italic') +
-        btn('format_align_left', T('Tekislash'), 'align') + btn('font_download', T('Shrift'), 'font') + common;
-    } else if (isMediaObj(o)) {
-      h = btn('tune', T('Sozlash'), 'settings') + pos + btn('crop', T('Kesish'), 'crop') + common;
-    } else if (o.type === 'activeSelection' || o.type === 'group') {
-      h = pos + common;
-    } else {
-      h = btn('palette', T('Rang'), 'color') + pos + btn('tune', T('Sozlash'), 'settings') + common;
-    }
+    var mv = btn('open_with', T('Joylash'), 'move');
+    var tail = btn('content_copy', T('Nusxa'), 'dup') + btn('delete', T("O'chir"), 'del', 'danger') + btn('more_horiz', T("Ko'proq"), 'more');
+    var h;
+    if (isButton(o)) h = btn('tune', T('Sozlash'), 'settings') + mv + tail;
+    else if (isText(o)) h = btn('edit', T('Tahrir'), 'edit') + mv + btn('font_download', T('Shrift'), 'font') + btn('format_size', T('Hajm'), 'size') + btn('palette', T('Rang'), 'color') + tail;
+    else if (isMediaObj(o)) h = btn('tune', T('Sozlash'), 'settings') + mv + btn('crop', T('Kesish'), 'crop') + tail;
+    else if (o.type === 'activeSelection' || o.type === 'group') h = mv + tail;
+    else h = btn('palette', T('Rang'), 'color') + mv + btn('tune', T('Sozlash'), 'settings') + tail;
     row.innerHTML = h;
     row.scrollLeft = 0;
     paint();
