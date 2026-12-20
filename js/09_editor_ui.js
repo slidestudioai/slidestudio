@@ -276,21 +276,25 @@
         else if (e.deltaY < 0) prevPresentationSlide();
       }, { passive: false });
     }
-    // v92: magnet to the slide edges and centre lines. Each line pulls only ONCE per drag: after the user drags the
-    // object (or a corner / side while resizing) past it, it lets go until the mouse is released — before, it kept
-    // pulling the object back, so it could not be put a little past a line.
-    // v104: the pull is ~6 SCREEN pixels (on a phone the slide is shown ~0.35x: 8 slide px were under 3 px of finger);
-    // other objects' edges and centres are lines too (Smart Guides); Alt / Ctrl / ⌘ held = no magnet at all;
-    // arrow / nudge moves never snap (they fire object:moving with ssNoSnap).
+    // v92/v104/v105: magnet to the slide edges and centre lines AND to the other objects' edges / centres (Smart Guides).
+    // v105: classic behaviour (Canva / Figma): the object sticks to a line only while the pointer is within ~6 screen px
+    // of it (8 px on a touch screen); move further and it follows the pointer again; come back and it snaps again
+    // (v92 let a line go for the whole drag once passed — coming back to the centre did nothing). Alt / Ctrl / ⌘ = no
+    // magnet; arrow keys and the phone nudge never snap (ssNoSnap). The guide lines are drawn at the same thickness on
+    // screen whatever the zoom (on a phone the slide is shown ~0.35x and a 1 px line was invisible).
     const SNAP_PULL = Math.min(SNAP_MARGIN, 8);
-    const SNAP_SCREEN_PX = 6;
-    let _snapDrag = { snapped: {}, released: {}, pull: 0, lines: null };
-    function _snapReset() { _snapDrag = { snapped: {}, released: {}, pull: 0, lines: null }; }
+    let _snapDrag = { pull: 0, lines: null, k: 1 };
+    function _snapReset() { _snapDrag = { pull: 0, lines: null, k: 1 }; }
     function _snapPull() {
       if (_snapDrag.pull) return _snapDrag.pull;
       let k = 1;
       try { const r = canvas.upperCanvasEl.getBoundingClientRect(); k = r.width / (canvas.getWidth() || 960) || 1; } catch (e) {}
-      _snapDrag.pull = Math.max(3, Math.min(12, SNAP_SCREEN_PX / k));
+      const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+      _snapDrag.k = k;
+      _snapDrag.pull = Math.max(2, Math.min(24, (coarse ? 8 : 6) / k));
+      const t = Math.max(1, 1.5 / k) + 'px';                         // ~1.5 px on the screen
+      if (guideV.style.width !== t) guideV.style.width = t;
+      if (guideH.style.height !== t) guideH.style.height = t;
       return _snapDrag.pull;
     }
     function _snapNoMagnet(ev) { return !!(ev && (ev.altKey || ev.ctrlKey || ev.metaKey)); }
@@ -298,33 +302,34 @@
     function _snapLines(target) {
       if (_snapDrag.lines) return _snapDrag.lines;
       const W = canvas.getWidth() || 960, H = canvas.getHeight() || 540;
-      const xs = [0, W / 2, W], ys = [0, H / 2, H];
+      const xs = [{ v: W / 2, p: 2 }, { v: 0, p: 1 }, { v: W, p: 1 }], ys = [{ v: H / 2, p: 2 }, { v: 0, p: 1 }, { v: H, p: 1 }];
       try {
         const own = new Set(target && target.type === 'activeSelection' ? target.getObjects() : [target]);
         let n = 0;
         canvas.getObjects().forEach(function (o) {
-          if (n >= 60 || own.has(o) || o.visible === false || o.excludeFromExport || o.isBg || o.ssGuide) return;
+          if (n >= 60 || own.has(o) || o.visible === false || o.excludeFromExport || o.isBg || o.ssGuide || o.ssRole === 'bgdecor') return;
           const r = o.getBoundingRect(true, true);
           if (r.width >= W * 0.95 && r.height >= H * 0.95) return;          // background panels
           if (r.width < 2 && r.height < 2) return;
           n++;
-          xs.push(r.left, r.left + r.width / 2, r.left + r.width);
-          ys.push(r.top, r.top + r.height / 2, r.top + r.height);
+          xs.push({ v: r.left, p: 0 }, { v: r.left + r.width / 2, p: 0 }, { v: r.left + r.width, p: 0 });
+          ys.push({ v: r.top, p: 0 }, { v: r.top + r.height / 2, p: 0 }, { v: r.top + r.height, p: 0 });
         });
       } catch (e) {}
       _snapDrag.lines = { x: xs, y: ys };
       return _snapDrag.lines;
     }
-    function _snapPick(edges, lines, kind) {
-      // edges: [{k, at}], lines: [..] -> nearest {k, d, line} within the pull that was not let go in this drag
+    function _snapPick(edges, lines) {
+      // edges: [{k, at}], lines: [{v, p}] -> nearest {d, line} within the pull; the slide centre wins a near tie
       const pull = _snapPull();
       let best = null;
       edges.forEach(function (ed) {
         lines.forEach(function (ln) {
-          const key = kind + ed.k + '@' + Math.round(ln * 10), d = ln - ed.at;
-          if (_snapDrag.snapped[key] && Math.abs(d) >= pull) _snapDrag.released[key] = true;   // pulled past it
-          if (_snapDrag.released[key] || Math.abs(d) >= pull) return;
-          if (!best || Math.abs(d) < Math.abs(best.d)) best = { key: key, d: d, line: ln };
+          const v = typeof ln === 'number' ? ln : ln.v, p = typeof ln === 'number' ? 0 : ln.p;
+          const d = v - ed.at, ad = Math.abs(d);
+          if (ad >= pull) return;
+          const score = ad - p * 0.75;                                      // slide centre / edges are preferred
+          if (!best || score < best.score) best = { d: d, line: v, score: score };
         });
       });
       return best;
@@ -338,10 +343,11 @@
       target.setCoords();
       const br = target.getBoundingRect(true);
       const L = _snapLines(target);
-      const bx = _snapPick([{ k: 'l', at: br.left }, { k: 'c', at: br.left + br.width / 2 }, { k: 'r', at: br.left + br.width }], L.x, 'mx');
-      const by = _snapPick([{ k: 't', at: br.top }, { k: 'c', at: br.top + br.height / 2 }, { k: 'b', at: br.top + br.height }], L.y, 'my');
-      if (bx) { target.set({ left: (target.left || 0) + bx.d }); _snapDrag.snapped[bx.key] = true; _showGuide(guideV, 'left', bx.line); } else _hideGuide(guideV);
-      if (by) { target.set({ top: (target.top || 0) + by.d }); _snapDrag.snapped[by.key] = true; _showGuide(guideH, 'top', by.line); } else _hideGuide(guideH);
+      const bx = _snapPick([{ k: 'l', at: br.left }, { k: 'c', at: br.left + br.width / 2 }, { k: 'r', at: br.left + br.width }], L.x);
+      const by = _snapPick([{ k: 't', at: br.top }, { k: 'c', at: br.top + br.height / 2 }, { k: 'b', at: br.top + br.height }], L.y);
+      const half = (parseFloat(guideV.style.width) || 1) / 2;
+      if (bx) { target.set({ left: (target.left || 0) + bx.d }); _showGuide(guideV, 'left', bx.line - half); } else _hideGuide(guideV);
+      if (by) { target.set({ top: (target.top || 0) + by.d }); _showGuide(guideH, 'top', by.line - half); } else _hideGuide(guideH);
       if (bx || by) target.setCoords();
     }
     function handleScaleSnap(e) {
@@ -358,8 +364,9 @@
       const br = t.getBoundingRect(true);
       if (br.width < 4 || br.height < 4) return;
       const L = /l/.test(corner), R = /r/.test(corner), T = /t/.test(corner), B = /b/.test(corner);
-      const sx = L || R ? _snapPick([{ k: L ? 'l' : 'r', at: L ? br.left : br.left + br.width }], [0, W / 2, W], 'sx') : null;
-      const sy = T || B ? _snapPick([{ k: T ? 't' : 'b', at: T ? br.top : br.top + br.height }], [0, H / 2, H], 'sy') : null;
+      const SL = _snapLines(t);
+      const sx = L || R ? _snapPick([{ k: L ? 'l' : 'r', at: L ? br.left : br.left + br.width }], SL.x) : null;
+      const sy = T || B ? _snapPick([{ k: T ? 't' : 'b', at: T ? br.top : br.top + br.height }], SL.y) : null;
       if (!sx && !sy) return;
       const rx = sx ? (br.width + (L ? -sx.d : sx.d)) / br.width : 1;
       const ry = sy ? (br.height + (T ? -sy.d : sy.d)) / br.height : 1;
@@ -381,8 +388,8 @@
       }
       t.setPositionByOrigin(anchor, ox, oy);
       t.setCoords();
-      if (useX && sx) { _snapDrag.snapped[sx.key] = true; _showGuide(guideV, 'left', sx.line); }
-      if (useY && sy) { _snapDrag.snapped[sy.key] = true; _showGuide(guideH, 'top', sy.line); }
+      if (useX && sx) _showGuide(guideV, 'left', sx.line);
+      if (useY && sy) _showGuide(guideH, 'top', sy.line);
     }
     window.ssSnap = { move: handleSnapping, scale: handleScaleSnap, reset: _snapReset, pull: SNAP_PULL, pullNow: _snapPull };
     const ANGLE_SNAP_STEP = 45;

@@ -167,10 +167,22 @@
       if (hug(o)) canvas.requestRenderAll();
     }
     canvas.on('text:changed', onText);
+    // v105: after editing the frame hugs the text again — also a little later (the phone keyboard closes, a font
+    // finishes loading and the text is measured again); before, it could stay as wide as while typing
     canvas.on('text:editing:exited', function (e) {
       var o = e && e.target;
-      setTimeout(function () { if (hug(o)) canvas.requestRenderAll(); }, 0);
+      [0, 250, 900].forEach(function (ms) { setTimeout(function () { if (hug(o)) canvas.requestRenderAll(); }, ms); });
     });
+    canvas.on('mouse:up', function () {
+      var o = canvas.getActiveObject && canvas.getActiveObject();
+      if (isTB(o) && !o.isEditing && !canvas._currentTransform) setTimeout(function () { if (hug(o)) canvas.requestRenderAll(); }, 60);
+    });
+    try {
+      if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', function () {
+        var o = canvas.getActiveObject && canvas.getActiveObject();
+        if (isTB(o) && !o.isEditing) { o.initDimensions(); if (hug(o)) canvas.requestRenderAll(); }
+      });
+    } catch (e) {}
     // foydalanuvchi ramkani o'zi cho'zsa (v104: balandlik 17_ux_fix da matnga tenglanadi; bu yerda faqat en tanlovi saqlanadi)
     canvas.on('object:scaling', function (e) {
       var o = e && e.target; if (!isTB(o)) return;

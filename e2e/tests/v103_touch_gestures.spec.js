@@ -108,5 +108,6 @@ test('header buttons take a tap after canvas touches were cancelled', async ({ p
   await t.tap(b, 5);
   expect(await page.evaluate(() => window.__hdr)).toBe(1);
   // the ribbon toggle (a second, desktop toolbar) is not shown on a phone
-  await expect(page.locator('#btn-ribbon-toggle')).toBeHidden();
+  await expect(page.locator('.btn-ribbon-toggle')).toBeHidden();
+  await expect(page.locator('#ribbonToolbar')).toBeHidden();
 });

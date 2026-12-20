@@ -577,6 +577,7 @@ window.SS_I18N = {
     "O'chir": ["Удалить", "Delete"],
     "Ko'proq": ["Ещё", "More"],
     "Qatlam": ["Слой", "Layer"],
+    "Fon rasmi": ["Фоновое фото", "Background photo"],
     /* ---------- v102: telefon asboblar paneli ---------- */
     "Qiya": ["Курсив", "Italic"],
     "Tekislash": ["Выравнивание", "Align"],

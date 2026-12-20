@@ -127,7 +127,14 @@ def save(uid: str, deck: Any, saved_ms: Any = None) -> Dict[str, Any]:
     except (TypeError, ValueError):
         ms = 0
     now_ms = int(time.time() * 1000)
-    ms = min(ms, now_ms) if ms > 0 else now_ms               # a wrong device clock cannot push a draft into the future
+    if ms <= 0:
+        ms = now_ms
+    elif ms > now_ms:
+        # a wrong device clock cannot push a draft into the future. v105: the last 3 digits are the browser's own tag
+        # (it recognises its own saves by them) — they are kept, only the seconds are corrected
+        ms = (now_ms // 1000) * 1000 + ms % 1000
+        if ms > now_ms:
+            ms -= 1000
     sb = _sb()
     if not sb:
         raise DraftError("Server bazasi ulanmagan (Supabase).", 503)

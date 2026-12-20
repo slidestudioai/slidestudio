@@ -54,6 +54,14 @@ def test_future_clock_is_clamped(user, client):
     assert _save(client, "t1", saved_at=far).json()["saved_at"] <= int(datetime.now(timezone.utc).timestamp() * 1000)
 
 
+def test_clamped_time_keeps_the_device_tag(user, client):
+    # v105: the last 3 digits of saved_at name the browser that saved it; a clock that runs ahead must not lose them,
+    # or the browser's own save looks like «a newer deck from another device»
+    far = int((datetime.now(timezone.utc) + timedelta(minutes=5)).timestamp() * 1000) // 1000 * 1000 + 417
+    got = _save(client, "t1", saved_at=far).json()["saved_at"]
+    assert got % 1000 == 417 and got <= int(datetime.now(timezone.utc).timestamp() * 1000)
+
+
 def test_older_than_3_days_is_not_returned_and_is_deleted(user, client):
     _save(client, "t1")
     old = (datetime.now(timezone.utc) - timedelta(days=3, minutes=1)).isoformat()

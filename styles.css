@@ -216,7 +216,7 @@
 
     .canvas-card { box-shadow: 0 4px 20px rgba(0,0,0,0.12); background: #ffffff; position: relative; border-radius: 6px; transform-origin: top left; transition: transform 0.15s ease-out; flex-shrink: 0; width: 960px; height: 540px; overflow: hidden; }
     .canvas-card canvas, #mainCanvas { image-rendering: auto; image-rendering: high-quality; }
-    .guide { position: absolute; pointer-events: none; z-index: 20; display: none; background: #0b57d0; }
+    .guide { position: absolute; pointer-events: none; z-index: 20; display: none; background: #ec4899; box-shadow: 0 0 0 0.5px rgba(255,255,255,.6); }
     .guide-v { top: 0; bottom: 0; width: 1px; left: 50%; }
     .guide-h { left: 0; right: 0; height: 1px; top: 50%; }
     .pending-images-bar { display: none; gap: 8px; padding: 6px 14px; background: linear-gradient(90deg, #eef2ff 0%, #f5f3ff 100%); border-bottom: 1px solid #c7d2fe; overflow-x: auto !important; overflow-y: hidden; flex-wrap: nowrap; flex-shrink: 0; align-items: center; max-height: 90px; scrollbar-width: thin; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; min-width: 0; width: 100%; max-width: 100%; }

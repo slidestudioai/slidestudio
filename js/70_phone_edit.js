@@ -69,9 +69,15 @@
       'body.ss-phone-sel .bottom-controls-wrapper,body.ss-phone-sel .bottom-controls-wrapper *{visibility:hidden!important;pointer-events:none!important}' +
       '#canvasWrapper{transition:transform .18s ease}' +
       // the signed-in header (balance chip) was wider than a phone: «Izohlar» and «Do'st taklif» went off the screen
-      '@media (max-width:430px){#btnFeedback{display:none!important}#ssLangBtn .material-symbols-outlined{display:none}}' +
-      '@media (max-width:350px){#btnReferral{display:none!important}}' +
-      '.ss-phone-menu{display:none}@media (max-width:430px){.ss-phone-menu{display:flex}}' +
+      '@media (max-width:430px){#ssLangBtn .material-symbols-outlined{display:none}}' +
+      // v105: header buttons that do not fit are hidden by fitHeader() (by priority, from the real widths), and ONLY
+      // those appear in the slide menu (☰) — before, «Do'st taklif» was in the header AND in the menu on most phones
+      '#btnReferral.ss-hdr-off,#btnFeedback.ss-hdr-off,.header-actions>.ss-hdr-off,.ss-hdr-off{display:none!important}.ss-phone-menu{display:none}.ss-phone-menu.on{display:flex}' +
+      // v105: on a phone the desktop ribbon (header «tune» button) only repeated the bottom toolbar (font, size, B/I/U,
+      // align, layers…). It is gone; its few unique tools (shapes, table, chart, transition, background picture) are
+      // in the tool row instead. The dark backdrop of the slide menu covers the WHOLE screen (header too).
+      '@media (max-width:820px) and (pointer:coarse){.header-actions>.btn-ribbon-toggle,.btn-ribbon-toggle,#ribbonToolbar{display:none!important}' +
+      '#mobileActionBar .ss-mab-dup{display:none!important}.sidebar-overlay{z-index:9990!important}}' +
       '@media (max-width:820px){.media-edit-bar{left:0!important;right:0!important;bottom:0!important;width:auto!important;max-height:46vh;overflow:auto;' +
       'border-radius:16px 16px 0 0!important;padding-bottom:calc(12px + env(safe-area-inset-bottom,0px))!important}}';
     document.head.appendChild(st);
@@ -340,21 +346,75 @@
   }
 
   // «Izohlar» and «Do'st taklif» inside the slide menu (☰) on narrow phones, where the header has no room for them
+  // v105: the header fits ANY phone width by itself: the least important buttons are hidden one by one until nothing
+  // sticks out; each hidden one is offered in the slide menu instead
+  var HIDE_ORDER = ['btnFeedback', 'btnReferral'];
+  function fitHeader() {
+    var hdr = document.querySelector('.top-header');
+    if (!hdr) return;
+    HIDE_ORDER.forEach(function (id) { var b = document.getElementById(id); if (b) b.classList.remove('ss-hdr-off'); });
+    var over = function () {
+      var W = window.innerWidth;
+      if (hdr.scrollWidth > hdr.clientWidth + 1) return true;
+      return [].some.call(hdr.querySelectorAll('button, .header-actions > *'), function (e) {
+        var r = e.getBoundingClientRect(); return r.width > 0 && r.right > W + 1;
+      });
+    };
+    for (var i = 0; i < HIDE_ORDER.length && over(); i++) {
+      var b = document.getElementById(HIDE_ORDER[i]); if (b) b.classList.add('ss-hdr-off');
+    }
+    var sb = document.getElementById('sidebar');
+    if (sb) [].forEach.call(sb.querySelectorAll('.ss-phone-menu'), function (m) {
+      var b = document.getElementById(m.dataset.for);
+      var shown = !!b && !b.classList.contains('ss-hdr-off') && getComputedStyle(b).display !== 'none' && b.getBoundingClientRect().width > 0;
+      m.classList.toggle('on', !!b && !shown);
+    });
+  }
+  window.ssFitHeader = fitHeader;
+  var fitT = null;
+  function fitSoon() { clearTimeout(fitT); fitT = setTimeout(fitHeader, 120); }
+
+  // the ribbon's unique tools in the phone tool row (after «Krossvord»)
+  function toolRow() {
+    var bar = document.getElementById('mobileActionBar');
+    if (!bar || bar.querySelector('.ss-mab-x')) return;
+    var after = [].filter.call(bar.querySelectorAll('.mab-btn'), function (b) { return /openCrosswordDialog/.test(b.getAttribute('onclick') || ''); })[0];
+    var items = [
+      ['category', T('Shakllar'), function (e) { try { toggleShapesMenu(e); } catch (er) {} }],
+      ['table_chart', T('Jadval'), function () { try { ssInsertTable(); } catch (er) {} }],
+      ['bar_chart', T('Grafik'), function () { try { ssInsertChart(); } catch (er) {} }],
+      ['transition_slide', T("O'tish"), function (e) { try { ssToggleTrPanel(e); } catch (er) {} }],
+      ['wallpaper', T('Fon rasmi'), function () { try { triggerBackgroundImageUpload(); } catch (er) {} }]
+    ];
+    var ref = after ? after.nextSibling : null;
+    items.forEach(function (it) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'mab-btn ss-mab-x';
+      b.innerHTML = '<span class="material-symbols-outlined">' + it[0] + '</span> ' + it[1];
+      b.addEventListener('click', it[2]);
+      bar.insertBefore(b, ref);
+    });
+    // «O'chirish» in the row repeats the selected object's toolbar
+    [].forEach.call(bar.querySelectorAll('.mab-btn'), function (b) { if (/deleteSelected/.test(b.getAttribute('onclick') || '')) b.classList.add('ss-mab-dup'); });
+  }
+
   function menuEntries() {
     var sb = document.getElementById('sidebar');
     if (!sb || sb.querySelector('.ss-phone-menu')) return;
     var dock = sb.querySelector('.ss-clear-dock');
     if (!dock) return;
-    var mk = function (icon, label, fn) {
+    var mk = function (icon, label, fn, forId) {
       var d = document.createElement('div');
       d.className = 'btn-reset-canvas ss-phone-menu';
+      d.dataset.for = forId;
       d.style.cssText = 'color:#374151;border-color:#e5e7eb;margin-bottom:6px';
       d.innerHTML = '<span class="material-symbols-outlined">' + icon + '</span> ' + label;
       d.onclick = function (e) { e.stopPropagation(); try { fn(); } catch (er) {} };
       return d;
     };
-    dock.insertBefore(mk('card_giftcard', "Do'st taklif qiling (+15 varaq)", function () { Referral.open(); }), dock.firstChild);
-    dock.insertBefore(mk('forum', 'Izohlar', function () { Feedback.open(); }), dock.firstChild);
+    dock.insertBefore(mk('card_giftcard', "Do'st taklif qiling (+15 varaq)", function () { Referral.open(); }, 'btnReferral'), dock.firstChild);
+    dock.insertBefore(mk('forum', 'Izohlar', function () { Feedback.open(); }, 'btnFeedback'), dock.firstChild);
+    fitHeader();
   }
 
   function init() {
@@ -371,6 +431,20 @@
     // kichik elementni barmoq bilan tanlash osonroq bo'lsin (tegish chegarasi kengroq)
     try { if (isPhone()) c.targetFindTolerance = Math.max(c.targetFindTolerance || 0, 8); } catch (e) {}
     menuEntries();
+    toolRow();
+    fitSoon();
+    window.addEventListener('resize', fitSoon);
+    window.addEventListener('orientationchange', fitSoon);
+    try { var hdr = document.querySelector('.top-header'); if (hdr && window.MutationObserver) new MutationObserver(fitSoon).observe(hdr, { childList: true, subtree: true }); } catch (e) {}
+    // sign-in / sign-out (body class) and the balance chip growing change the widths without adding nodes
+    try { if (window.MutationObserver) new MutationObserver(fitSoon).observe(document.body, { attributes: true, attributeFilter: ['class'] }); } catch (e) {}
+    try {
+      if (window.ResizeObserver) {
+        var ro = new ResizeObserver(fitSoon), act = document.querySelector('.top-header .header-actions') || document.querySelector('.top-header');
+        if (act) [].forEach.call(act.children, function (c) { if (c.id !== 'btnFeedback' && c.id !== 'btnReferral') ro.observe(c); });
+      }
+    } catch (e) {}
+    setTimeout(fitHeader, 1500); setTimeout(fitHeader, 4000);   // the balance chip / login button appear later
     var sb = document.getElementById('sidebar');
     if (sb && window.MutationObserver) new MutationObserver(menuEntries).observe(sb, { childList: true });
   }
