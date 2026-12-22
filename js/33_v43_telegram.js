@@ -120,7 +120,11 @@
   }
 
   function openAiSidebar() {
-    try { var s = document.getElementById('aiSidebar'); if (s && !s.classList.contains('open')) s.classList.add('open'); } catch (e) {}
+    window.__ssAiWantOpen = true;                 // v106: the app start must not close it again on a phone
+    try {
+      if (typeof window.toggleAISidebar === 'function') window.toggleAISidebar(true, { noFocus: true });
+      else { var s = document.getElementById('aiSidebar'); if (s && !s.classList.contains('open')) s.classList.add('open'); }
+    } catch (e) {}
   }
 
   // «Oldingi taqdimotingiz bor» savoli chiqsa — botdan yangi slayd so'ralgan: javob «Yangi taqdimot»
