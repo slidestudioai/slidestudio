@@ -1653,7 +1653,7 @@
         });
       });
     }
-    function toggleAISidebar(forceState) {
+    function toggleAISidebar(forceState, opts) {
       const el = document.getElementById('aiSidebar');
       const willOpen = typeof forceState === 'boolean' ? forceState : !el.classList.contains('open');
       el.classList.toggle('open', willOpen);
@@ -1675,7 +1675,7 @@
       }
       if (!willOpen) el.classList.remove('keyboard-open');
       scheduleFitCanvas();
-      if (willOpen) {
+      if (willOpen && !(opts && opts.noFocus)) {
         setTimeout(() => {
           const inp = document.getElementById('aiSidebarInput');
           if (inp) { try { inp.focus({ preventScroll: true }); } catch (e) {} }
@@ -1686,6 +1686,10 @@
     function initAISidebarDefault() {
       if (window.innerWidth > 768) {
         document.getElementById('aiSidebar').classList.add('open');
+      } else if (window.__ssAiWantOpen) {
+        // v106: the bot («🆕 Yangi slayd» / a topic) opened the AI panel before the app started — it stays open
+        // (before, it opened and closed again a moment later)
+        toggleAISidebar(true, { noFocus: true });
       } else {
         document.getElementById('aiSidebar').classList.remove('open');
       }
