@@ -8,7 +8,7 @@
  * Foydalanuvchi ramkani o'zi cho'zgan bo'lsa (_ssKeepH/_ssKeepW) — uning tanlovi saqlanadi. */
 (function () {
   'use strict';
-  var PAD_W = 6;
+  var PAD_W = 12;                     // v106: bold letters (g, y) touched the frame with 6
 
   function isTB(o) { return !!o && o.type === 'textbox' && !o.isButton; }
   function aiBusy() {
@@ -44,11 +44,20 @@
       o.initDimensions();
       // 1) EN: barcha qatorlar qisqa bo'lsa — eng uzun qator kengligigacha
       var rot = Math.abs((o.angle || 0) % 360) > 0.5;
-      if (!o._ssKeepW && !rot && o.textAlign !== 'justify' && o._ssWideW > o.width + 1) {
+      // v106: only a NEW text box (added with «Matn») follows its text in width. A box from a layout / the AI (the
+      // title) keeps its width, like in PowerPoint / Canva: before, editing it shrank the frame to the words and the
+      // left / right handles came close to the text. A frame shrunk by older versions gets its width back.
+      if (!o._ssHug) {
+        if (!o._ssKeepW && !rot && o._ssWideW > o.width + 1) {
+          var w1 = o.width; o.width = o._ssWideW; shiftForWidth(o, w1, o.width); o.initDimensions(); changed = true;
+        }
+        delete o._ssWideW;
+      }
+      if (o._ssHug && !o._ssKeepW && !rot && o.textAlign !== 'justify' && o._ssWideW > o.width + 1) {
         // avval asl kenglikka qaytaramiz (shrift kattalashgan / matn uzaygan bo'lsa qator bo'linmasin), keyin qisqartiramiz
         var w0 = o.width; o.width = o._ssWideW; shiftForWidth(o, w0, o.width); o.initDimensions(); changed = true;
       }
-      if (!o._ssKeepW && !rot && o.textAlign !== 'justify' && o._textLines && o._textLines.length) {
+      if (o._ssHug && !o._ssKeepW && !rot && o.textAlign !== 'justify' && o._textLines && o._textLines.length) {
         var lines = o._textLines.length, maxW = 0;
         for (var i = 0; i < lines; i++) maxW = Math.max(maxW, o.getLineWidth(i) || 0);
         var newW = Math.max(30, Math.ceil(maxW + PAD_W));
@@ -112,6 +121,7 @@
         if (this._ssWideW) out._ssWideW = this._ssWideW;
         if (this._ssKeepH) out._ssKeepH = true;
         if (this._ssKeepW) out._ssKeepW = true;
+        if (this._ssHug) out._ssHug = true;
         return out;
       };
     } catch (e) { console.warn('text hug patch:', e); }

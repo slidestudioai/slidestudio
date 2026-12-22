@@ -49,3 +49,31 @@ test('typing grows the frame without shrinking the font; a smaller font shrinks 
   expect(s.h).toBeLessThan(s.textH + 6);
   expect(s.w).toBeLessThan(s.maxLine + 20);
 });
+
+// v106: the title (a box from the layout, not a new «Matn» box) keeps its width after editing — before, the frame
+// shrank to the words and the left / right handles came right up to the letters.
+test('editing the title keeps the width of its frame; a frame shrunk by an older version gets its width back', async ({ page }) => {
+  expect(await openEditor(page)).toEqual([]);
+  const box = () => page.evaluate(() => { const o = canvas.getObjects().find((x) => x.type === 'textbox'); return { w: Math.round(o.width), left: Math.round(o.left) }; });
+  const before = await box();
+  const p = await page.evaluate(() => {
+    const o = canvas.getObjects().find((x) => x.type === 'textbox'); canvas.setActiveObject(o); canvas.requestRenderAll();
+    const r = o.getBoundingRect(); const c = canvas.upperCanvasEl.getBoundingClientRect(); const k = c.width / canvas.width;
+    return [c.left + (r.left + r.width / 2) * k, c.top + (r.top + r.height / 2) * k];
+  });
+  for (let i = 0; i < 2; i++) {
+    await page.mouse.dblclick(p[0], p[1]);
+    await expect.poll(() => page.evaluate(() => !!canvas.getActiveObject().isEditing)).toBe(true);
+    await page.mouse.click(p[0], p[1] + 200);
+    await page.waitForTimeout(1000);
+    expect(await box()).toEqual(before);
+  }
+  const r = await page.evaluate(() => {
+    const o = canvas.getObjects().find((x) => x.type === 'textbox');
+    const w = o.width; o.set({ _ssWideW: w, width: 240 }); o.initDimensions();
+    canvas.discardActiveObject(); canvas.setActiveObject(o); canvas.fire('selection:created', { selected: [o] });
+    return [Math.round(o.width), Math.round(w), o._ssWideW];
+  });
+  expect(r[0]).toBe(r[1]);
+  expect(r[2]).toBeUndefined();
+});
