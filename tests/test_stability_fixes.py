@@ -528,3 +528,61 @@ def test_unlink_in_bot_brings_the_menu_back(sb, monkeypatch):
     assert "uzildi" in text and "Google akkauntingizda qoladi" in text
     names = lambda k: [b['text'] for row in k['inline_keyboard'] for b in row]
     assert names(kb) == names(tg.kb_home())
+
+
+# ---------------------------------------------------------------------------------------------
+# v112: unlinking — the user chooses where the PAID pages stay (Google or Telegram)
+# ---------------------------------------------------------------------------------------------
+def _linked_pair(sb, monkeypatch):
+    _link_setup(sb)
+    assert asyncio.run(tg._link_apply(111, "site-u", "a@x.com"))["ok"]       # 100 + 400 -> site-u
+    monkeypatch.setattr(tg, "_ensure_uid_sync", lambda u: ("tg-acc", "tg111@t.me"))
+
+
+@pytest.mark.parametrize("use_rpc", [True, False])
+def test_unlink_moves_paid_pages_to_telegram(sb, monkeypatch, use_rpc):
+    _linked_pair(sb, monkeypatch)
+    if not use_rpc:
+        sb.missing_rpc.add("transfer_paid_credits")
+    ok, moved = asyncio.run(tg._unlink_keep(111, {"id": 111}, True))
+    assert ok and moved == 25                             # 500 units = 25 pages
+    assert sb.usage("site-u")["paid_credits"] == 0 and sb.usage("tg-acc")["paid_credits"] == 500
+    assert not sb.tables.get("tg_links")
+    assert "25" in tg.unlinked_text(True, moved) and "o'tkazildi" in tg.unlinked_text(True, moved)
+
+
+def test_unlink_keeps_paid_pages_on_google(sb, monkeypatch):
+    _linked_pair(sb, monkeypatch)
+    ok, moved = asyncio.run(tg._unlink_keep(111, {"id": 111}, False))
+    assert ok and moved == 0
+    assert sb.usage("site-u")["paid_credits"] == 500 and sb.usage("tg-acc")["paid_credits"] == 0
+
+
+def test_unlink_move_failure_keeps_pages_on_google(sb, monkeypatch):
+    _linked_pair(sb, monkeypatch)
+
+    def boom(*a):
+        raise RuntimeError("db down")
+    monkeypatch.setattr(tg, "_move_paid_between_sync", boom)
+    ok, moved = asyncio.run(tg._unlink_keep(111, {"id": 111}, True))
+    assert ok and moved is None
+    assert sb.usage("site-u")["paid_credits"] == 500
+    assert "Google akkauntingizda qoldi" in tg.unlinked_text(True, None)
+
+
+def test_bot_unlink_asks_where_pages_stay(sb, monkeypatch):
+    sent = []
+
+    async def fake_send(cid, text, kb=None, **kw):
+        sent.append((text, kb))
+        return {"message_id": 1}
+
+    async def fake_tg(*a, **k):
+        return {}
+    monkeypatch.setattr(tg, "_send", fake_send)
+    monkeypatch.setattr(tg, "tg", fake_tg)
+    cb = {"id": "1", "data": "unl", "from": {"id": 4244, "first_name": "S"}, "message": {"message_id": 3, "chat": {"id": 4244, "type": "private"}}}
+    asyncio.run(tg._handle_callback(cb))
+    text, kb = sent[-1]
+    datas = [b["callback_data"] for row in kb["inline_keyboard"] for b in row]
+    assert datas == ["unl_yes", "unl_tg", "unl_no"] and "qayerda qolsin" in text
