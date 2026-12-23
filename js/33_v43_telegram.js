@@ -20,6 +20,7 @@
   var wantNew = qs.get('new') === '1';          // v102: botdagi «🆕 Yangi slayd» — yangi taqdimot, AI oynasi ochiq
   var hasAlbum = !!qs.get('tgalbum');           // v108: pictures from the bot come with the topic (38_v46_fixes.js)
   window.__ssTgHasTopic = !!topic;
+  if (topic || wantNew || hasAlbum) window.__ssFreshDeck = true;   // v109: no «Oldingi taqdimotingiz bor» over the new deck
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function toast(m, k) { try { if (typeof showToast === 'function') showToast(m, k || 'info'); } catch (e) {} }
@@ -160,7 +161,7 @@
       if (load) { try { nPics = await load(); } catch (e) {} }
     }
     input.value = nPics
-      ? topic + '. Shu ' + nPics + ' ta rasmdan (' + (nPics > 1 ? '#1–#' + nPics : '#1') + ') foydalanib taqdimot yarat — har birini mos slaydga joylashtir.'
+      ? topic + '. Taqdimotni yuklangan ' + nPics + ' ta rasm (' + (nPics > 1 ? '#1–#' + nPics : '#1') + ') asosida yarat: avval rasmlarni ko\u2018rib, ulardagi mavzuni aniqla, keyin har birini mos slaydga joylashtir.'
       : topic + ' mavzusida taqdimot yarat';
     try { if (typeof autoGrowSidebarInput === 'function') autoGrowSidebarInput(input); } catch (e) {}
     var logged = await waitFor(function () { return !isGuestToken(token()); }, inTg ? 30000 : 600, 300);
