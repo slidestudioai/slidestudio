@@ -111,7 +111,7 @@ def test_balance_screen_has_buy_for_telegram_account(monkeypatch):
     asyncio.run(tb._show_balance(1, {"id": 1}))
     text, kb = sent[-1]
     assert "10" in text and "Google" not in text
-    assert [b["callback_data"] for row in kb["inline_keyboard"] for b in row] == ["buy", "linkinfo", "new"]   # ixtiyoriy ulash
+    assert [b["callback_data"] for row in kb["inline_keyboard"] for b in row] == ["buy", "linkinfo", "home"]   # v113: «Orqaga»
 
 
 def test_link_and_unlink_toggle_is_back_in_the_bot(monkeypatch):
@@ -120,6 +120,7 @@ def test_link_and_unlink_toggle_is_back_in_the_bot(monkeypatch):
 
     async def fake_edit(cid, mid, text, kb=None):
         sent.append((text, kb))
+    monkeypatch.setattr(tb, "_screen", fake_edit)
 
     async def info_no(user):
         return {"free": 1, "paid": 0, "linked": False, "email": "tg1@t.me"}
