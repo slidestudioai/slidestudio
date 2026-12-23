@@ -130,7 +130,7 @@ def test_link_and_unlink_toggle_is_back_in_the_bot(monkeypatch):
     monkeypatch.setattr(tb, "_edit", fake_edit)
     monkeypatch.setattr(tb, "_balance_info", info_no)
     asyncio.run(tb._show_settings(1, {"id": 1}))
-    assert sent[-1][1]["inline_keyboard"][0][0]["callback_data"] == "linkinfo"
+    assert sent[-1][1]["inline_keyboard"][0][0]["callback_data"] == "linkinfo:set"
     monkeypatch.setattr(tb, "_balance_info", info_yes)
     asyncio.run(tb._show_settings(1, {"id": 1}))
     assert sent[-1][1]["inline_keyboard"][0][0]["callback_data"] == "unl" and "a***@gmail.com" in sent[-1][0]

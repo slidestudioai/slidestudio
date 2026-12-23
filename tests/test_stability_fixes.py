@@ -592,6 +592,7 @@ def test_bot_unlink_asks_where_pages_stay(sb, monkeypatch):
 # ---------------------------------------------------------------------------------------------
 def _menu_rig(monkeypatch):
     calls = []
+    tg._rl.clear()                                       # many taps in a row from chat 7 must not hit the rate limit
 
     async def fake_tg(method, **kw):
         calls.append((method, kw))
@@ -625,14 +626,14 @@ def test_menu_section_edits_the_same_message_with_back(monkeypatch, data):
     edits = [kw for m, kw in calls if m == "editMessageText"]
     assert edits and edits[-1]["message_id"] == 55
     assert not [1 for m, _ in calls if m == "sendMessage"]            # no new message in the chat
-    assert "home" in _datas(edits[-1]["reply_markup"])
+    assert {"home", "bal"} & set(_datas(edits[-1]["reply_markup"]))  # «Google ulash» from «Balans» goes back there
 
 
 def test_about_has_report_button_instead_of_new_slide(monkeypatch):
     calls = _menu_rig(monkeypatch)
     asyncio.run(tg._handle_callback(_tap("about")))
     kb = [kw for m, kw in calls if m == "editMessageText"][-1]["reply_markup"]
-    assert _datas(kb) == ["sup", "home"]
+    assert _datas(kb) == ["sup:about", "home"]
 
 
 def test_back_turns_the_message_into_the_main_menu(monkeypatch):
@@ -659,3 +660,53 @@ def test_after_linking_the_full_main_menu_comes():
     src = inspect.getsource(tg)
     assert "_linked_text(res), kb_linked()" not in src
     assert src.count("_linked_text(res), kb_home()") == 2
+
+
+# ---------------------------------------------------------------------------------------------
+# v114: sections inside «Sozlamalar» come back to the settings; support never leaves the user stuck
+# ---------------------------------------------------------------------------------------------
+def _last_edit(calls):
+    return [kw for m, kw in calls if m == "editMessageText"][-1]
+
+
+@pytest.mark.parametrize("data", ["linkinfo:set", "langpick:set", "sup:set"])
+def test_settings_subsection_back_goes_to_settings(monkeypatch, data):
+    calls = _menu_rig(monkeypatch)
+    monkeypatch.setattr(tg, "_ensure_uid", lambda u: _aret(("u7", "tg7@t.me")))
+    asyncio.run(tg._handle_callback(_tap(data)))
+    kw = _last_edit(calls)
+    assert kw["message_id"] == 55 and not [1 for m, _ in calls if m == "sendMessage"]
+    back = _datas(kw["reply_markup"])[-1]
+    assert back in ("set", "sup_x:set")
+
+
+def test_support_back_returns_to_settings_and_clears_waiting(monkeypatch):
+    calls = _menu_rig(monkeypatch)
+    monkeypatch.setattr(tg, "_ensure_uid", lambda u: _aret(("u7", "tg7@t.me")))
+    asyncio.run(tg._handle_callback(_tap("sup:set")))
+    assert tg._state(7).get("sup_await")
+    asyncio.run(tg._handle_callback(_tap("sup_x:set")))
+    kw = _last_edit(calls)
+    assert "Sozlamalar" in kw["text"] and "sup_await" not in tg._state(7)
+    assert not [kw for m, kw in calls if m == "sendMessage" and "Bekor qilindi" in kw.get("text", "")]
+
+
+def test_old_cancel_button_brings_the_main_menu(monkeypatch):
+    calls = _menu_rig(monkeypatch)
+    tg._state(7)["sup_await"] = True
+    asyncio.run(tg._handle_callback(_tap("sup_x")))
+    assert {"bal", "set"} <= set(_datas(_last_edit(calls)["reply_markup"]))
+
+
+def test_settings_has_no_balance_button(monkeypatch):
+    calls = _menu_rig(monkeypatch)
+    asyncio.run(tg._handle_callback(_tap("set")))
+    assert "bal" not in _datas(_last_edit(calls)["reply_markup"])
+
+
+def test_language_chosen_in_settings_shows_settings_again(monkeypatch):
+    calls = _menu_rig(monkeypatch)
+    monkeypatch.setattr(tg, "_lang_save_sync", lambda *a: None)
+    asyncio.run(tg._handle_callback(_tap("lang:ru:set")))
+    kw = _last_edit(calls)
+    assert kw["message_id"] == 55 and "langpick:set" in _datas(kw["reply_markup"])

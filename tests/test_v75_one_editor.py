@@ -131,7 +131,7 @@ def test_settings_button_opens_settings_with_language(sb, monkeypatch):
     sent = [p for m, p in http.calls if m in ("sendMessage", "editMessageText") and "⚙️" in str(p.get("text"))]
     assert sent, "the ⚙️ Sozlamalar button did nothing"
     datas = [b.get("callback_data") for row in sent[-1]["reply_markup"]["inline_keyboard"] for b in row]
-    assert "langpick" in datas
+    assert "langpick:set" in datas and "bal" not in datas      # v114
 
 
 

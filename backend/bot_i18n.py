@@ -39,6 +39,7 @@ BUTTONS: List[Tuple[str, str, str]] = [
     ("🌐 Brauzerda", "🌐 В браузере", "🌐 In browser"),
     ("⬅️ Orqaga", "⬅️ Назад", "⬅️ Back"),
     ("🚨 Shikoyat / taklif", "🚨 Жалоба / предложение", "🚨 Report / suggestion"),
+    ("🏠 Bosh menyu", "🏠 Главное меню", "🏠 Main menu"),
     ("💎 Google'da qolsin", "💎 Оставить в Google", "💎 Keep on Google"),
     ("💎 Telegram'ga o'tsin", "💎 Перенести в Telegram", "💎 Move to Telegram"),
     ("↩️ Yo'q, uzmayman", "↩️ Нет, не отключать", "↩️ No, keep linked"),
