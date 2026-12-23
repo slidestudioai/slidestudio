@@ -879,7 +879,12 @@
       };
       ov.querySelector('.ss-ra-open').addEventListener('click', function () { done(true); });
       ov.querySelector('.ss-ra-new').addEventListener('click', function () { done(false); });
-      (document.getElementById('canvasWrapper') || document.body).appendChild(ov);
+      // v119: on a phone the AI panel (opened from the bot) covers the whole editor — the card inside the slide area
+      // was hidden under it. There it sits on top of everything (the AI panel too).
+      var phone = false;
+      try { phone = window.matchMedia('(max-width: 768px)').matches; } catch (e) {}
+      if (phone) { ov.classList.add('ss-ra-fixed'); document.body.appendChild(ov); }
+      else (document.getElementById('canvasWrapper') || document.body).appendChild(ov);
       try { ov.querySelector('.ss-ra-open').focus({ preventScroll: true }); } catch (e) {}
     });
   }
@@ -892,8 +897,12 @@
     setTimeout(async function () {
       try {
         if (!(window.ssIsPristineDeck && window.ssIsPristineDeck())) return;
-        if (typeof initProjectFromUrl !== 'function') return;
-        await initProjectFromUrl();
+        // v118: only a saved deck is opened here. Before, initProjectFromUrl() was called: with nothing to open (the
+        // Mini App opened for a NEW deck) it built the empty deck again from zero — the slides were cleared and drawn
+        // again, so the Mini App looked like it loaded a second time right after opening.
+        if (typeof window.ssLoadSavedProject !== 'function' || typeof window.ssOpenSavedDeck !== 'function') return;
+        var sv = await window.ssLoadSavedProject();
+        if (sv && window.ssIsPristineDeck && window.ssIsPristineDeck()) await window.ssOpenSavedDeck(sv);
       } catch (e) { console.warn('[draft] kirgandan keyin', e); }
     }, 300);
   });
