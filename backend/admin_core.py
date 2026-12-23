@@ -441,6 +441,41 @@ def support_list_full(limit: int = 100) -> Dict[str, Any]:
     return r
 
 
+SUP_FILE_MAX = 15 * 1024 * 1024
+_SUP_MIME = {"oga": "audio/ogg", "ogg": "audio/ogg", "opus": "audio/ogg", "mp3": "audio/mpeg", "m4a": "audio/mp4",
+             "mp4": "video/mp4", "webm": "video/webm", "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+             "webp": "image/webp", "gif": "image/gif", "pdf": "application/pdf", "tgs": "application/octet-stream"}
+
+
+def support_tg_file(file_id: str) -> Dict[str, Any]:
+    """v115: downloads a Telegram file (by its id from a support message) for the admin panel -> base64 + mime."""
+    import httpx
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{10,200}", file_id or ""):
+        raise AdminError("file_id noto'g'ri")
+    tok = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip().strip("\"'")
+    if not tok:
+        raise AdminError("Telegram bot ulanmagan", 503)
+    try:
+        with httpx.Client(timeout=httpx.Timeout(30.0, connect=8.0)) as c:
+            info = c.get(f"https://api.telegram.org/bot{tok}/getFile", params={"file_id": file_id}).json()
+            res = info.get("result") or {}
+            path = str(res.get("file_path") or "")
+            if not info.get("ok") or not path:
+                raise AdminError("Fayl topilmadi (Telegram 20 MB dan katta faylni bermaydi)", 404)
+            if int(res.get("file_size") or 0) > SUP_FILE_MAX:
+                raise AdminError("Fayl juda katta — admin botida ko'ring", 413)
+            r = c.get(f"https://api.telegram.org/file/bot{tok}/{path}")
+            if r.status_code != 200 or len(r.content) > SUP_FILE_MAX:
+                raise AdminError("Faylni yuklab bo'lmadi", 502)
+    except AdminError:
+        raise
+    except Exception as e:
+        raise AdminError("Telegram bilan aloqa yo'q: " + type(e).__name__, 502)
+    ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
+    return {"mime": _SUP_MIME.get(ext, "application/octet-stream"), "name": path.rsplit("/", 1)[-1],
+            "data": base64.b64encode(r.content).decode("ascii")}
+
+
 def support_thread_full(uid: str) -> Dict[str, Any]:
     from backend import support
     r = support.admin_thread(uid)
@@ -1303,6 +1338,8 @@ def _dispatch(op: str, body: Dict[str, Any], actor: str):
         from backend.services import funnel
         funnel.flush()
         return funnel.stats(int(body.get("days") or 7))
+    if op == "support_file":               # v115: a photo / voice / video a user sent to the bot — shown in the panel
+        return support_tg_file(str(body.get("file_id") or ""))
     if op in ("support_list", "support_thread", "support_reply", "support_unread", "support_delete"):
         from backend import support
         try:

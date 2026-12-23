@@ -14,9 +14,10 @@ Jadval (SUPABASE_SCHEMA.sql, 15-bo'lim):
   support_messages(id bigserial, user_id, email, author, body, source, from_admin, read_by_admin, read_by_user, created_at)
 """
 import asyncio
+import re
 import time
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -92,9 +93,13 @@ def _remember(uid: str, now: float) -> None:
             _sent.pop(k, None)
 
 
-def _public(row: Dict[str, Any]) -> Dict[str, Any]:
-    return {"id": row.get("id"), "body": row.get("body") or "", "from_admin": bool(row.get("from_admin")),
-            "source": row.get("source") or "site", "created_at": row.get("created_at")}
+def _public(row: Dict[str, Any], admin: bool = False) -> Dict[str, Any]:
+    body, media = split_media(row.get("body") or "")
+    out = {"id": row.get("id"), "body": body, "from_admin": bool(row.get("from_admin")),
+           "source": row.get("source") or "site", "created_at": row.get("created_at")}
+    if admin and media:
+        out["media"] = media
+    return out
 
 
 def _insert(row: Dict[str, Any]) -> Dict[str, Any]:
@@ -116,12 +121,30 @@ MEDIA_LABELS = {"photo": "📷 Rasm", "video": "🎬 Video", "voice": "🎤 Ovoz
                 "video_note": "📹 Video xabar", "document": "📎 Fayl", "animation": "🎞 GIF", "sticker": "🙂 Stiker"}
 
 
-def media_body(kind: str, caption: Any = "", file_name: str = "") -> str:
+# v115: the Telegram file id of a photo / voice / video is kept at the end of the body, so the admin panel can show
+# and play it (before only the label «🎤 Ovozli xabar» was saved — the voice could be heard only in the admin bot).
+# Users never see the mark (_public strips it).
+_MEDIA_MARK_RE = re.compile(r"\n?⟦tg:([a-z_]+):([A-Za-z0-9_\-]{10,200})⟧\s*$")
+
+
+def media_body(kind: str, caption: Any = "", file_name: str = "", file_id: str = "") -> str:
     label = MEDIA_LABELS.get(kind, "📎 Fayl")
     if file_name and kind == "document":
         label += f" ({str(file_name)[:80]})"
-    cap = _clean(caption)
-    return (label + "\n" + cap) if cap else label
+    cap = _clean(caption)[:1700]                 # room for the file mark (user_send cuts at MSG_MAX_LEN)
+    out = (label + "\n" + cap) if cap else label
+    fid = str(file_id or "")
+    if fid and re.fullmatch(r"[A-Za-z0-9_\-]{10,200}", fid) and re.fullmatch(r"[a-z_]+", kind or ""):
+        out += f"\n⟦tg:{kind}:{fid}⟧"
+    return out
+
+
+def split_media(body: str) -> Tuple[str, Optional[Dict[str, str]]]:
+    """body -> (text without the mark, {"kind", "file_id"} | None)."""
+    m = _MEDIA_MARK_RE.search(body or "")
+    if not m:
+        return body or "", None
+    return (body or "")[:m.start()], {"kind": m.group(1), "file_id": m.group(2)}
 
 
 # ----------------------------------------------------------------------------------------------
@@ -212,7 +235,7 @@ def admin_list(limit: int = 200) -> Dict[str, Any]:
         t = threads.get(uid)
         if t is None:
             t = threads[uid] = {"user_id": uid, "email": r.get("email") or "", "author": r.get("author") or "",
-                                "last_body": (r.get("body") or "")[:160], "last_from_admin": bool(r.get("from_admin")),
+                                "last_body": split_media(r.get("body") or "")[0][:160], "last_from_admin": bool(r.get("from_admin")),
                                 "last_at": r.get("created_at"), "unread": 0}
         if not t["email"] and r.get("email"):
             t["email"] = r.get("email")
@@ -249,7 +272,7 @@ def admin_thread(uid: str) -> Dict[str, Any]:
         pass
     email = next((r.get("email") for r in rows if r.get("email")), "")
     author = next((r.get("author") for r in rows if r.get("author") and not r.get("from_admin")), "")
-    return {"user_id": uid, "email": email, "author": author, "messages": [_public(r) for r in rows]}
+    return {"user_id": uid, "email": email, "author": author, "messages": [_public(r, True) for r in rows]}
 
 
 def admin_reply(uid: str, text: Any) -> Dict[str, Any]:

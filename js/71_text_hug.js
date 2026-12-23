@@ -167,6 +167,33 @@
         canvas.requestRenderAll();
       }
     }
+    if (o._ssHug) liveHug(o);
+  }
+
+  // v115: a NEW text box («Matn») follows the text WHILE typing too: before, one word too many brought back the
+  // whole 400 px width and the height grown for 2 lines stayed — the frame looked big until a click elsewhere.
+  function liveHug(o) {
+    try {
+      if (o._ssKeepW || o.textAlign === 'justify' || Math.abs((o.angle || 0) % 360) > 0.5) return;
+      var full = Math.max(o._ssWideW || 0, o.width);
+      var oldW = o.width;
+      o.__ssFitting = true;
+      try { o.width = full; o.initDimensions(); } finally { o.__ssFitting = false; }
+      var maxW = 0;
+      for (var i = 0; i < (o._textLines || []).length; i++) maxW = Math.max(maxW, o.getLineWidth(i) || 0);
+      var newW = Math.min(full, Math.max(30, Math.ceil(maxW + PAD_W)));
+      if (full > newW) o._ssWideW = full;
+      o.width = newW;
+      o.left = (o.left || 0);
+      shiftForWidth(o, oldW, newW);
+      var base = o._baseFont || o.fontSize;
+      if (!o._ssKeepH && o._boxH && o.fontSize >= base - 0.5) {
+        o._boxMax = Math.max(o._boxMax || 0, o._boxH);
+        o._boxH = Math.max(10, Math.ceil(naturalH(o) + 1));
+      }
+      o.initDimensions(); o.setCoords(); o.dirty = true;
+      canvas.requestRenderAll();
+    } catch (e) { console.warn('text hug live:', e); }
   }
 
   function init() {

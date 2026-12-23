@@ -51,7 +51,11 @@ label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px}
 .pill-ok{color:var(--ok)}.pill-bad{color:var(--bad)}
 .nbadge{position:absolute;top:-4px;right:-10px;min-width:17px;height:17px;padding:0 4px;border-radius:99px;background:var(--bad);color:#fff;font-size:10px;font-weight:700;line-height:17px;font-style:normal}
 nav button i{position:relative}
-.sp-th{cursor:pointer}.sp-th.unread b{color:var(--pri)}.sp-th small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-th{cursor:pointer}
+/* v115: everything you can tap shows a hand, not the text cursor */
+button,a,select,label[for],summary,[onclick],[data-uid],[data-id],.chip,.item,.x,.sw,.sp-media,nav *,.tabs *{cursor:pointer}
+.chip,.item,.btn,.x,nav,.tabs,.badge,.stat{-webkit-user-select:none;user-select:none}
+input,textarea{cursor:text}.sp-th.unread b{color:var(--pri)}.sp-th small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #sp_user{color:var(--pri)}
 .item.ur .t small{display:block;margin-top:2px}.item.ur .t small b{display:inline}
 .sp-msgs{display:flex;flex-direction:column;gap:8px;margin:10px 0;max-height:52vh;overflow:auto;padding:2px}
@@ -306,14 +310,25 @@ async function support(m){
 }
 async function openThread(uid){
   const r=await api('support_thread',{user_id:uid});
-  const msgs=(r.messages||[]).map(x=>`<div class="sp-m${x.from_admin?' adm':''}">${esc(x.body)}<small>${x.id!=null&&!x.from_admin?'№'+x.id+' · ':''}${x.from_admin?'Admin · ':x.source==='tg'?'✈️ Telegram · ':'🌐 Sayt · '}${fdate(x.created_at)}</small></div>`).join('')||'<div class="empty">Bo\'sh</div>';
+  const msgs=(r.messages||[]).map(x=>`<div class="sp-m${x.from_admin?' adm':''}">${esc(x.body)}${x.media?`<div class="sp-media" data-fid="${esc(x.media.file_id)}" data-kind="${esc(x.media.kind)}"><button class="btn sec sm">${({voice:'▶️ Tinglash',audio:'▶️ Tinglash',video:'▶️ Ko\'rish',video_note:'▶️ Ko\'rish',animation:'▶️ Ko\'rish',photo:'🖼 Ko\'rish'})[x.media.kind]||'📎 Ochish'}</button></div>`:''}<small>${x.id!=null&&!x.from_admin?'№'+x.id+' · ':''}${x.from_admin?'Admin · ':x.source==='tg'?'✈️ Telegram · ':'🌐 Sayt · '}${fdate(x.created_at)}</small></div>`).join('')||'<div class="empty">Bo\'sh</div>';
   const s=sheet(`<button class="x" onclick="closeSheet()">×</button><h3>${esc((r.profile&&r.profile.label)||who(r)||'Foydalanuvchi')}</h3>${profBox(r.profile)}<small style="color:var(--mut)"><a href="#" id="sp_user">Foydalanuvchi kartasi →</a> · <a href="#" id="sp_del" style="color:var(--bad)">🗑 Yozishmani o'chirish</a></small>
-  <p style="color:var(--mut);font-size:12px;margin:6px 0 0">Telegram'dan kelgan rasm / video / ovozli xabarning o'zi admin botiga yuboriladi.</p>
+  <p style="color:var(--mut);font-size:12px;margin:6px 0 0">Telegram'dan kelgan rasm / video / ovozli xabarni shu yerda «▶️» bilan oching (admin botiga ham yuboriladi). Eski xabarlar faqat admin botida.</p>
   <div class="sp-msgs" id="sp_msgs">${msgs}</div>
   <label>Javob (foydalanuvchi saytda ⚙️ Sozlamalar → 💬 Yordam da ko'radi; Telegram ulangan bo'lsa javob botga ham boradi)</label>
   <textarea id="sp_t" maxlength="2000" placeholder="Javob yozing…"></textarea>
   <div class="row" style="margin-top:10px"><button class="btn" id="sp_s">Yuborish</button></div>`);
   const ml=$('#sp_msgs');ml.scrollTop=ml.scrollHeight;
+  // v115: the user's voice / photo / video is fetched from Telegram and shown right here
+  ml.onclick=async e=>{const box=e.target.closest('.sp-media');if(!box||box.dataset.busy)return;box.dataset.busy='1';
+    const b=box.querySelector('button');if(b)b.textContent='⏳ Yuklanmoqda…';
+    try{const f=await api('support_file',{file_id:box.dataset.fid});
+      const bin=atob(f.data),u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
+      const url=URL.createObjectURL(new Blob([u8],{type:f.mime}));const m=f.mime||'';
+      box.innerHTML=m.startsWith('audio/')?`<audio controls autoplay src="${url}" style="width:100%;margin-top:6px"></audio>`
+        :m.startsWith('video/')?`<video controls autoplay src="${url}" style="max-width:100%;margin-top:6px;border-radius:10px"></video>`
+        :m.startsWith('image/')?`<img src="${url}" style="max-width:100%;margin-top:6px;border-radius:10px" alt="">`
+        :`<a class="btn sec sm" href="${url}" download="${esc(f.name||'fayl')}">⬇️ Yuklab olish</a>`;
+    }catch(err){if(b)b.textContent='⚠️ Ochilmadi — qayta bosing';delete box.dataset.busy;}};
   $('#sp_user').onclick=e=>{e.preventDefault();openUser(uid);};
   $('#sp_del').onclick=async e=>{e.preventDefault();if(!confirm("Shu foydalanuvchi bilan butun yozishma o'chirilsinmi? Qaytarib bo'lmaydi."))return;
     try{const d=await api('support_delete',{user_id:uid});toast('🗑 O\'chirildi ('+(d.deleted||0)+' ta xabar)');closeSheet();if(tab==='support')support($('#main'));else refreshUnread();}catch(e2){}};

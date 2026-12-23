@@ -33,6 +33,7 @@
             fontWeight: 'bold', textAlign: 'center', fill: '#1f1f1f', fontFamily: 'Montserrat',
             id: 'el_title_' + Date.now()
           });
+          title._ssPh = 'titleMain';      // v115: the app's own sample text — only such text follows a language switch
           try { configureTextbox(title); } catch (e) {}
           try { ensureObjectId(title); } catch (e) {}
           canvas.add(title);
@@ -48,6 +49,7 @@
             fill: '#444746', fontFamily: 'Roboto',
             id: 'el_body_' + Date.now()
           });
+          title._ssPh = 'title'; body._ssPh = 'body';     // v115
           try { configureTextbox(title); configureTextbox(body); } catch (e) {}
           try { ensureObjectId(title); ensureObjectId(body); } catch (e) {}
           canvas.add(title, body);
@@ -960,12 +962,23 @@
         m.classList.remove('show');
       });
     }
+    // v115: «_ssPh» (which sample text the app put) is saved with the slide
+    (function () {
+      try {
+        var P = fabric.Textbox.prototype;
+        if (P.__ssPhSave) return;
+        P.__ssPhSave = true;
+        var _to = P.toObject;
+        P.toObject = function () { var o = _to.apply(this, arguments); if (this._ssPh) o._ssPh = this._ssPh; return o; };
+      } catch (e) {}
+    })();
     function addTextBox() {
       const textbox = new fabric.Textbox((window.ssPh ? ssPh('newText', 'Yangi Matn') : 'Yangi Matn'), {
         left: 200, top: 200, width: 400, fontSize: 28, fill: '#1f1f1f',
         fontFamily: 'Arial',
         id: 'el_text_' + Date.now()
       });
+      textbox._ssPh = 'newText';                       // v115
       configureTextbox(textbox);
       textbox._boxH = 120; textbox._baseFont = 28;   // v36: aniq (qat'iy) o'lchamli quti — matn sig'maganda shrift kichrayadi
       try { textbox.initDimensions(); } catch (e) {}
