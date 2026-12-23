@@ -835,8 +835,10 @@
       var L2 = (window.SSI18n && SSI18n.lang) || 'uz';
       var cnt = L2 === 'ru' ? n + ' слайд(ов)' : (L2 === 'en' ? n + (n === 1 ? ' slide' : ' slides') : n + ' ta varoq');
       ov.querySelector('.ss-ra-meta').textContent = (t ? '«' + t + '» · ' : '') + cnt + (when ? ' · ' + when : '');
+      var unhook = null;
       var done = function (v) {
         if (!window.__ssRestoreAsking) return;
+        try { if (unhook) unhook(); } catch (e) {}
         window.__ssRestoreAskDone = null;
         ov.classList.add('ss-ra-out');
         setTimeout(function () { try { ov.remove(); } catch (e) {} }, 220);
@@ -852,6 +854,29 @@
         try { changed = !isPristineDeck(); } catch (e) {}
         if (busy || changed) { clearInterval(watch); done(false); }
       }, 300);
+      // v117: ANY action on the slide (a click on an object, a new text, a move, typing, a new slide) is «working on
+      // the new deck» — the card goes away. Before only a non-empty deck closed it, but «Yangi Matn» still counts as
+      // an empty sample and a click changes nothing.
+      var t0 = Date.now();      // (a new slide is a tap on «Slayd qo'shish» — the page's own loading changes the count)
+      var cv = null;
+      try { cv = canvas; } catch (e) {}
+      // Only what the USER does counts: the page's own loading also adds objects to the canvas (that closed the card
+      // by itself after a reload). A real tap anywhere on the page except the card, the AI panel and the account /
+      // language buttons; typing in a text; moving / resizing an object.
+      var act = function () { if (Date.now() - t0 > 600) done(false); };
+      var tap = function (e) {
+        if (!e || e.isTrusted === false) return;
+        var t = e.target;
+        if (t && t.closest && t.closest('.ss-restore-ask, #aiSidebar, .header-actions, .swal2-container, .ss-ra-card')) return;
+        act();
+      };
+      var evs = ['object:modified', 'text:changed', 'text:editing:entered'];
+      if (cv && cv.on) evs.forEach(function (ev) { cv.on(ev, act); });
+      document.addEventListener('pointerdown', tap, true);
+      unhook = function () {
+        if (cv && cv.off) evs.forEach(function (ev) { cv.off(ev, act); });
+        document.removeEventListener('pointerdown', tap, true);
+      };
       ov.querySelector('.ss-ra-open').addEventListener('click', function () { done(true); });
       ov.querySelector('.ss-ra-new').addEventListener('click', function () { done(false); });
       (document.getElementById('canvasWrapper') || document.body).appendChild(ov);
