@@ -1371,13 +1371,16 @@ async def _support_open(cid: int, user: dict, mid: Optional[int] = None, back: s
 _SUP_MEDIA_KEYS = ("photo", "video", "voice", "audio", "video_note", "animation", "sticker", "document")
 
 
-def _support_media(msg: dict) -> Optional[Tuple[str, str, str]]:
-    """v83: (kind, caption, file_name) of a photo / video / voice / file / sticker message, or None."""
+def _support_media(msg: dict) -> Optional[Tuple[str, str, str, str]]:
+    """v83: (kind, caption, file_name, file_id) of a photo / video / voice / file / sticker message, or None.
+    v115: + the Telegram file id, so the admin panel can show / play the file."""
     for k in _SUP_MEDIA_KEYS:                      # «animation» before «document» (a GIF has both keys)
         v = msg.get(k)
         if v:
             name = str(v.get("file_name") or "") if isinstance(v, dict) else ""
-            return k, str(msg.get("caption") or ""), name
+            last = v[-1] if isinstance(v, list) and v else v          # photo: sizes, the biggest is last
+            fid = str(last.get("file_id") or "") if isinstance(last, dict) else ""
+            return k, str(msg.get("caption") or ""), name, fid
     return None
 
 

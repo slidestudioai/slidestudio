@@ -240,8 +240,13 @@
       if (c && c.getObjects) {
         c.getObjects().forEach(function (o) {
           if (!o || !/text/i.test(o.type || '') || o.isEditing) return;
+          // v115: ONLY the sample text the app itself put (_ssPh) and the user has not touched. Before, any text equal
+          // to a sample («Sarlavha Kiriting» typed by hand) was translated too. Once the text was changed, the box
+          // is the user's for good — even if they later type the sample words again.
+          if (!o._ssPh) return;
           var k = phKeyOf(o.text);
-          if (k && o.text !== ph(k)) { o.set('text', ph(k)); changed = true; }
+          if (k !== o._ssPh) { delete o._ssPh; return; }
+          if (o.text !== ph(k)) { o.set('text', ph(k)); changed = true; }
         });
         if (changed) { c.requestRenderAll && c.requestRenderAll(); try { if (typeof saveCurrentSlideState === 'function') saveCurrentSlideState(); } catch (e) {} }
       }
@@ -301,7 +306,14 @@
       tries++;
       var ready = false;
       try { ready = typeof canvas !== 'undefined' && canvas && canvas.getObjects && typeof slides !== 'undefined' && slides.length > 0; } catch (e) {}
-      if (ready || tries > 60) { clearInterval(iv2); if (ready) relabelPlaceholders(); }
+      if (ready || tries > 60) {
+        clearInterval(iv2);
+        if (ready) {
+          relabelPlaceholders();
+          // v115: the user typed in a sample box — from now on it is their text (no translation on a language switch)
+          try { canvas.on('text:changed', function (e) { if (e && e.target) delete e.target._ssPh; }); } catch (e) {}
+        }
+      }
     }, 250);
     // header kech chizilsa ham almashtirgich paydo bo'lsin
     if (!document.getElementById('ssLangBtn')) { var n = 0, iv = setInterval(function () { ensureSwitcher(); if (document.getElementById('ssLangBtn') || ++n > 40) clearInterval(iv); }, 250); }
