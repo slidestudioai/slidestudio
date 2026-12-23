@@ -1346,7 +1346,9 @@ def _sup_thread_text(msgs: list, me: str = "👤 Siz", limit: int = 3300) -> str
     return "\n\n".join(reversed(out))
 
 
-async def _support_open(cid: int, user: dict) -> None:
+async def _support_open(cid: int, user: dict, mid: Optional[int] = None, back: str = "") -> None:
+    """v114: opened from «Sozlamalar» / «Bot haqida» (back = set | about) — the same message changes and
+    «⬅️ Orqaga» returns there (before: a new message, then «Bekor qilindi.» and the user was stuck without a menu)."""
     st = _state(cid)
     try:
         uid, _email = await _ensure_uid(user)
@@ -1360,7 +1362,10 @@ async def _support_open(cid: int, user: dict) -> None:
             "Matn, rasm (skrinshot), video, ovozli xabar yoki fayl yuborishingiz mumkin. Javob shu yerga keladi.")
     if hist:
         text += "\n\n<b>Oxirgi xabarlar:</b>\n\n" + hist
-    await _send(cid, text, {"inline_keyboard": [[_btn("✖️ Bekor qilish", "sup_x")]]})
+    if back:
+        await _screen(cid, mid, text, {"inline_keyboard": [[_btn(BACK_BTN, "sup_x:" + back)]]})
+    else:
+        await _send(cid, text, {"inline_keyboard": [[_btn("✖️ Bekor qilish", "sup_x")]]})
 
 
 _SUP_MEDIA_KEYS = ("photo", "video", "voice", "audio", "video_note", "animation", "sticker", "document")
@@ -1401,7 +1406,7 @@ async def _support_take(cid: int, user: dict, text: str, media: Optional[Tuple[s
     st.pop("sup_await", None)
     no_txt = f" <b>№{no}</b>" if no is not None else ""
     await _send(cid, f"✅ Murojaatingiz{no_txt} adminga yuborildi. Javob shu yerga keladi.",
-                {"inline_keyboard": [[_btn("✍️ Yana yozish", "sup")]]})
+                {"inline_keyboard": [[_btn("✍️ Yana yozish", "sup")], [_btn("🏠 Bosh menyu", "home")]]})
 
 
 def _sup_admin_api(name: str):
@@ -3042,14 +3047,14 @@ def _contact_email_sync(uid: str) -> str:
         return ""
 
 
-async def _link_help(cid: int, mid: Optional[int] = None) -> None:
+async def _link_help(cid: int, mid: Optional[int] = None, back: str = "home") -> None:
     url = f"{SITE_URL}/?tglink={_make_token('L', cid, 0, LINK_TTL)}"
     await _screen(
         cid, mid,
         "🔗 <b>Sayt akkauntini ulash</b> (Google)\n\n1️⃣ Pastdagi tugmani bosing — sayt ochiladi\n2️⃣ Google bilan kiring — ulash <b>o'zi</b> tugaydi ✅\n\n"
         "<i>Telegram ichida Google kirishga ruxsat bermasa: havolani ⋮ → «Brauzerda ochish» orqali oching.</i>\n"
         "Yoki saytda: ⚙️ Sozlamalar → <b>«Telegram botni ulash»</b> (bir bosish).",
-        {"inline_keyboard": [[{"text": "🌐 Saytda ulash", "url": url}], _back_row()]},
+        {"inline_keyboard": [[{"text": "🌐 Saytda ulash", "url": url}], [_btn(BACK_BTN, back)]]},
     )
 
 
@@ -3201,13 +3206,12 @@ async def _show_settings(cid: int, user: dict, mid: Optional[int] = None) -> Non
         first = [_btn("🔓 Google'ni uzish", "unl")]
     else:
         acc = "\n🔗 Google: <b>ulanmagan</b> (ixtiyoriy)"
-        first = [_btn("🔗 Google ulash", "linkinfo")]
+        first = [_btn("🔗 Google ulash", "linkinfo:set")]
     text = f"⚙️ <b>Sozlamalar</b>{bal}{acc}"
     kb = {"inline_keyboard": [
         first,
-        [_btn("💳 Balans", "bal")],
-        [_btn(SUP_BTN, "sup")],
-        [_btn("🌐 Til / Язык / Language", "langpick")],
+        [_btn(SUP_BTN, "sup:set")],                  # v114: «Balans» removed (it is in the main menu)
+        [_btn("🌐 Til / Язык / Language", "langpick:set")],
         _back_row(),
     ]}
     await _screen(cid, mid, text, kb)
@@ -3247,8 +3251,22 @@ async def _handle_callback(cb: dict) -> None:
     st = _state(cid)
     await _use_lang(user)
     _activity(user)
+    if data.startswith("lang:") and data.endswith(":set"):       # v114: chosen in «Sozlamalar» -> settings, new language
+        lang = i18n.norm_lang(data[5:-4]) or "uz"
+        tid = int(user["id"])
+        await asyncio.to_thread(_lang_save_sync, tid, lang)
+        _lang_remember(tid, lang)
+        _ctx_lang.set(lang)
+        if _https():
+            await tg("setChatMenuButton", chat_id=cid, menu_button=_menu_button())
+        await _show_settings(cid, user, mid)
+        return
     if data.startswith("lang:"):
         await _choose_lang(cid, mid, user, data[5:])
+        return
+    if data == "langpick:set":
+        rows = [[_btn(i18n.NAMES[l], f"lang:{l}:set")] for l in i18n.LANGS] + [[_btn(BACK_BTN, "set")]]
+        await _screen(cid, mid, i18n.PICK_TEXT, {"inline_keyboard": rows})
         return
     if data == "langpick":
         await _send(cid, i18n.PICK_TEXT, i18n.picker_markup())
@@ -3259,10 +3277,20 @@ async def _handle_callback(cb: dict) -> None:
     if data == "sup":
         await _support_open(cid, user)
         return
-    if data == "sup_x":
+    if data in ("sup:set", "sup:about"):
+        await _support_open(cid, user, mid, data[4:])
+        return
+    if data.startswith("sup_x"):
+        # v114: cancel / back — the same message goes back (settings, «Bot haqida» or the main menu); before it said
+        # «Bekor qilindi.» and the user was left without any menu
         st.pop("sup_await", None)
-        await tg("editMessageReplyMarkup", chat_id=cid, message_id=mid, reply_markup={"inline_keyboard": []})
-        await _send(cid, "Bekor qilindi.", kb_reply())
+        back = data[6:]
+        if back == "set":
+            await _show_settings(cid, user, mid)
+        elif back == "about":
+            await _send_guide(cid, mid)
+        else:
+            await _show_home(cid, user, mid)
         return
     if data == "home":
         await _show_home(cid, user, mid)
@@ -3274,8 +3302,10 @@ async def _handle_callback(cb: dict) -> None:
         await _do_buy(cid, user, "pack")
     elif data in ("pro", "buypro"):                      # eski xabarlardagi Pro tugmalari
         await _show_balance(cid, user, mid)
-    elif data == "linkinfo":
-        await _link_help(cid, mid)
+    elif data == "linkinfo":                             # from «Balans» -> back to the balance
+        await _link_help(cid, mid, "bal")
+    elif data == "linkinfo:set":                         # v114: from «Sozlamalar» -> back to the settings
+        await _link_help(cid, mid, "set")
     elif data == "unl":
         await _screen(cid, mid, UNLINK_ASK, kb_unlink_ask())
     elif data in ("unl_yes", "unl_tg"):                  # v112: the user chooses where the paid pages stay
@@ -3311,12 +3341,13 @@ async def _send_guide(cid: int, mid: Optional[int] = None) -> None:
         deep_min = 10
     # v113: «Bot haqida» — a report button (complaint / idea to the admin) and «Orqaga» instead of «Yangi slayd»
     await _screen(cid, mid, _smalltalk.guide_text(_cur_lang(cid), deep_min),
-                  {"inline_keyboard": [[_btn(REPORT_BTN, "sup")], _back_row()]})
+                  {"inline_keyboard": [[_btn(REPORT_BTN, "sup:about")], _back_row()]})
 
 
 async def _show_home(cid: int, user: dict, mid: Optional[int] = None) -> None:
     """v113: «⬅️ Orqaga» — the same message becomes the main menu again (the /start text with the balance)."""
     _state(cid)["ui"] = None
+    _state(cid).pop("sup_await", None)
     try:
         info = await asyncio.wait_for(_balance_info(user), timeout=WELCOME_WAIT_SEC)
     except Exception:
