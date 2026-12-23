@@ -32,3 +32,30 @@ test('the restore question closes when the AI starts', async ({ page }) => {
   await expect(page.locator('.ss-restore-ask')).toHaveCount(0);
   await page.evaluate(() => { isAiStreaming = false; });
 });
+
+for (const [name, act] of [
+  ['a tap on the toolbar «Matn»', (page) => page.click('button.tb-btn[onclick="addTextBox()"]')],
+  ['a tap on the slide', (page) => page.mouse.click(700, 600)],
+  ['typing in a text', (page) => page.evaluate(() => { const o = canvas.getObjects().find((x) => x.type === 'textbox'); canvas.fire('text:changed', { target: o }); })],
+]) {
+  test(`v117: the restore question closes on ${name}`, async ({ page }) => {
+    await openEditor(page);
+    const res = page.evaluate(() => { window.__ssNoRestoreAsk = false; return ssAskRestore({ slides: [{}, {}], title: 'Eski', savedAt: Date.now() }); });
+    await expect(page.locator('.ss-restore-ask')).toBeVisible();
+    await page.waitForTimeout(700);
+    await act(page);
+    expect(await res).toBe(false);
+    await expect(page.locator('.ss-restore-ask')).toHaveCount(0);
+  });
+}
+
+test('v117: the question stays while nothing is done; «Ochish» still opens', async ({ page }) => {
+  await openEditor(page);
+  const res = page.evaluate(() => { window.__ssNoRestoreAsk = false; return ssAskRestore({ slides: [{}, {}], title: 'Eski', savedAt: Date.now() }); });
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => { canvas.add(new fabric.Textbox('loaded by the page', { left: 10, top: 10 })); });   // not the user
+  await page.waitForTimeout(400);
+  await expect(page.locator('.ss-restore-ask')).toBeVisible();
+  await page.click('.ss-ra-open');
+  expect(await res).toBe(true);
+});
