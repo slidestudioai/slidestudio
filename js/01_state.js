@@ -112,8 +112,47 @@ try { if (typeof fabric !== 'undefined' && fabric.Object) fabric.Object.NUM_FRAC
       if (!socket || socket.readyState === WebSocket.CLOSED || socket.readyState === WebSocket.CLOSING) {
         try { initWebSocket(); } catch (e) {}
       }
+      // v107: the connection is not open YET (the page has just opened — e.g. from the Telegram bot with a topic —, the
+      // server is waking up, or the network blinked). Before, the message was dropped with «Server bilan aloqa yo'q».
+      // Now it waits and goes out as soon as the connection opens (up to 60 s); only then it counts as failed.
+      if (payload && typeof payload === 'object' && payload.type !== 'search_result' && payload.type !== 'vision_capture') {
+        _ssQueueSend(payload);
+        return true;
+      }
       showToast("Server bilan aloqa yo'q. Qayta ulanmoqda, birozdan so'ng urinib ko'ring.", 'error');
       return false;
+    }
+    let _ssSendQueue = [], _ssSendQueueTimer = null;
+    const SEND_QUEUE_WAIT_MS = 60000;
+    function _ssQueueSend(payload) {
+      if (payload && 'prompt' in payload && !payload.type) _ssSendQueue = _ssSendQueue.filter((p) => !(p && 'prompt' in p && !p.type));
+      _ssSendQueue.push(payload);
+      if (_ssSendQueueTimer) return;
+      try { showToast("Serverga ulanmoqda… Xabaringiz ulanish bilan avtomatik yuboriladi.", 'info'); } catch (e) {}
+      _ssSendQueueTimer = setTimeout(_ssSendQueueTimeout, SEND_QUEUE_WAIT_MS);
+    }
+    function _ssDropSendQueue() {
+      _ssSendQueue = [];
+      if (_ssSendQueueTimer) { clearTimeout(_ssSendQueueTimer); _ssSendQueueTimer = null; }
+    }
+    window._ssDropSendQueue = _ssDropSendQueue;
+    function _ssFlushSendQueue() {                  // called by socket.onopen (04_websocket_stream.js)
+      if (!_ssSendQueue.length || !isSocketReady()) return;
+      const q = _ssSendQueue; _ssDropSendQueue();
+      q.forEach((p) => { try { socket.send(JSON.stringify(p)); } catch (e) { console.warn('queued send:', e); } });
+    }
+    window._ssFlushSendQueue = _ssFlushSendQueue;
+    function _ssSendQueueTimeout() {
+      const hadPrompt = _ssSendQueue.some((p) => p && 'prompt' in p);
+      _ssDropSendQueue();
+      if (hadPrompt && isAiStreaming) {
+        try { markStreamInterrupted('connection_lost'); } catch (e) {}
+        isAiStreaming = false;
+        try { aiSessionActive = false; } catch (e) {}
+        try { clearAiWatchdog(); } catch (e) {}
+        try { updateSendButtons(false); } catch (e) {}
+      }
+      showToast("Server bilan aloqa yo'q. Internetni tekshirib, «Qayta urinish»ni bosing.", 'error');
     }
     let uploadedImagesStore = [];
     let bottomAiImages = [];
