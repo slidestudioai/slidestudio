@@ -57,3 +57,20 @@ test('a guest sees no Telegram button', async ({ page }) => {
   await page.evaluate(() => openExportModal());
   await expect(page.locator('#ssTgSendRow')).toBeHidden();
 });
+
+test('Mini App: the export window says the file goes to the Telegram chat', async ({ page }) => {
+  await page.addInitScript(() => {
+    const fake = {
+      initData: 'query_id=1', initDataUnsafe: { user: { id: 1, first_name: 'Test' } },
+      platform: 'android', version: '8.0', colorScheme: 'light', themeParams: {},
+      expand() {}, ready() {}, onEvent() {}, offEvent() {}, setHeaderColor() {}, setBackgroundColor() {}, disableVerticalSwipes() {},
+      BackButton: { show() {}, hide() {}, onClick() {} }, MainButton: { show() {}, hide() {}, setText() {}, onClick() {} },
+      HapticFeedback: { impactOccurred() {}, selectionChanged() {}, notificationOccurred() {} },
+    };
+    Object.defineProperty(window, 'Telegram', { configurable: true, get: () => ({ WebApp: fake }), set: () => {} });
+  });
+  await openEditor(page, '/?src=tg');
+  await page.evaluate(() => openExportModal());
+  await expect(page.locator('#exportModal p').first()).toContainText('Telegram chatingizga yuboriladi');
+  await expect(page.locator('#ssTgSendRow')).toHaveCount(0);             // no second button: every format goes there
+});

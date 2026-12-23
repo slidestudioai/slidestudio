@@ -43,7 +43,7 @@
     window.ssGoogleLink = async function () {
       var st = await window.ssGoogleStatus(true);
       if (st.linked) {
-        if (!(await ask('Google akkaunt uzilsinmi?', 'Bot va sayt balansi ajraladi. Keyin /link bilan qayta ulash mumkin.', 'Uzish'))) return;
+        if (!(await ask('Google akkaunt uzilsinmi?', 'Sotib olingan varaqlar Google akkauntda qoladi, bot esa alohida Telegram akkauntida ishlaydi. Keyin /link bilan qayta ulash mumkin.', 'Uzish'))) return;
         var u = await mpost('unlink');
         if (u.ok) { toast('Google akkaunt uzildi.'); setTimeout(function () { location.reload(); }, 900); }
         else toast('Uzib bo\u2018lmadi. Keyinroq urinib ko\u2018ring.', 'error');
@@ -128,7 +128,7 @@
       if (st.ok && st.data && st.data.linked) {
         if (win && !win.closed) win.close();
         // v61: allaqachon ulangan — uzishni taklif qilamiz
-        if (await ask('Telegram bot ulangan', 'Uzsangiz bot va sayt balansi ajraladi. Uzilsinmi?', 'Uzish')) {
+        if (await ask('Telegram bot ulangan', 'Uzsangiz sotib olingan varaqlar shu (Google) akkauntda qoladi, bot esa alohida Telegram akkauntida ishlaydi. Uzilsinmi?', 'Uzish')) {
           var u = await api('/api/telegram/unlink');
           if (u.ok) { tState = { linked: false, enabled: true }; tAt = Date.now(); toast('Telegram bot uzildi.'); }
           else toast('Uzib bo\u2018lmadi. Keyinroq urinib ko\u2018ring.', 'error');

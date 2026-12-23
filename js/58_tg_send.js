@@ -18,6 +18,23 @@
   var SEND_EXT = { pptx: 1, pdf: 1, html: 1 };
   var MAX = 25 * 1024 * 1024;
 
+  /* v111: the export window says it — in the Mini App every format goes to the Telegram chat (before it said
+     «Qaysi formatda yuklab olmoqchisiz?» and people looked for a «Telegram'ga yuborish» button) */
+  function tgLabels() {
+    var m = document.querySelector('#exportModal .modal-card');
+    if (!m || m.__ssTgLbl) return;
+    m.__ssTgLbl = true;
+    var p = m.querySelector('p');
+    if (p) p.innerHTML = '📩 <b>Fayl Telegram chatingizga yuboriladi.</b> Qaysi formatda yuborilsin?';
+    m.querySelectorAll('.modal-btn').forEach(function (b) {
+      var tag = document.createElement('span');
+      tag.textContent = '✈️';
+      tag.style.cssText = 'margin-left:auto;padding-left:8px;font-size:16px';
+      b.appendChild(tag);
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tgLabels); else tgLabels();
+
   function toast(m, k) { try { if (typeof showToast === 'function') showToast(m, k || 'info'); } catch (e) {} }
   function haptic(kind) { try { tg.HapticFeedback && tg.HapticFeedback.notificationOccurred(kind); } catch (e) {} }
 

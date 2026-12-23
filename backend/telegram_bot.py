@@ -1076,7 +1076,11 @@ async def _link_apply(tid: int, uid: str, email: str) -> dict:
                 async with _ulock(b):
                     moved = await asyncio.to_thread(_move_paid_sync, src_uid, uid, email, tid)
     except Exception as e:
+        # v111: the pages could not be moved -> NO link. Before, the link was made anyway: the bot then used the site
+        # account and the pages bought in the bot stayed on the Telegram account, unseen («pulim yo'qoldi»).
+        # The user presses the same button again (the code is given back by _do_link).
         _warn("link-move", f"pullik varaqlarni ko'chirib bo'lmadi: {str(e)[:120]}")
+        return {"error": "db"}
     if not await asyncio.to_thread(_link_rows_sync, tid, uid, email):
         return {"error": "db"}
     pages = 0.0
@@ -2940,12 +2944,21 @@ async def _link_help(cid: int) -> None:
     )
 
 
+UNLINKED_TEXT = ("🔌 Sayt akkauntingiz (Google) bu Telegram'dan <b>uzildi</b>.\n"
+                 "Sotib olingan varaqlar Google akkauntingizda qoladi — saytda Google bilan kirsangiz ishlatasiz. "
+                 "Bot endi alohida Telegram akkauntida ishlaydi (kunlik bepul varaqlar bilan).\n"
+                 "Qayta ulash: «⚙️ Sozlamalar» → «Google akkauntni ulash».")
+
+
 def _linked_text(res: dict) -> str:
-    extra = f"\n💎 Botdagi {_fmt_pages(res['moved_pages'])} pullik varaq sayt akkauntingizga ko'chirildi." if res.get("moved_pages") else ""
-    return f"✅ <b>Ulandi!</b> Sayt akkauntingiz ({esc(_mask_email(res['email']))}) bilan balans endi <b>bir xil</b>.{extra}"
+    extra = f"\n💎 Botdagi {_fmt_pages(res['moved_pages'])} pullik varaq sayt akkauntingizga qo'shildi." if res.get("moved_pages") else ""
+    return (f"✅ <b>Ulandi!</b> Sayt akkauntingiz ({esc(_mask_email(res['email']))}) bilan balans endi <b>bitta</b>: "
+            f"botda ham, saytda ham sotib olingan varaqlar shu yerga tushadi.{extra}\n"
+            "<i>Kunlik bepul varaqlar qo'shilmaydi — bitta akkaunt, bitta kunlik limit.</i>\n\n"
+            "Mavzuni yozing — AI taqdimot tayyorlaydi 👇")
 
 
-async def _do_link(cid: int, user: dict, code: str) -> None:
+async def _do_link(cid: int, user: dict, code: str) -> bool:
     res = await asyncio.to_thread(_link_consume_sync, user, code)
     if res.get("ok"):
         got = res
@@ -2958,6 +2971,7 @@ async def _do_link(cid: int, user: dict, code: str) -> None:
     if res.get("ok"):
         await _send(cid, _linked_text(res), kb_linked())
         await _claim_pending_ref(cid, user)               # do'st havolasi bilan kelgan bo'lsa — endi bonus hisoblanadi
+        return True
     elif res.get("error") == "db":
         await _send(cid, "⚙️ Ulashni hozir bajarib bo'lmadi. 1 daqiqadan keyin saytdagi o'sha tugmani qayta bosing — kod hali ishlaydi.")
     else:
@@ -3151,12 +3165,15 @@ async def _handle_callback(cb: dict) -> None:
     elif data == "linkinfo":
         await _link_help(cid)
     elif data == "unl":
-        await _send(cid, "🔓 <b>Google akkaunt uzilsinmi?</b>\nBot o'zining Telegram akkauntiga qaytadi. Sayt akkauntingiz va uning balansi o'zgarmaydi.",
+        await _send(cid, "🔓 <b>Google akkaunt uzilsinmi?</b>\nSotib olingan varaqlar Google akkauntingizda qoladi. Bot esa alohida Telegram akkauntida ishlaydi (kunlik bepul varaqlar bilan).",
                     {"inline_keyboard": [[_btn("✅ Ha, uzish", "unl_yes"), _btn("↩️ Yo'q", "unl_no")]]})
     elif data == "unl_yes":
         ok = await asyncio.to_thread(_unlink_sync, user["id"])
         await tg("editMessageReplyMarkup", chat_id=cid, message_id=mid, reply_markup={"inline_keyboard": []})
-        await _send(cid, "🔓 Google akkaunt uzildi. Qayta ulash: «⚙️ Sozlamalar» → «Google akkauntni ulash»." if ok else "⚙️ Hozir bajarib bo'lmadi. Keyinroq urinib ko'ring.")
+        if ok:                                           # v111: the main menu comes back with the message
+            await _send(cid, UNLINKED_TEXT, kb_home())
+        else:
+            await _send(cid, "⚙️ Hozir bajarib bo'lmadi. Keyinroq urinib ko'ring.")
     elif data == "unl_no":
         await tg("editMessageReplyMarkup", chat_id=cid, message_id=mid, reply_markup={"inline_keyboard": []})
     elif data == "dismiss":
@@ -3363,7 +3380,8 @@ async def handle_update(data: dict) -> None:
                 _lang_remember(int(user["id"]), lang)
                 _ctx_lang.set(lang)
             if arg.lower().startswith("link_"):               # ixtiyoriy: SAYTdagi Google foydalanuvchi o'zi «Telegram» ni bossa
-                await _do_link(chat_id, user, arg[5:])
+                if await _do_link(chat_id, user, arg[5:]):
+                    return                                    # v111: «✅ Ulandi!» is the greeting (before: 2 messages)
             elif arg.lower().startswith("ref_"):              # do'st havolasi: t.me/bot?start=ref_KOD
                 await _handle_ref_start(chat_id, user, arg[4:])
             await _send_welcome(chat_id, user)
@@ -3395,7 +3413,7 @@ async def handle_update(data: dict) -> None:
                 await _link_help(chat_id)
         elif cmd == "/unlink":
             ok = await asyncio.to_thread(_unlink_sync, user["id"])
-            await _send(chat_id, "🔓 Sayt akkaunti uzildi. Bot endi o'zining Telegram akkauntidan foydalanadi." if ok else "⚙️ Hozir bajarib bo'lmadi.")
+            await _send(chat_id, UNLINKED_TEXT if ok else "⚙️ Hozir bajarib bo'lmadi.", kb_home() if ok else None)
         elif cmd == "/site":
             await _menu_action(chat_id, user, "site")
         elif cmd in ("/support", "/yordam", "/admin_yoz"):
@@ -3754,7 +3772,7 @@ async def telegram_unlink_web(request: Request):
     for tid in tids:
         if await asyncio.to_thread(_unlink_sync, tid):
             try:
-                await _send(tid, "🔌 Sayt akkauntingiz (Google) bu Telegram'dan <b>uzildi</b>. Qayta ulash: /link")
+                await _send(tid, UNLINKED_TEXT, kb_home())
             except Exception:
                 pass
     return JSONResponse({"ok": True, "unlinked": len(tids)}, headers={"Cache-Control": "no-store"})
