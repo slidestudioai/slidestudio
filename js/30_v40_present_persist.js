@@ -879,7 +879,12 @@
       };
       ov.querySelector('.ss-ra-open').addEventListener('click', function () { done(true); });
       ov.querySelector('.ss-ra-new').addEventListener('click', function () { done(false); });
-      (document.getElementById('canvasWrapper') || document.body).appendChild(ov);
+      // v119: on a phone the AI panel (opened from the bot) covers the whole editor — the card inside the slide area
+      // was hidden under it. There it sits on top of everything (the AI panel too).
+      var phone = false;
+      try { phone = window.matchMedia('(max-width: 768px)').matches; } catch (e) {}
+      if (phone) { ov.classList.add('ss-ra-fixed'); document.body.appendChild(ov); }
+      else (document.getElementById('canvasWrapper') || document.body).appendChild(ov);
       try { ov.querySelector('.ss-ra-open').focus({ preventScroll: true }); } catch (e) {}
     });
   }
