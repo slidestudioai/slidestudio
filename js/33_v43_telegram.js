@@ -18,6 +18,8 @@
   var qs = new URLSearchParams(location.search);
   var topic = (qs.get('topic') || '').replace(/\s+/g, ' ').trim().slice(0, 500);
   var wantNew = qs.get('new') === '1';          // v102: botdagi «🆕 Yangi slayd» — yangi taqdimot, AI oynasi ochiq
+  var hasAlbum = !!qs.get('tgalbum');           // v108: pictures from the bot come with the topic (38_v46_fixes.js)
+  window.__ssTgHasTopic = !!topic;
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function toast(m, k) { try { if (typeof showToast === 'function') showToast(m, k || 'info'); } catch (e) {} }
@@ -152,7 +154,14 @@
     var input = await waitFor(function () { return document.getElementById('aiSidebarInput'); }, 15000);
     if (!input || typeof sendSidebarAiPrompt !== 'function') return;
     openAiSidebar();
-    input.value = topic + ' mavzusida taqdimot yarat';
+    var nPics = 0;
+    if (hasAlbum) {                                         // v108: the bot's pictures first, then the topic about them
+      var load = await waitFor(function () { return window.ssLoadTgAlbum; }, 10000);
+      if (load) { try { nPics = await load(); } catch (e) {} }
+    }
+    input.value = nPics
+      ? topic + '. Shu ' + nPics + ' ta rasmdan (' + (nPics > 1 ? '#1–#' + nPics : '#1') + ') foydalanib taqdimot yarat — har birini mos slaydga joylashtir.'
+      : topic + ' mavzusida taqdimot yarat';
     try { if (typeof autoGrowSidebarInput === 'function') autoGrowSidebarInput(input); } catch (e) {}
     var logged = await waitFor(function () { return !isGuestToken(token()); }, inTg ? 30000 : 600, 300);
     if (!logged) { toast('AI ishlashi uchun avval tizimga kiring \u2014 mavzu yozib qo\u2018yildi.', 'info'); return; }

@@ -191,4 +191,75 @@
     toast('Faylni ochib bo\'lmadi. Keyinroq urinib ko\'ring.', 'error');
   }
   if (fileTok) runTgFile();
+
+  // ---------------------------------------------------------------------------------------------
+  // 5) v108: several pictures from the bot (?tgalbum=TOKEN, maybe with &topic=) -> the AI panel's picture bar,
+  //    numbered #1, #2, … as in the bot's message; the AI sees them and puts them on the slides.
+  //    With a topic, 33_v43_telegram.js calls ssLoadTgAlbum() and then sends the topic.
+  // ---------------------------------------------------------------------------------------------
+  var albumTok = qs.get('tgalbum') || '';
+  var albumTopic = (qs.get('topic') || '').trim() || !!window.__ssTgHasTopic;   // 33_v43_telegram.js has already taken &topic= off the URL
+  if (albumTok) {
+    window.__ssAiWantOpen = true;                       // the AI panel stays open (also on a phone)
+    try { qs.delete('tgalbum'); qs.delete('src'); history.replaceState(null, '', location.pathname + (qs.toString() ? '?' + qs.toString() : '') + location.hash); } catch (e) {}
+  }
+  function blobToDataUrl(b) {
+    return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(r.result); }; r.onerror = rej; r.readAsDataURL(b); });
+  }
+  async function getJson(url) {
+    for (var a = 0; a < 3; a++) {
+      try {
+        var r = await fetch(url);
+        if (r.status === 410 || r.status === 404) return { expired: true };
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return await r.json();
+      } catch (e) { await sleep(2500 * (a + 1)); }              // the server may be waking up
+    }
+    return null;
+  }
+  var albumPromise = null;
+  window.ssLoadTgAlbum = function () {                  // -> how many pictures were added (0 if none)
+    if (!albumTok) return Promise.resolve(0);
+    if (albumPromise) return albumPromise;
+    albumPromise = (async function () {
+      var ready = await waitFor(function () {
+        return typeof addPendingImage === 'function' && typeof slides !== 'undefined' && slides && slides.length && typeof canvas !== 'undefined' && canvas;
+      }, 45000);
+      if (!ready) { toast('Muharrir yuklanmadi — sahifani yangilang.', 'error'); return 0; }
+      toast('Rasmlar muharrirga ochilmoqda…', 'info');
+      var j = await getJson('/api/telegram/album?t=' + encodeURIComponent(albumTok));
+      if (!j || j.expired || !Array.isArray(j.files)) {
+        toast(j && j.expired ? 'Havola eskirgan (rasmlar 15 daqiqa saqlanadi). Rasmlarni botga qayta yuboring.' : 'Rasmlarni ochib bo\'lmadi. Keyinroq urinib ko\'ring.', 'error');
+        return 0;
+      }
+      // a new presentation: number from #1, as the bot's message says
+      try { if (window.ssIsPristineDeck && window.ssIsPristineDeck() && !pendingImagesStore.length) globalImageCounter = 0; } catch (e) {}
+      var n = 0;
+      for (var i = 0; i < j.files.length; i++) {
+        var data = null;
+        for (var a = 0; a < 3 && !data; a++) {
+          try {
+            var r = await fetch('/api/telegram/file?t=' + encodeURIComponent(j.files[i].t));
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            var blob = await r.blob();
+            data = await blobToDataUrl(blob.type && blob.type.indexOf('image/') === 0 ? blob : new Blob([blob], { type: 'image/jpeg' }));
+          } catch (e) { await sleep(1500 * (a + 1)); }
+        }
+        if (data) { try { await addPendingImage(data); n++; } catch (e) {} }
+      }
+      if (!n) toast('Rasmlarni ochib bo\'lmadi. Keyinroq urinib ko\'ring.', 'error');
+      return n;
+    })();
+    return albumPromise;
+  };
+  if (albumTok && !albumTopic) {
+    (async function () {
+      var n = await window.ssLoadTgAlbum();
+      try { if (typeof toggleAISidebar === 'function') toggleAISidebar(true, { noFocus: true }); } catch (e) {}
+      var input = document.getElementById('aiSidebarInput');
+      if (n && input) {
+        try { input.placeholder = 'Rasmlar (' + (n > 1 ? '#1–#' + n : '#1') + ') haqida nima yasay? Mavzuni yozing…'; } catch (e) {}
+      }
+    })();
+  }
 })();
