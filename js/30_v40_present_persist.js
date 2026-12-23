@@ -811,7 +811,7 @@
     } catch (e) { return null; }
   };
   // read at load, before 33_v43_telegram.js takes &topic= off the address
-  var FRESH_FROM_BOT = /[?&](topic|tgalbum)=|[?&]new=1(&|$)/.test(location.search);
+  var FRESH_FROM_BOT = /[?&](topic|tgalbum)=/.test(location.search);    // v120: not «new=1» — that one asks
   function askRestore(rec) {
     if (window.__ssNoRestoreAsk) return Promise.resolve(true);         // tests / embedded uses
     window.__ssRestoreAsking = true;

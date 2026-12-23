@@ -898,7 +898,18 @@ async def _credits_text(user: dict) -> str:
     i = await _balance_info(user)
     if not i:
         return "⚠️ Hozir balansni o'qib bo'lmadi. Birozdan keyin qayta urinib ko'ring."
-    return f"💳 <b>Balans</b>\n{_balance_block(i)}\n\n<i>1 slayd = 1 varaq</i>"
+    # v121: the balance screen shows WHERE the pages come from: the free pages renew every 24 h (the balance can go up
+    # by itself — before nothing said so), the paid ones stay until used
+    parts = ""
+    if not i.get("unlimited"):
+        daily = float(i.get("daily") or 0)
+        if i.get("suspended"):           # v76: while paid pages are left the free ones wait; they open when paid run out
+            free = f"\n🎁 Bepul: pullik varaqlar tugashi bilan <b>{_fmt_pages(daily)}</b> ta ochiladi" if daily else ""
+        else:
+            free = (f"\n🎁 Bepul: <b>{_fmt_pages(float(i['free']))}</b>"
+                    + (f" (har 24 soatda {_fmt_pages(daily)} tagacha yangilanadi" + (f", keyingisi {i['wait']} dan keyin" if i.get("wait") else "") + ")" if daily else ""))
+        parts = free + f"\n💳 Pullik: <b>{_fmt_pages(float(i['paid']))}</b> (tugamaguncha turadi)"
+    return f"💳 <b>Balans</b>\n{_balance_block(i)}{parts}\n\n<i>1 slayd = 1 varaq</i>"
 
 
 # ----------------------------------------------------------------------------------------------

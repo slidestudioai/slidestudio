@@ -78,6 +78,10 @@ let tab=localStorage.getItem('adm_tab')||'home';
 const TABS=[['home','📊','Bosh'],['users','👥','Odamlar'],['support','💬','Yordam'],['ads','📢','Reklama'],['settings','⚙️','Sozlama'],['more','☰','Yana']];
 let supUnread=0;
 
+// v121: readable names of ledger rows (raw kind in brackets)
+function kindName(k){const m={daily_reset:'🎁 Kunlik bepul varaqlar yangilandi',purchase:'💳 Sotib olindi',refund:'↩️ To\'lov qaytarildi',admin_credit:'🛡 Admin qo\'shdi',
+  tg_link_in:'🔗 Telegram ulanib o\'tkazildi',tg_unlink_in:'🔓 Uzilib o\'tkazildi (kirdi)',tg_unlink_out:'🔓 Uzilib o\'tkazildi (chiqdi)',account_merge_in:'🔀 Akkaunt birlashdi'};
+  k=String(k||'');return m[k]?m[k]+' ('+k+')':(k.startsWith('ai_')||k.startsWith('turn')?'🤖 AI sarfi ('+k+')':k);}
 async function api(op,body){
   let r;
   try{r=await fetch('/_a/api/'+op,{method:'POST',headers:{'Content-Type':'application/json','X-Admin-Token':TOKEN},body:JSON.stringify(body||{})});}
@@ -202,7 +206,7 @@ async function openUser(id){
   <div class="sw"><span>♾ Cheksiz</span><input type="checkbox" ${u.unlimited_flag?'checked':''} onchange="act('${esc(id)}','unlimited',{value:this.checked})"></div>
   <div class="sw"><span>⛔ Bloklash</span><input type="checkbox" ${u.blocked?'checked':''} onchange="act('${esc(id)}','block',{value:this.checked})"></div>
   <label>Izoh (faqat admin ko'radi)</label><div class="row"><input id="cnote" value="${esc(u.note)}"><button class="btn sec fit" onclick="act('${esc(id)}','note',{text:$('#cnote').value})">Saqlash</button></div>
-  <h2>Oxirgi harakatlar</h2><div class="card" style="padding:0">${(r.ledger||[]).map(l=>`<div class="item"><div class="t"><b>${esc(l.kind)}</b><small>${fdate(l.created_at)}</small></div><b class="${l.amount>0?'pill-ok':''}">${l.amount>0?'+':''}${num(Math.round(l.amount/(r.unit||20)*100)/100)}</b></div>`).join('')||'<div class="empty">Yo\'q</div>'}</div>`);
+  <h2>Oxirgi harakatlar</h2><div class="card" style="padding:0">${(r.ledger||[]).map(l=>`<div class="item"><div class="t"><b>${esc(kindName(l.kind))}</b><small>${fdate(l.created_at)}</small></div><b class="${l.amount>0?'pill-ok':''}">${l.amount>0?'+':''}${num(Math.round(l.amount/(r.unit||20)*100)/100)}</b></div>`).join('')||'<div class="empty">Yo\'q</div>'}</div>`);
 }
 async function act(id,action,extra){
   try{const r=await api('user_action',Object.assign({user_id:id,action},extra));toast('✓ '+(r.note||'Saqlandi'));await openUser(id);refreshUserRow(id);}catch(e){}
@@ -371,7 +375,7 @@ let ltab='ledger';
 async function led(b){
   b.innerHTML=`<div class="chips">${[['ledger','Balans'],['orders','To\'lovlar'],['audit','Admin harakatlari']].map(c=>`<span class="chip ${ltab===c[0]?'on':''}" onclick="ltab='${c[0]}';led($('#mbody'))">${c[1]}</span>`).join('')}</div><div class="card" style="padding:0" id="lbody"><div class="empty">…</div></div>`;
   const r=await api(ltab,{limit:80});const rows=r.rows||[];
-  $('#lbody').innerHTML=rows.length?rows.map(x=>ltab==='audit'?`<div class="item"><div class="t"><b>${esc(x.action)}</b><small>${esc(x.actor)} · ${esc(x.target)} · ${fdate(x.created_at)}</small></div></div>`:ltab==='orders'?`<div class="item"><div class="t"><b>${esc(x.email||x.user_id)}</b><small>#${esc(x.order_id)} · ${fdate(x.created_at)}</small></div><b>${num(x.pages)}</b></div>`:`<div class="item"><div class="t"><b>${esc(x.email||x.user_id)}</b><small>${esc(x.kind)} · ${fdate(x.created_at)}</small></div><b>${x.amount>0?'+':''}${num(x.amount)}</b></div>`).join(''):'<div class="empty">Bo\'sh</div>';
+  $('#lbody').innerHTML=rows.length?rows.map(x=>ltab==='audit'?`<div class="item"><div class="t"><b>${esc(x.action)}</b><small>${esc(x.actor)} · ${esc(x.target)} · ${fdate(x.created_at)}</small></div></div>`:ltab==='orders'?`<div class="item"><div class="t"><b>${esc(x.email||x.user_id)}</b><small>#${esc(x.order_id)} · ${fdate(x.created_at)}</small></div><b>${num(x.pages)}</b></div>`:`<div class="item"><div class="t"><b>${esc(x.email||x.user_id)}</b><small>${esc(kindName(x.kind))} · ${fdate(x.created_at)}</small></div><b>${x.amount>0?'+':''}${num(x.amount)}</b></div>`).join(''):'<div class="empty">Bo\'sh</div>';
 }
 (async()=>{nav();try{await api('ping');}catch(e){return;}load();refreshUnread();setInterval(()=>{if(!document.hidden)refreshUnread();},60000);})();
 </script></body></html>

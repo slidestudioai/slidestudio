@@ -20,7 +20,10 @@
   var wantNew = qs.get('new') === '1';          // v102: botdagi «🆕 Yangi slayd» — yangi taqdimot, AI oynasi ochiq
   var hasAlbum = !!qs.get('tgalbum');           // v108: pictures from the bot come with the topic (38_v46_fixes.js)
   window.__ssTgHasTopic = !!topic;
-  if (topic || wantNew || hasAlbum) window.__ssFreshDeck = true;   // v109: no «Oldingi taqdimotingiz bor» over the new deck
+  // v109: no «Oldingi taqdimotingiz bor» over a deck the AI starts building at once (a topic, the bot's pictures).
+  // v120: «🆕 Yangi slayd» (new=1) DOES ask: the AI panel opens and the question is shown over it — the user picks
+  // the old deck or a new one (before, the old deck was never offered from the bot).
+  if (topic || hasAlbum) window.__ssFreshDeck = true;
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function toast(m, k) { try { if (typeof showToast === 'function') showToast(m, k || 'info'); } catch (e) {} }
@@ -141,7 +144,6 @@
 
   async function runNew() {
     if (!wantNew || topic) return;
-    startFresh();
     var input = await waitFor(function () { return document.getElementById('aiSidebarInput'); }, 15000);
     if (!input) return;
     openAiSidebar();

@@ -1025,6 +1025,7 @@ def _get_or_create_user_usage_raw(user_id: str, email: str, _retry: int = 2) -> 
                         db_free = patch["free_credits"]
                         if "paid_credits" in patch:
                             db_paid = patch["paid_credits"]
+                        _log_daily_reset(user_id, u_before, u)
                 except Exception as e:
                     print(f"[USAGE RESET WRITE] {e}")
             return _cas_version(u, db_free if db_free is not None else u["free_credits"],
@@ -1879,6 +1880,23 @@ def ledger_log(user_id: str, kind: str, amount: int, usage: dict = None, searche
         }).execute()
     except Exception as e:
         print(f"[LEDGER] {e}")
+
+def _log_daily_reset(user_id: str, before: dict, after: dict) -> None:
+    """v121: the 24-hour free pages renewal is written to the ledger (kind «daily_reset»). Before it was the only balance
+    change with no ledger row: the balance went UP by itself (5.6 -> 9.8 pages) and the ledger could not say why.
+    Called only after the reset was really written (the CAS update won), so parallel reads never log it twice."""
+    try:
+        if str(after.get("last_reset_time")) == str(before.get("last_reset_time")):
+            return
+        gain = (int(after.get("free_credits") or 0) + int(after.get("paid_credits") or 0)) \
+            - (int(before.get("free_credits") or 0) + int(before.get("paid_credits") or 0))
+        if gain > 0:
+            ledger_log(user_id, "daily_reset", gain, after, 0,
+                       {"free_before": int(before.get("free_credits") or 0), "free_after": int(after.get("free_credits") or 0),
+                        "last_reset_before": str(before.get("last_reset_time") or "")})
+    except Exception as e:
+        print(f"[LEDGER] daily_reset: {e}")
+
 
 def ledger_spent(user_id: str, since_iso):
     """Oxirgi reset'dan beri sarflangan varaqlar (serverdan; brauzer yangilansa ham yo'qolmaydi). Noma'lum bo'lsa None."""
