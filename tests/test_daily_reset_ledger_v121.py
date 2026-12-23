@@ -61,3 +61,23 @@ def test_bot_balance_with_paid_pages_says_free_waits(monkeypatch):
     import asyncio
     t = asyncio.run(tb._credits_text({"id": 1}))
     assert "pullik varaqlar tugashi bilan <b>10</b> ta ochiladi" in t and "5.6" in t
+
+
+def test_sql_charge_renewal_is_logged_before_the_charge(sb):
+    """v122: public.charge_units (copied in the fake) renews AND charges in one call — both rows are written."""
+    daily = main.free_daily_units()
+    sb.tables["user_usage"] = [{"user_id": "u6", "email": "a@x.com", "free_credits": 3, "paid_credits": 0,
+                                "last_reset_time": _ago(30)}]
+    r = sb._charge_units("u6", 40, "chat", daily, 0)
+    led = sb.tables["usage_ledger"]
+    assert [x["kind"] for x in led] == ["daily_reset", "chat"]
+    assert led[0]["amount"] == daily - 3 and led[1]["amount"] == -40 and r["free_credits"] == daily - 40
+
+
+def test_sql_migration_file_matches_the_schema():
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    schema = open(os.path.join(root, "SUPABASE_SCHEMA.sql")).read()
+    mig = open(os.path.join(root, "supabase_migrations", "v122_charge_units_daily_reset.sql")).read()
+    body = mig[mig.index("create or replace function public.charge_units("):]
+    assert body in schema and "'daily_reset'" in body

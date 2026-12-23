@@ -563,6 +563,7 @@ declare
   v_tf       int;
   v_reason   text := coalesce(nullif(p_reason, ''), 'chat');
   v_spent    bigint;
+  v_gain     int  := 0;    -- v122: units the 24h free renewal added (written to the ledger as «daily_reset»)
 begin
   if p_user_id is null or p_units < 0 or p_daily_units < 0 or p_max_debt < 0 then
     raise exception 'bad arguments';
@@ -598,6 +599,14 @@ begin
     if v_paid < 0 then                                   -- debt is repaid from the new free pool once (not every day)
       v_free := greatest(0, p_daily_units + v_paid);
       v_paid := least(0, p_daily_units + v_paid);
+    end if;
+    -- v122: the renewal is a balance change too -> it gets its own ledger row (before the charge row)
+    v_gain := (v_free + v_paid) - (coalesce(r.free_credits, 0) + coalesce(r.paid_credits, 0));
+    if v_gain > 0 then
+      insert into public.usage_ledger (user_id, kind, amount, free_after, paid_after, searches, details)
+      values (p_user_id, 'daily_reset', v_gain, v_free, v_paid, 0,
+              jsonb_build_object('free_before', coalesce(r.free_credits, 0), 'free_after', v_free,
+                                 'last_reset_before', coalesce(r.last_reset_time::text, ''), 'source', 'charge_units'));
     end if;
   else
     v_free := least(v_free, p_daily_units);
