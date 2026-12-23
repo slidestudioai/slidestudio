@@ -147,7 +147,6 @@
     var input = await waitFor(function () { return document.getElementById('aiSidebarInput'); }, 15000);
     if (!input) return;
     openAiSidebar();
-    try { input.placeholder = (typeof window.t === 'function' ? window.t('Mavzuni yozing') : 'Mavzuni yozing') + '…'; } catch (e) {}
     try { if (!window.__ssTgPhone) input.focus({ preventScroll: true }); } catch (e) {}
   }
 

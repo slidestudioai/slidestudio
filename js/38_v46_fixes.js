@@ -256,10 +256,6 @@
     (async function () {
       var n = await window.ssLoadTgAlbum();
       try { if (typeof toggleAISidebar === 'function') toggleAISidebar(true, { noFocus: true }); } catch (e) {}
-      var input = document.getElementById('aiSidebarInput');
-      if (n && input) {
-        try { input.placeholder = 'Rasmlar (' + (n > 1 ? '#1–#' + n : '#1') + ') haqida nima yasay? Mavzuni yozing…'; } catch (e) {}
-      }
     })();
   }
 })();

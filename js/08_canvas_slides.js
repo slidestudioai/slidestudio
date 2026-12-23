@@ -467,9 +467,8 @@
       });
       const sidebarInput = document.getElementById('aiSidebarInput');
       if (sidebarInput) {
-        sidebarInput.placeholder = isLoggedIn
-          ? 'Butun slayd uchun buyruq...'
-          : 'Buyruq yozing (yuborish uchun tizimga kiring)...';
+        // v123: one short word in every case (a long hint did not fit on a phone and wrapped over the field)
+        sidebarInput.placeholder = 'Matn kiriting...';
       }
       const bottomTa = document.getElementById('bottomAiTextarea');
       if (bottomTa) {
