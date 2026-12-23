@@ -154,9 +154,12 @@
     openAiSidebar();
     input.value = topic + ' mavzusida taqdimot yarat';
     try { if (typeof autoGrowSidebarInput === 'function') autoGrowSidebarInput(input); } catch (e) {}
-    var logged = await waitFor(function () { return !isGuestToken(token()); }, inTg ? 15000 : 600, 300);
+    var logged = await waitFor(function () { return !isGuestToken(token()); }, inTg ? 30000 : 600, 300);
     if (!logged) { toast('AI ishlashi uchun avval tizimga kiring \u2014 mavzu yozib qo\u2018yildi.', 'info'); return; }
     await sleep(700);                                        // slaydlar/WS tayyor bo'lsin
+    // v107: wait for the server connection too (a page just opened from the bot): before, the topic was sent before
+    // it opened and was lost with «Server bilan aloqa yo'q». A send that still comes early waits in a queue.
+    await waitFor(function () { try { return socket && socket.readyState === 1; } catch (e) { return false; } }, 20000, 200);
     if (typeof isAiStreaming !== 'undefined' && isAiStreaming) return;
     try { sendSidebarAiPrompt(); } catch (e) { console.warn('[tg] topic', e); }
   }

@@ -288,14 +288,14 @@
       }
     }
     window._ssErrText = _ssErrText;
-    let _manualSocketClose = false;
+    let _manualSocketClose = false, _wsFails = 0;
     function initWebSocket() {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       // Audit C4: token is NOT put in the URL (URLs are written to server/proxy access logs).
       // The server reads the token from each message body.
       let wsUrl = `${protocol}//${window.location.host}/ws/chat`;
       socket = new WebSocket(wsUrl);
-      socket.onopen = () => { try { _ssSendResume(); } catch (e) {} };   // Audit H5
+      socket.onopen = () => { _wsFails = 0; try { _ssSendResume(); } catch (e) {} try { _ssFlushSendQueue(); } catch (e) {} };   // Audit H5; v107: queued messages
       socket.onmessage = async (event) => {
         try {
           const data = JSON.parse(event.data);
@@ -458,7 +458,9 @@
               : "Ulanish uzildi. Qayta ulanmoqda. Kerak bo'lsa «Davom ettirish»ni bosing (avtomatik davom yo'q).", 'error');
           }
         }
-        const _delay = _manualSocketClose ? 150 : 3000;
+        // v107: the first tries come quickly (a waking server / a blink in the network), then every 3 s
+        const _delay = _manualSocketClose ? 150 : [400, 1000, 2000][_wsFails] || 3000;
+        _wsFails++;
         _manualSocketClose = false;
         setTimeout(initWebSocket, _delay);
       };
@@ -2155,6 +2157,7 @@
           _sent = true;
         }
       } catch (e) {}
+      try { if (window._ssDropSendQueue) window._ssDropSendQueue(); } catch (e) {}   // v107: a message still waiting is not sent
       if (!_sent) { try { _manualSocketClose = true; if (socket) socket.close(); } catch (e) {} }
       // Socket qayta ochilishi mumkin — lekin yangi stream boshlanmasin
       setTimeout(() => { window._userStoppedAi = false; }, 3000);
