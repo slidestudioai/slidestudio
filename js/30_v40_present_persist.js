@@ -892,8 +892,12 @@
     setTimeout(async function () {
       try {
         if (!(window.ssIsPristineDeck && window.ssIsPristineDeck())) return;
-        if (typeof initProjectFromUrl !== 'function') return;
-        await initProjectFromUrl();
+        // v118: only a saved deck is opened here. Before, initProjectFromUrl() was called: with nothing to open (the
+        // Mini App opened for a NEW deck) it built the empty deck again from zero — the slides were cleared and drawn
+        // again, so the Mini App looked like it loaded a second time right after opening.
+        if (typeof window.ssLoadSavedProject !== 'function' || typeof window.ssOpenSavedDeck !== 'function') return;
+        var sv = await window.ssLoadSavedProject();
+        if (sv && window.ssIsPristineDeck && window.ssIsPristineDeck()) await window.ssOpenSavedDeck(sv);
       } catch (e) { console.warn('[draft] kirgandan keyin', e); }
     }, 300);
   });

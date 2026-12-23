@@ -317,6 +317,18 @@
             }
 
             if (userSwitched && !window.__ssUserLogout && _event !== "TOKEN_REFRESHED" && _event !== "INITIAL_SESSION") {
+              // v118: the Telegram Mini App moved to the right account at start (an old session of the other account
+              // was in its storage) and nothing was made / opened yet: the page is NOT reloaded — before, the Mini
+              // App opened and then loaded a second time. A reload stays when slides of the old account are on screen.
+              try {
+                const _tgApp = !!(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData);
+                const _clean = !!(window.ssIsPristineDeck && window.ssIsPristineDeck()) && !window.__ssDraftRestored;
+                if (_tgApp && _clean) {
+                  window._ssLoginAppliedUid = null;
+                  setTimeout(function () { try { ssApplyLoginInPlace(); } catch (e) {} }, 0);
+                  return;
+                }
+              } catch (e) {}
               try {
                 window.__ssAcctSwitch = true;    // v79: qayta yuklanguncha avto-saqlash yo'q (A slaydlari B ga yozilmasin)
 
@@ -360,7 +372,8 @@
       try { refreshUserProfileSection(); } catch (e) {}
       try { if (window.Monitoring && Monitoring.renderUI) Monitoring.renderUI(); } catch (e) {}
       try { if (typeof updateAuthUI === 'function') updateAuthUI(); } catch (e) {}
-      showToast("✅ Google orqali kirdingiz: " + currentUserEmail);
+      // (the Telegram Mini App signs in with Telegram, not Google — and needs no toast at all)
+      if (!(window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData)) showToast("✅ Google orqali kirdingiz: " + currentUserEmail);
       try { window.dispatchEvent(new CustomEvent('ss-logged-in')); } catch (e) {}
     }
     window.ssApplyLoginInPlace = ssApplyLoginInPlace;
