@@ -410,7 +410,6 @@
       setSel(null);
       if (shown.length) markSent(shown);
       if (!p.want.length) return origSend.call(this, payload);
-      if (typeof isSocketReady === 'function' && !isSocketReady()) return origSend.call(this, payload);   // shows the usual error
       const self = this;
       remember(p.want);
       botStatus('👁 Rasmlar tayyorlanmoqda…');

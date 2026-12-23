@@ -2738,6 +2738,140 @@ async def _run_file(chat_id: int, user: dict, file_id: str, fname: str, size: in
         gc.collect()
 
 
+# ----------------------------------------------------------------------------------------------
+# v108: several pictures (+ a caption or a text right after them) are ONE request. Before, every picture of an
+# album was a separate request: the 1st one got «Redaktorda ochish», the others «⏳ Oldingi so'rov hali
+# bajarilmoqda», and the text after them became a separate topic without the pictures. Now the bot waits a moment
+# (ALBUM_WAIT after the last picture), takes all pictures and the caption / text as the topic, and gives ONE
+# button. The editor gets the pictures numbered #1, #2, … (the AI sees them and puts them on the slides).
+# ----------------------------------------------------------------------------------------------
+ALBUM_WAIT = 2.5              # seconds after the last picture / text before the pictures are taken
+ALBUM_MAX = 10
+ALBUM_TOPIC_WAIT = 10 * 60    # a text this soon after pictures without a caption = the topic for those pictures
+IMAGE_RE = re.compile(r"\.(png|jpe?g|webp|bmp|avif)$", re.I)
+_albums: "OrderedDict[int, dict]" = OrderedDict()
+
+
+def _is_picture(msg: dict, fname: str) -> bool:
+    """A photo, or an image sent as a file (GIF / video / PPTX / PDF keep the old one-file way)."""
+    return bool(msg.get("photo")) or (bool(msg.get("document")) and bool(IMAGE_RE.search(fname or "")))
+
+
+def _album_put(cid: int, keys: List[int]) -> int:
+    now = time.time()
+    for k in [k for k, v in _albums.items() if v["exp"] < now]:
+        _albums.pop(k, None)
+    while len(_albums) > FILES_KEEP:
+        _albums.popitem(last=False)
+    key = secrets.randbelow(2 ** 31 - 1) + 1
+    _albums[key] = {"cid": int(cid), "keys": list(keys), "exp": now + FILE_TTL}
+    return key
+
+
+def _album_url(cid: int, key: int, topic: str = "") -> str:
+    lang = _ctx_lang.get()
+    u = f"{SITE_URL}/?src=tg&tgalbum={_make_token('A', cid, key, FILE_TTL)}" + (f"&lang={lang}" if lang else "")
+    return u + (f"&topic={quote(topic[:500], safe='')}" if topic else "")
+
+
+def _nums(n: int) -> str:
+    return ", ".join(f"#{i}" for i in range(1, n + 1))
+
+
+def album_text(n: int, topic: str = "") -> str:
+    head = f"✅ <b>{n} ta rasm</b> qabul qilindi: {_nums(n)}\n" if n > 1 else "✅ <b>Rasm</b> qabul qilindi: #1\n"
+    if topic:
+        t = topic if len(topic) <= 120 else topic[:117] + "…"
+        return (head + f"✨ Mavzu: <b>«{esc(t)}»</b>\n"
+                "AI slaydlarni shu rasmlar bilan yasaydi.\n"
+                "Boshlash uchun tugmani bosing 👇")
+    return (head + "Endi mavzuni yozing — AI slaydlarni shu rasmlar bilan yasaydi.\n"
+            "<i>Masalan: «Shu rasmlar haqida, 5 ta slayd»</i>\n"
+            "Yoki rasmlarni hozir muharrirda oching 👇")
+
+
+def kb_album(cid: int, key: int, topic: str = "") -> dict:
+    btn = "🚀 Slaydni yaratish" if topic else "✏️ Muharrirda ochish"
+    return {"inline_keyboard": [[_wa(btn, _album_url(cid, key, topic))]]}
+
+
+async def _album_add(chat_id: int, user: dict, incoming: Tuple[str, str, int], caption: str, mg: str = "") -> None:
+    st = _state(chat_id)
+    al = st.get("alb")
+    if not al or al.get("done"):
+        al = st["alb"] = {"items": [], "topic": "", "gen": 0, "mg": ""}
+        st.pop("alb_wait", None)
+    if mg:
+        al["mg"] = mg
+    if len(al["items"]) < ALBUM_MAX:
+        al["items"].append(incoming)
+    if caption and not al["topic"]:
+        al["topic"] = " ".join(caption.split())[:500]
+    al["gen"] += 1
+    _spawn(_album_flush(chat_id, al, al["gen"]))
+
+
+def _album_take_text(chat_id: int, text: str) -> bool:
+    """A text while pictures are still being collected = their topic. True if the text was taken."""
+    al = _state(chat_id).get("alb")
+    if not al or al.get("done"):
+        return False
+    if not al["topic"]:
+        al["topic"] = " ".join(text.split())[:500]
+    al["gen"] += 1
+    _spawn(_album_flush(chat_id, al, al["gen"]))
+    return True
+
+
+async def _album_flush(chat_id: int, al: dict, gen: int) -> None:
+    await asyncio.sleep(ALBUM_WAIT)
+    if al.get("gen") != gen or al.get("done"):
+        return                                           # another picture / the text came: that one finishes
+    al["done"] = True
+    st = _state(chat_id)
+    items, topic = al["items"], al["topic"]
+    try:
+        sent = await _send(chat_id, f"📥 <b>{len(items)} ta rasm qabul qilinmoqda…</b>" if len(items) > 1 else "📥 <b>Rasm qabul qilinmoqda…</b>")
+        mid = (sent or {}).get("message_id") if isinstance(sent, dict) else None
+        keys = []
+        for file_id, fname, size in items:
+            if size and size > FILE_MAX:
+                continue
+            data = await _download_tg_file(file_id, FILE_MAX)
+            if data:
+                keys.append(_file_put(chat_id, fname, data))
+            data = None
+        if not keys:
+            await _edit(chat_id, mid, "⚠️ Rasmlarni yuklab bo'lmadi (har biri 15 MB dan oshmasin). Qayta yuboring.")
+            return
+        key = _album_put(chat_id, keys)
+        _funnel("album_topic" if topic else "album")
+        await _edit(chat_id, mid, album_text(len(keys), topic), kb_album(chat_id, key, topic))
+        if not topic:
+            st["alb_wait"] = {"key": key, "n": len(keys), "ts": time.time()}
+    except Exception as e:
+        _warn("album", f"rasmlar qabuli xatosi: {type(e).__name__}: {str(e)[:140]}")
+        await _send(chat_id, "⚠️ Rasmlarni qabul qilib bo'lmadi. Keyinroq qayta urinib ko'ring.")
+    finally:
+        gc.collect()
+
+
+async def _album_topic(chat_id: int, text: str) -> bool:
+    """A text soon after pictures without a caption: the topic for those pictures (one new message, one button)."""
+    st = _state(chat_id)
+    w = st.get("alb_wait")
+    if not w:
+        return False
+    st.pop("alb_wait", None)
+    a = _albums.get(w["key"])
+    if time.time() - w["ts"] > ALBUM_TOPIC_WAIT or not a or a["exp"] < time.time():
+        return False
+    topic = " ".join(text.split())[:500]
+    _funnel("album_topic")
+    await _send(chat_id, album_text(w["n"], topic), kb_album(chat_id, w["key"], topic))
+    return True
+
+
 async def _show_balance(cid: int, user: dict) -> None:
     i = await _balance_info(user)
     if not i:
@@ -3078,6 +3212,8 @@ async def _handle_text(chat_id: int, user: dict, text: str) -> None:
     if st.get("sup_await"):                               # v70: «💬 Adminga yozish» dan keyingi xabar — adminga
         await _support_take(chat_id, user, text)
         return
+    if _album_take_text(chat_id, text) or await _album_topic(chat_id, text):   # v108: the topic for the pictures
+        return
     st["ui"] = None
     talk = _smalltalk.classify(text) or ({"intent": "greet", "lang": ""} if GREETING_RE.match(text) else None)
     if talk:
@@ -3170,7 +3306,8 @@ async def handle_update(data: dict) -> None:
     user = msg.get("from") or {}
     if not isinstance(chat_id, int) or user.get("is_bot") or not isinstance(user.get("id"), int):
         return
-    if _limited(chat_id):
+    _mg = msg.get("media_group_id")                # v108: the pictures of one album count once (up to 10 in a second)
+    if not (_mg and (_state(chat_id).get("alb") or {}).get("mg") == str(_mg)) and _limited(chat_id):
         return
     await _use_lang(user)
     _activity(user)
@@ -3192,6 +3329,9 @@ async def handle_update(data: dict) -> None:
             return
 
     incoming = _incoming_file(msg)
+    if incoming and _is_picture(msg, incoming[1]):        # v108: pictures (+ caption) are collected into one request
+        await _album_add(chat_id, user, incoming, str(msg.get("caption") or ""), str(msg.get("media_group_id") or ""))
+        return
     if incoming:
         if _is_busy(_state(chat_id)):
             await _send(chat_id, "⏳ Oldingi so'rov hali bajarilmoqda — biroz kuting.")
@@ -3716,6 +3856,22 @@ async def telegram_file(t: str = ""):
         return JSONResponse({"error": "expired"}, status_code=410)
     return Response(content=f["data"], media_type="application/octet-stream",
                     headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-File-Name": quote(f["name"])})
+
+
+@router.get("/api/telegram/album")
+async def telegram_album(t: str = ""):
+    """v108: the pictures of one bot request -> a list of one-file links (each read by /api/telegram/file)."""
+    if not ENABLED:
+        return JSONResponse({"error": "disabled"}, status_code=503)
+    ids = _check_token("A", t)
+    a = _albums.get(ids[1]) if ids else None
+    if not ids or not a or a["cid"] != ids[0] or a["exp"] < time.time():
+        return JSONResponse({"error": "expired"}, status_code=410)
+    left = max(60, int(a["exp"] - time.time()))
+    files = [{"t": _make_token("F", ids[0], k, left), "name": _files[k]["name"]} for k in a["keys"] if k in _files]
+    if not files:
+        return JSONResponse({"error": "expired"}, status_code=410)
+    return JSONResponse({"files": files}, headers={"Cache-Control": "no-store"})
 
 
 SEND_FILE_MAX = 25 * 1024 * 1024                 # Telegram Bot API: 50 MB gacha; sayt so'rov limiti 25 MB
