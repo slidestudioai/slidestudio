@@ -317,6 +317,7 @@
             }
 
             if (userSwitched && !window.__ssUserLogout && _event !== "TOKEN_REFRESHED" && _event !== "INITIAL_SESSION") {
+              ssStopAiForAuth();          // v124: the old account's AI answer must not go on in the new account
               // v118: the Telegram Mini App moved to the right account at start (an old session of the other account
               // was in its storage) and nothing was made / opened yet: the page is NOT reloaded — before, the Mini
               // App opened and then loaded a second time. A reload stays when slides of the old account are on screen.
@@ -629,12 +630,22 @@
     }
     window.ssConfirmLogout = ssConfirmLogout;
 
+    function ssStopAiForAuth() {
+      try {
+        let busy = false;
+        try { busy = !!isAiStreaming || !!window._ssAiReq; } catch (e) { busy = !!window._ssAiReq; }
+        if (busy && typeof window.stopAiStream === 'function') window.stopAiStream();
+      } catch (e) {}
+    }
+    window.ssStopAiForAuth = ssStopAiForAuth;
     async function handleLogout(opts) {
       // every «Chiqish» button asks first; {confirmed: true} = already confirmed (tests / internal)
       if (!(opts && opts.confirmed)) {
         const ok = await ssConfirmLogout();
         if (!ok) return false;
       }
+      // v124: an AI answer that is still building slides is stopped first (before, it went on after the logout)
+      ssStopAiForAuth();
       // v84: the latest edits go to the account's cloud copy FIRST (it is opened again after the next sign-in);
       // only then this device's copy is deleted — before, the edits of the last 10 s were lost
       try { if (window.ssFlushCloud) await window.ssFlushCloud(5000); } catch (e) {}

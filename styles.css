@@ -1466,3 +1466,14 @@ button, .tb-btn, .modal-btn { -webkit-tap-highlight-color: transparent; }
     #editPreviewBanner .epb-text { flex: 1 1 260px; }
     #editPreviewBanner button { border-radius: 10px; padding: 6px 12px; font-size: 13px; font-weight: 700; cursor: pointer; border: 1px solid #fdba74; background: #fff; color: #9a3412; }
     #editPreviewBanner .epb-cancel { background: #ea580c; border-color: #ea580c; color: #fff; }
+
+    /* v124: phone — a clear «✨ AI» button bottom right (the header AI button was a small unlabeled circle) */
+    .ss-ai-fab { display: none; }
+    @media (max-width: 768px) {
+      .ss-ai-fab { display: flex; align-items: center; gap: 6px; position: fixed; right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 72px);
+        z-index: 8500; border: none; border-radius: 999px; padding: 11px 18px 11px 15px; font: 600 15px/1 system-ui, -apple-system, sans-serif;
+        color: #fff; background: linear-gradient(135deg, #7c3aed, #2563eb); box-shadow: 0 8px 22px rgba(79, 70, 229, .45); cursor: pointer;
+        -webkit-tap-highlight-color: transparent; }
+      .ss-ai-fab:active { transform: scale(.96); }
+      body.ai-panel-open .ss-ai-fab, body.ai-keyboard-lock .ss-ai-fab, .presenting .ss-ai-fab { display: none; }
+    }
