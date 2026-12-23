@@ -182,7 +182,7 @@ def test_about_button_sends_the_guide_with_3_day_rule(sb, monkeypatch):
     rows = tb.kb_home()["inline_keyboard"]
     assert rows[3][0]["callback_data"] == "inv" and rows[3][1]["callback_data"] == "about"
     asyncio.run(tb.handle_update(_cb("about")))
-    t = [p for m, p in http.calls if m == "sendMessage"][-1]["text"]
+    t = [p for m, p in http.calls if m in ("sendMessage", "editMessageText")][-1]["text"]
     assert "3" in t and "PPTX" in t and "PDF" in t and ("Yangi slayd" in t or "Новые слайды" in t or "New slides" in t)
 
 
@@ -203,7 +203,7 @@ def test_home_menu_has_the_referral_button(sb, monkeypatch):
     tb._chats.pop(5551, None)
     shown = []
 
-    async def fake_invite(cid, user):
+    async def fake_invite(cid, user, mid=None):
         shown.append(cid)
     monkeypatch.setattr(tb, "_show_invite", fake_invite)
     datas = [b.get("callback_data") for r in tb.kb_home()["inline_keyboard"] for b in r]

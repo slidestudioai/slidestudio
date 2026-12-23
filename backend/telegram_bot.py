@@ -394,6 +394,16 @@ def kb_linked() -> dict:
     return {"inline_keyboard": rows}
 
 
+BACK_BTN = "⬅️ Orqaga"
+REPORT_BTN = "🚨 Shikoyat / taklif"
+
+
+def _back_row() -> list:
+    """v113: every menu section has «⬅️ Orqaga» — it turns the SAME message back into the main menu (the chat is not
+    filled with a new message for every tap)."""
+    return [_btn(BACK_BTN, "home")]
+
+
 def kb_balance(info: Optional[dict] = None) -> dict:
     info = info or {}
     rows = []
@@ -401,7 +411,7 @@ def kb_balance(info: Optional[dict] = None) -> dict:
         rows.append([_btn("➕ Varaq sotib olish", "buy")])
     if not info.get("linked"):                       # ixtiyoriy: Google akkauntni ulash (balans va slaydlar bir xil)
         rows.append([_btn("🔗 Google ulash", "linkinfo")])
-    rows.append([_btn("🆕 Yangi slayd", "new")])
+    rows.append(_back_row())
     return {"inline_keyboard": rows}
 
 
@@ -2705,6 +2715,17 @@ async def _edit(chat_id: int, msg_id: Optional[int], text: str, kb: Optional[dic
     await tg("editMessageText", **payload)
 
 
+async def _screen(chat_id: int, msg_id: Optional[int], text: str, kb: Optional[dict] = None) -> None:
+    """v113: a menu section: the tapped message itself changes (edit). Without a message (a command such as /balans)
+    or when Telegram refuses the edit (too old a message) a new message is sent."""
+    if msg_id:
+        payload: Dict[str, Any] = {"chat_id": chat_id, "message_id": msg_id, "text": text[:4000], "parse_mode": "HTML",
+                                   "disable_web_page_preview": True, "reply_markup": kb or {"inline_keyboard": []}}
+        if await tg("editMessageText", **payload) is not None:
+            return
+    await _send(chat_id, text, kb)
+
+
 # ----------------------------------------------------------------------------------------------
 # Update ishlovi
 # ----------------------------------------------------------------------------------------------
@@ -2964,12 +2985,12 @@ async def _album_topic(chat_id: int, text: str) -> bool:
     return True
 
 
-async def _show_balance(cid: int, user: dict) -> None:
+async def _show_balance(cid: int, user: dict, mid: Optional[int] = None) -> None:
     i = await _balance_info(user)
     if not i:
-        await _send(cid, "⚠️ Hozir balansni o'qib bo'lmadi. Birozdan keyin qayta urinib ko'ring.", kb_main())
+        await _screen(cid, mid, "⚠️ Hozir balansni o'qib bo'lmadi. Birozdan keyin qayta urinib ko'ring.", {"inline_keyboard": [_back_row()]})
         return
-    await _send(cid, await _credits_text(user), kb_balance(i))
+    await _screen(cid, mid, await _credits_text(user), kb_balance(i))
 
 
 async def _do_buy(cid: int, user: dict, product: str = "pack") -> None:
@@ -3021,14 +3042,14 @@ def _contact_email_sync(uid: str) -> str:
         return ""
 
 
-async def _link_help(cid: int) -> None:
+async def _link_help(cid: int, mid: Optional[int] = None) -> None:
     url = f"{SITE_URL}/?tglink={_make_token('L', cid, 0, LINK_TTL)}"
-    await _send(
-        cid,
+    await _screen(
+        cid, mid,
         "🔗 <b>Sayt akkauntini ulash</b> (Google)\n\n1️⃣ Pastdagi tugmani bosing — sayt ochiladi\n2️⃣ Google bilan kiring — ulash <b>o'zi</b> tugaydi ✅\n\n"
         "<i>Telegram ichida Google kirishga ruxsat bermasa: havolani ⋮ → «Brauzerda ochish» orqali oching.</i>\n"
         "Yoki saytda: ⚙️ Sozlamalar → <b>«Telegram botni ulash»</b> (bir bosish).",
-        {"inline_keyboard": [[{"text": "🌐 Saytda ulash", "url": url}]]},
+        {"inline_keyboard": [[{"text": "🌐 Saytda ulash", "url": url}], _back_row()]},
     )
 
 
@@ -3057,7 +3078,7 @@ async def _do_link(cid: int, user: dict, code: str) -> bool:
         if not res.get("ok"):
             await asyncio.to_thread(_link_code_restore_sync, got)
     if res.get("ok"):
-        await _send(cid, _linked_text(res), kb_linked())
+        await _send(cid, _linked_text(res), kb_home())   # v113: the full main menu after linking
         await _claim_pending_ref(cid, user)               # do'st havolasi bilan kelgan bo'lsa — endi bonus hisoblanadi
         return True
     elif res.get("error") == "db":
@@ -3077,10 +3098,10 @@ def _ref_api() -> dict:
 _REF_RE = re.compile(r"^[A-Za-z0-9]{6,12}$")
 
 
-async def _show_invite(cid: int, user: dict) -> None:
+async def _show_invite(cid: int, user: dict, mid: Optional[int] = None) -> None:
     api = _ref_api()
     if not api.get("stats"):
-        await _send(cid, "⚙️ Taklif tizimi hozircha mavjud emas.", kb_main())
+        await _screen(cid, mid, "⚙️ Taklif tizimi hozircha mavjud emas.", {"inline_keyboard": [_back_row()]})
         return
     try:
         uid, email = await _ensure_uid(user)
@@ -3089,7 +3110,7 @@ async def _show_invite(cid: int, user: dict) -> None:
         return
     r = await api["stats"](uid)
     if r.get("error"):
-        await _send(cid, "⚙️ Taklif tizimi hozir ishlamayapti. Keyinroq urinib ko'ring.", kb_main())
+        await _screen(cid, mid, "⚙️ Taklif tizimi hozir ishlamayapti. Keyinroq urinib ko'ring.", {"inline_keyboard": [_back_row()]})
         return
     code = r["code"]
     uname = await _bot_username()
@@ -3101,7 +3122,7 @@ async def _show_invite(cid: int, user: dict) -> None:
             f"🤖 Bot havolasi:\n<code>{esc(bot_link)}</code>\n\n🌐 Sayt havolasi:\n<code>{esc(site_link)}</code>\n\n"
             f"👥 Taklif qilinganlar: <b>{r.get('invited', 0)}</b> · 🎉 Olingan bonus: <b>+{r.get('bonus_total', 0)}</b> varaq")
     share = f"https://t.me/share/url?url={quote(bot_link, safe='')}&text={quote('Slide Studio — AI bilan slayd yarating. Mening havolam orqali kiring:', safe='')}"
-    await _send(cid, text, {"inline_keyboard": [[{"text": "📤 Do'stga yuborish", "url": share}], [_btn("💳 Balans", "bal")]]})
+    await _screen(cid, mid, text, {"inline_keyboard": [[{"text": "📤 Do'stga yuborish", "url": share}], _back_row()]})
 
 
 async def _claim_ref(cid: int, user: dict, code: str, quiet: bool = False) -> None:
@@ -3187,8 +3208,9 @@ async def _show_settings(cid: int, user: dict, mid: Optional[int] = None) -> Non
         [_btn("💳 Balans", "bal")],
         [_btn(SUP_BTN, "sup")],
         [_btn("🌐 Til / Язык / Language", "langpick")],
+        _back_row(),
     ]}
-    await _edit(cid, mid, text, kb)
+    await _screen(cid, mid, text, kb)
 
 
 async def _menu_action(cid: int, user: dict, action: str) -> None:
@@ -3242,18 +3264,20 @@ async def _handle_callback(cb: dict) -> None:
         await tg("editMessageReplyMarkup", chat_id=cid, message_id=mid, reply_markup={"inline_keyboard": []})
         await _send(cid, "Bekor qilindi.", kb_reply())
         return
-    if data in ("credits", "bal"):
-        await _show_balance(cid, user)
+    if data == "home":
+        await _show_home(cid, user, mid)
+    elif data in ("credits", "bal"):
+        await _show_balance(cid, user, mid)
     elif data == "inv":
-        await _show_invite(cid, user)
+        await _show_invite(cid, user, mid)
     elif data == "buy":
         await _do_buy(cid, user, "pack")
     elif data in ("pro", "buypro"):                      # eski xabarlardagi Pro tugmalari
-        await _show_balance(cid, user)
+        await _show_balance(cid, user, mid)
     elif data == "linkinfo":
-        await _link_help(cid)
+        await _link_help(cid, mid)
     elif data == "unl":
-        await _send(cid, UNLINK_ASK, kb_unlink_ask())
+        await _screen(cid, mid, UNLINK_ASK, kb_unlink_ask())
     elif data in ("unl_yes", "unl_tg"):                  # v112: the user chooses where the paid pages stay
         await tg("editMessageReplyMarkup", chat_id=cid, message_id=mid, reply_markup={"inline_keyboard": []})
         to_tg = data == "unl_tg"
@@ -3262,14 +3286,14 @@ async def _handle_callback(cb: dict) -> None:
             await _send(cid, unlinked_text(to_tg, moved), kb_home())
         else:
             await _send(cid, "⚙️ Hozir bajarib bo'lmadi. Keyinroq urinib ko'ring.")
-    elif data == "unl_no":
-        await tg("editMessageReplyMarkup", chat_id=cid, message_id=mid, reply_markup={"inline_keyboard": []})
+    elif data == "unl_no":                               # v113: «Yo'q» — back to the settings in the same message
+        await _show_settings(cid, user, mid)
     elif data == "dismiss":
         await tg("editMessageReplyMarkup", chat_id=cid, message_id=mid, reply_markup={"inline_keyboard": []})
     elif data == "about":
-        await _send_guide(cid)
+        await _send_guide(cid, mid)
     elif data == "set":
-        await _show_settings(cid, user)
+        await _show_settings(cid, user, mid)
     else:
         # v102: eski xabarlardagi slayd tugmalari (qayta yaratish, tahrir, dizayn, rasm, «Slaydlarim» ...) — slayd endi
         # muharrirda (Mini App) yasaladi va tahrirlanadi
@@ -3279,13 +3303,25 @@ async def _handle_callback(cb: dict) -> None:
 SMALLTALK_PAUSE = 1.0          # tests set 0
 
 
-async def _send_guide(cid: int) -> None:
+async def _send_guide(cid: int, mid: Optional[int] = None) -> None:
     """v83: «ℹ️ Bot haqida»: imkoniyatlar, 3 kunlik saqlash qoidasi va qisqa yo'riqnoma (saytdagi bilan bir xil matn)."""
     try:
         deep_min = int(_deps["usage_payload"]({}).get("deep_min_paid_pages", 10))
     except Exception:
         deep_min = 10
-    await _send(cid, _smalltalk.guide_text(_cur_lang(cid), deep_min), {"inline_keyboard": [[_btn("🆕 Yangi slayd", "new")]]})
+    # v113: «Bot haqida» — a report button (complaint / idea to the admin) and «Orqaga» instead of «Yangi slayd»
+    await _screen(cid, mid, _smalltalk.guide_text(_cur_lang(cid), deep_min),
+                  {"inline_keyboard": [[_btn(REPORT_BTN, "sup")], _back_row()]})
+
+
+async def _show_home(cid: int, user: dict, mid: Optional[int] = None) -> None:
+    """v113: «⬅️ Orqaga» — the same message becomes the main menu again (the /start text with the balance)."""
+    _state(cid)["ui"] = None
+    try:
+        info = await asyncio.wait_for(_balance_info(user), timeout=WELCOME_WAIT_SEC)
+    except Exception:
+        info = None
+    await _screen(cid, mid, _welcome_text(user.get("first_name") or "", info), kb_home())
 
 
 async def _smalltalk_reply(cid: int, user: dict, st: dict, talk: dict) -> None:
@@ -3982,7 +4018,7 @@ async def telegram_link_complete(request: Request):
         if mark:
             await asyncio.to_thread(_unmark_link_used_sync, key)
         return JSONResponse({"error": res.get("error") or "link_failed"}, status_code=503)
-    await _send(ids[0], _linked_text(res), kb_linked())
+    await _send(ids[0], _linked_text(res), kb_home())   # v113: the full main menu after linking
     try:                                      # v69: the invite bonus also counts when Google is linked from the WEBSITE
         await _claim_pending_ref(ids[0], {"id": ids[0]})
     except Exception as e:

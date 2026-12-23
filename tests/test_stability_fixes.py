@@ -573,16 +573,89 @@ def test_unlink_move_failure_keeps_pages_on_google(sb, monkeypatch):
 def test_bot_unlink_asks_where_pages_stay(sb, monkeypatch):
     sent = []
 
-    async def fake_send(cid, text, kb=None, **kw):
+    async def fake_screen(cid, mid, text, kb=None):
         sent.append((text, kb))
-        return {"message_id": 1}
 
     async def fake_tg(*a, **k):
         return {}
-    monkeypatch.setattr(tg, "_send", fake_send)
+    monkeypatch.setattr(tg, "_screen", fake_screen)
     monkeypatch.setattr(tg, "tg", fake_tg)
     cb = {"id": "1", "data": "unl", "from": {"id": 4244, "first_name": "S"}, "message": {"message_id": 3, "chat": {"id": 4244, "type": "private"}}}
     asyncio.run(tg._handle_callback(cb))
     text, kb = sent[-1]
     datas = [b["callback_data"] for row in kb["inline_keyboard"] for b in row]
     assert datas == ["unl_yes", "unl_tg", "unl_no"] and "qayerda qolsin" in text
+
+
+# ---------------------------------------------------------------------------------------------
+# v113: bot menu sections change the SAME message and have «⬅️ Orqaga»; «Bot haqida» has a report button
+# ---------------------------------------------------------------------------------------------
+def _menu_rig(monkeypatch):
+    calls = []
+
+    async def fake_tg(method, **kw):
+        calls.append((method, kw))
+        return {"message_id": kw.get("message_id", 9)}
+
+    async def info(user):
+        return {"free": 3, "paid": 0, "unlimited": False, "linked": False, "email": "tg7@t.me"}
+    monkeypatch.setattr(tg, "tg", fake_tg)
+    monkeypatch.setattr(tg, "_balance_info", info)
+
+    async def _noop(*a, **k):
+        return None
+    monkeypatch.setattr(tg, "_use_lang", _noop)
+    monkeypatch.setattr(tg, "_activity", lambda *a, **k: None)
+    return calls
+
+
+def _tap(data, mid=55):
+    return {"id": "1", "data": data, "from": {"id": 7, "first_name": "Ali"},
+            "message": {"message_id": mid, "chat": {"id": 7, "type": "private"}}}
+
+
+def _datas(kb):
+    return [b.get("callback_data") for row in kb["inline_keyboard"] for b in row]
+
+
+@pytest.mark.parametrize("data", ["bal", "set", "about", "linkinfo"])
+def test_menu_section_edits_the_same_message_with_back(monkeypatch, data):
+    calls = _menu_rig(monkeypatch)
+    asyncio.run(tg._handle_callback(_tap(data)))
+    edits = [kw for m, kw in calls if m == "editMessageText"]
+    assert edits and edits[-1]["message_id"] == 55
+    assert not [1 for m, _ in calls if m == "sendMessage"]            # no new message in the chat
+    assert "home" in _datas(edits[-1]["reply_markup"])
+
+
+def test_about_has_report_button_instead_of_new_slide(monkeypatch):
+    calls = _menu_rig(monkeypatch)
+    asyncio.run(tg._handle_callback(_tap("about")))
+    kb = [kw for m, kw in calls if m == "editMessageText"][-1]["reply_markup"]
+    assert _datas(kb) == ["sup", "home"]
+
+
+def test_back_turns_the_message_into_the_main_menu(monkeypatch):
+    calls = _menu_rig(monkeypatch)
+    asyncio.run(tg._handle_callback(_tap("home")))
+    kw = [kw for m, kw in calls if m == "editMessageText"][-1]
+    assert kw["message_id"] == 55 and "Ali" in kw["text"]
+    assert {"bal", "set", "inv", "about"} <= set(_datas(kw["reply_markup"]))
+
+
+def test_failed_edit_falls_back_to_a_new_message(monkeypatch):
+    calls = _menu_rig(monkeypatch)
+
+    async def fake_tg(method, **kw):
+        calls.append((method, kw))
+        return None if method == "editMessageText" else {"message_id": 1}
+    monkeypatch.setattr(tg, "tg", fake_tg)
+    asyncio.run(tg._handle_callback(_tap("bal")))
+    assert [m for m, _ in calls if m == "sendMessage"]
+
+
+def test_after_linking_the_full_main_menu_comes():
+    import inspect
+    src = inspect.getsource(tg)
+    assert "_linked_text(res), kb_linked()" not in src
+    assert src.count("_linked_text(res), kb_home()") == 2
