@@ -317,6 +317,11 @@ class FakeSupabase:
                 free, last = p_daily_units, now
                 if paid < 0:                             # debt is repaid from the new free pool once
                     free, paid = max(0, p_daily_units + paid), min(0, p_daily_units + paid)
+                gain = (free + paid) - (int(u.get("free_credits") or 0) + int(u.get("paid_credits") or 0))
+                if gain > 0:                             # v122: the renewal gets its own ledger row
+                    led.append({"user_id": p_user_id, "kind": "daily_reset", "amount": gain, "free_after": free,
+                                "paid_after": paid, "searches": 0, "details": {"source": "charge_units"},
+                                "created_at": now.isoformat()})
             else:
                 free = min(free, p_daily_units)
             take, reason = 0, (p_reason or "chat")
