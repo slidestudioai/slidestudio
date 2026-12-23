@@ -513,12 +513,17 @@ async def _see_found(websocket, client, jobs: list, found_all: list, uid, topic:
         if not _search_images_sync:
             return []
         kind = picked[gi][1]
+        # v112: the new search is SHOWN in the chat like the first ones (a spinning row -> green / «topilmadi»).
+        # Before it ran silently: the user did not know pictures were being searched again.
+        await ev({"type": "search_start", "query": q, "kind": kind, "again": True})
         try:
             r = await asyncio.wait_for(asyncio.to_thread(_search_images_sync, q, kind, 12), timeout=10)
         except Exception as e:
             print(f"[IMG-SEARCH] again {q!r}: {type(e).__name__}")
+            await ev({"type": "search_done", "query": q, "kind": kind, "count": 0, "again": True})
             return []
         r = r if isinstance(r, list) else []
+        await ev({"type": "search_done", "query": q, "kind": kind, "count": len(r), "again": True})
         try:
             _pk0 = _ipool.current_pool.get()
             if _pk0 and r:

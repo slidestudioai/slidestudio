@@ -18,11 +18,32 @@
     return confirm(title + '\n' + text);
   }
 
+  /* v112: unlink — where do the PAID pages stay? -> 'google' | 'telegram' | null (cancel) */
+  async function askKeep() {
+    var title = 'Google va Telegram uzilsinmi?';
+    var text = 'Pullik varaqlaringiz qayerda qolsin? Google — saytda Google bilan kirib ishlatasiz. Telegram — botda ishlatasiz. Kunlik bepul varaqlar ikkalasida ham alohida beriladi.';
+    try {
+      if (window.Swal) {
+        var r = await Swal.fire({ title: title, text: text, icon: 'question', showCancelButton: true, showDenyButton: true,
+          confirmButtonText: "💎 Google'da qolsin", denyButtonText: "💎 Telegram'ga o'tsin", cancelButtonText: 'Bekor',
+          confirmButtonColor: '#4285F4', denyButtonColor: '#229ED9', heightAuto: false });
+        return r.isConfirmed ? 'google' : (r.isDenied ? 'telegram' : null);
+      }
+    } catch (e) {}
+    if (!confirm(title + '\n' + text)) return null;
+    return confirm("Varaqlar Telegram'ga o'tsinmi? (OK — Telegram, Bekor — Google'da qoladi)") ? 'telegram' : 'google';
+  }
+  function keptToast(keep, d) {
+    if (keep !== 'telegram') return 'Uzildi. Pullik varaqlar Google akkauntda qoldi.';
+    if (d && d.move_failed) return "Uzildi, lekin varaqlarni o'tkazib bo'lmadi — ular Google akkauntda qoldi.";
+    return "Uzildi. Pullik varaqlar Telegram akkauntiga o'tkazildi.";
+  }
+
   /* v61: Mini App ichida — Google akkaunt holati: ulangan bo'lsa «Uzish», bo'lmasa «Google akkauntni ulash» */
   if (tgw && tgw.initData) {
     var gState = null, gAt = 0;
-    var mpost = async function (action) {
-      var r = await fetch('/api/telegram/miniapp-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ init_data: tgw.initData, action: action }) });
+    var mpost = async function (action, keep) {
+      var r = await fetch('/api/telegram/miniapp-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ init_data: tgw.initData, action: action, keep: keep || '' }) });
       var j = {}; try { j = await r.json(); } catch (e) {}
       return { ok: r.ok, data: j };
     };
@@ -43,9 +64,10 @@
     window.ssGoogleLink = async function () {
       var st = await window.ssGoogleStatus(true);
       if (st.linked) {
-        if (!(await ask('Google akkaunt uzilsinmi?', 'Sotib olingan varaqlar Google akkauntda qoladi, bot esa alohida Telegram akkauntida ishlaydi. Keyin /link bilan qayta ulash mumkin.', 'Uzish'))) return;
-        var u = await mpost('unlink');
-        if (u.ok) { toast('Google akkaunt uzildi.'); setTimeout(function () { location.reload(); }, 900); }
+        var keep = await askKeep();
+        if (!keep) return;
+        var u = await mpost('unlink', keep);
+        if (u.ok) { toast(keptToast(keep, u.data)); setTimeout(function () { location.reload(); }, 1400); }
         else toast('Uzib bo\u2018lmadi. Keyinroq urinib ko\u2018ring.', 'error');
         return;
       }
@@ -81,13 +103,14 @@
     });
   };
 
-  async function api(url) {
+  async function api(url, extra) {
     // v81.3: har doim YANGI token (eskirgani 401 berardi); 401 bo'lsa — sessiya yangilanib bir marta qayta
     var t = window.ssFreshToken ? await window.ssFreshToken(false) : token();
-    var r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t }) });
+    var body = function (tok) { return JSON.stringify(Object.assign({ token: tok }, extra || {})); };
+    var r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body(t) });
     if (r.status === 401 && window.ssFreshToken) {
       t = await window.ssFreshToken(true);
-      r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: t }) });
+      r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body(t) });
     }
     var j = {}; try { j = await r.json(); } catch (e) {}
     return { ok: r.ok, status: r.status, data: j };
@@ -128,9 +151,10 @@
       if (st.ok && st.data && st.data.linked) {
         if (win && !win.closed) win.close();
         // v61: allaqachon ulangan — uzishni taklif qilamiz
-        if (await ask('Telegram bot ulangan', 'Uzsangiz sotib olingan varaqlar shu (Google) akkauntda qoladi, bot esa alohida Telegram akkauntida ishlaydi. Uzilsinmi?', 'Uzish')) {
-          var u = await api('/api/telegram/unlink');
-          if (u.ok) { tState = { linked: false, enabled: true }; tAt = Date.now(); toast('Telegram bot uzildi.'); }
+        var keep = await askKeep();                       // v112: where the paid pages stay
+        if (keep) {
+          var u = await api('/api/telegram/unlink', { keep: keep });
+          if (u.ok) { tState = { linked: false, enabled: true }; tAt = Date.now(); toast(keptToast(keep, u.data)); try { if (typeof loadUserStats === 'function') loadUserStats(true); } catch (e) {} }
           else toast('Uzib bo\u2018lmadi. Keyinroq urinib ko\u2018ring.', 'error');
           try { window.ssTgDecorate(); } catch (e) {}
         }

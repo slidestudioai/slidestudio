@@ -58,7 +58,7 @@
           '<span class="asr-sep-line"></span>';
         c.appendChild(sep);
       }
-      function row(q, kind) {
+      function row(q, kind, again) {
         const c = ensure();
         if (!c) return null;
 
@@ -70,22 +70,24 @@
         r.className = 'ai-search-row searching';
         r.dataset.q = q;
         r.innerHTML = '<span class="material-symbols-outlined spin">travel_explore</span><span class="asr-text"></span>';
-        r.querySelector('.asr-text').textContent = (kind === 'gif' ? 'GIF qidirilmoqda: «' : (kind === 'video' ? 'Video qidirilmoqda: «' : 'Internetdan rasm qidirilmoqda: «')) + q + '»…';
+        if (again) r.dataset.again = '1';
+        r.querySelector('.asr-text').textContent = (again ? '🔁 Mos rasm topilmadi — qayta qidirilmoqda: «'
+          : (kind === 'gif' ? 'GIF qidirilmoqda: «' : (kind === 'video' ? 'Video qidirilmoqda: «' : 'Internetdan rasm qidirilmoqda: «'))) + q + '»…';
         c.appendChild(r);
         return r;
       }
       return {
-        start: function (q, kind) {
+        start: function (q, kind, n, again) {
           active++;
           // v36: qidiruvdan OLDIN yozilgan matn tepada qoladi, qidiruvdan KEYIN yozilgani qidiruv kartasi ostida davom etadi
           try { if (window._aiSearchBreakFor !== currentBotMsgId) { window._aiSearchBreakRaw = null; window._aiSearchBreakFor = currentBotMsgId; } } catch (e) {}
           try { if (window._aiSearchBreakRaw == null) window._aiSearchBreakRaw = (typeof currentAiStreamBuffer === 'string' ? currentAiStreamBuffer.length : 0); } catch (e) {}
-          row(q, kind);
-          try { setMediaSearchStatus('Internetdan qidirilmoqda: «' + String(q).slice(0, 32) + '»…'); } catch (e) {}
+          row(q, kind, again);
+          try { setMediaSearchStatus((again ? 'Qayta qidirilmoqda: «' : 'Internetdan qidirilmoqda: «') + String(q).slice(0, 32) + '»…'); } catch (e) {}
           const log = document.getElementById('aiChatBody');
           try { if (log) log.scrollTop = log.scrollHeight; } catch (e) {}
         },
-        done: function (q, kind, count) {
+        done: function (q, kind, count, again) {
           active = Math.max(0, active - 1);
           const c = chip;
           if (c) {
@@ -97,8 +99,8 @@
                 r.querySelector('.material-symbols-outlined').textContent = count > 0 ? 'check_circle' : 'search_off';
                 r.querySelector('.material-symbols-outlined').classList.remove('spin');
                 r.querySelector('.asr-text').textContent = count > 0
-                  ? ('«' + q + '» — ' + count + ' ta natija topildi, eng mosi tanlanmoqda')
-                  : ('«' + q + '» — hech narsa topilmadi, boshqacha qidirilmoqda');
+                  ? ((r.dataset.again ? '🔁 Qayta qidiruv: «' : '«') + q + '» — ' + count + ' ta natija topildi, eng mosi tanlanmoqda')
+                  : ((r.dataset.again ? '🔁 Qayta qidiruv: «' : '«') + q + '» — hech narsa topilmadi' + (r.dataset.again ? '' : ', boshqacha qidirilmoqda'));
                 break;
               }
             }
@@ -389,11 +391,11 @@
           } else if (data.type === 'search_start') {
             if (!isAiStreaming) return;                 // a late row of a stopped / finished answer
             try { if (typeof bumpAiWatchdog === 'function') bumpAiWatchdog(); } catch (e) {}
-            _ssSearchUi(function () { if (isAiStreaming) AiSearchUI.start(data.query, data.kind, data.n); });
+            _ssSearchUi(function () { if (isAiStreaming) AiSearchUI.start(data.query, data.kind, data.n, !!data.again); });
           } else if (data.type === 'search_done') {
             if (!isAiStreaming) return;
             try { if (typeof bumpAiWatchdog === 'function') bumpAiWatchdog(); } catch (e) {}
-            _ssSearchUi(function () { AiSearchUI.done(data.query, data.kind, data.count); });
+            _ssSearchUi(function () { AiSearchUI.done(data.query, data.kind, data.count, !!data.again); });
           } else if (data.type === 'vision_request' || data.type === 'vision_start' || data.type === 'vision_notes') {
             try { if (window.SSVision) window.SSVision.onMessage(data); } catch (e) {}
           } else if (data.type === 'gif_fix') {

@@ -359,8 +359,10 @@
     } else if (data.type === 'vision_start') {
       // v101 agent: the server tells each step («2 ta rasm mos kelmadi — boshqasini ko'ryapman», «🔍 Qayta qidiryapman…»)
       step(data.search ? (data.text ? String(data.text).slice(0, 140) : '👁 Topilgan rasmlarni tekshiryapman: mavzuga mosmi…') : ('👁 ' + (data.count || 1) + ' ta rasmni ko\'ryapman…'), 'run');
-      botStatus('👁 AI ' + (data.count || 1) + ' ta rasmni ko\'ryapti…');
-    } else if (data.type === 'vision_notes' && data.search) {
+      botStatus(data.search ? '👁 AI topilgan rasmlarni ko\'ryapti…' : '👁 AI rasmni ko\'ryapti…');
+    }
+    if (data.type === 'vision_notes') botStatus('💭 ...');     // v112: the look is over — the «👁 … ko'ryapti» line goes away
+    if (data.type === 'vision_notes' && data.search) {
       // v97: the automatic look at search results — a quiet line, never an error pop-up
       if (data.seen) step('👁 Tekshirildi: ' + (data.seen | 0) + ' ta rasm' + (data.mismatch ? ', ' + data.mismatch + ' tasi mavzuga mos emas — olib tashlandi' : ''), 'ok');
       else step("👁 Topilgan rasmlarni ko'rib bo'lmadi — nomi bo'yicha tanlanadi", 'fail');

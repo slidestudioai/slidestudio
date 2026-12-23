@@ -1105,6 +1105,94 @@ def _unlink_sync(tid: int) -> bool:
         return False
 
 
+def _move_paid_between_sync(src_uid: str, src_email: str, dst_uid: str, dst_email: str) -> int:
+    """v112: all PAID pages src -> dst (unlink with «varaqlar Telegram'ga o'tsin»). The SQL function first (one
+    transaction); without it the same safe two-step way as _move_paid_sync (the caller holds both locks)."""
+    sb = _sb()
+    _deps["get_usage"](dst_uid, dst_email)
+    try:
+        r = sb.rpc("transfer_paid_credits", {"p_from": src_uid, "p_to": dst_uid}).execute()
+        d = r.data[0] if isinstance(r.data, list) and r.data else r.data
+        moved = int((d or {}).get("moved") or 0) if isinstance(d, dict) else int(d or 0)
+        if moved > 0:
+            try:
+                _deps["ledger_log"](dst_uid, "tg_unlink_in", moved, _deps["get_usage"](dst_uid, dst_email), 0, {"from": src_uid})
+                _deps["ledger_log"](src_uid, "tg_unlink_out", -moved, _deps["get_usage"](src_uid, src_email), 0, {"to": dst_uid})
+            except Exception:
+                pass
+        return moved
+    except Exception as e:
+        msg = str(e).lower()
+        if "transfer_paid_credits" not in msg and "pgrst202" not in msg and "could not find" not in msg:
+            raise
+    src = _deps["apply_reset"](_deps["get_usage"](src_uid, src_email))
+    paid = int(src.get("paid_credits") or 0)
+    if paid <= 0:
+        return 0
+    dst = _deps["apply_reset"](_deps["get_usage"](dst_uid, dst_email))
+    dst["paid_credits"] = int(dst.get("paid_credits") or 0) + paid
+    if _deps["save_usage"](dst_uid, dst, 0) is False:
+        raise RuntimeError("dst_save_failed")
+    src["paid_credits"] = 0
+    if _deps["save_usage"](src_uid, src, 0) is False:
+        dst["paid_credits"] = int(dst["paid_credits"]) - paid
+        _deps["save_usage"](dst_uid, dst, 0)
+        raise RuntimeError("src_save_failed")
+    try:
+        _deps["ledger_log"](dst_uid, "tg_unlink_in", paid, dst, 0, {"from": src_uid})
+        _deps["ledger_log"](src_uid, "tg_unlink_out", -paid, src, 0, {"to": dst_uid})
+    except Exception:
+        pass
+    return paid
+
+
+async def _unlink_keep(tid: int, user: dict, to_tg: bool) -> Tuple[bool, Optional[float]]:
+    """v112: unlink; the user chooses where the PAID pages stay: the Google account (default) or the bot's own
+    Telegram account. -> (unlinked, pages moved to Telegram | None when the move failed — they stay on Google)."""
+    linked = await asyncio.to_thread(_linked_sync, tid)
+    if not await asyncio.to_thread(_unlink_sync, tid):
+        return False, 0.0
+    if not to_tg or not linked:
+        return True, 0.0
+    g_uid, g_email = linked
+    try:
+        t_uid, t_email = await asyncio.to_thread(_ensure_uid_sync, {"id": int(tid), "first_name": user.get("first_name") or ""})
+        if not t_uid or t_uid == g_uid:
+            return True, None
+        a, b = sorted([g_uid, t_uid])
+        async with _ulock(a):
+            async with _ulock(b):
+                moved = await asyncio.to_thread(_move_paid_between_sync, g_uid, g_email, t_uid, t_email)
+        return True, moved / _page_units("fast")
+    except Exception as e:
+        _warn("unlink-move", f"varaqlarni Telegram'ga o'tkazib bo'lmadi: {str(e)[:120]}")
+        return True, None
+
+
+def unlinked_text(to_tg: bool, moved: Optional[float]) -> str:
+    if not to_tg:
+        return UNLINKED_TEXT
+    if moved is None:
+        return ("🔌 Sayt akkauntingiz (Google) bu Telegram'dan <b>uzildi</b>.\n"
+                "⚠️ Varaqlarni Telegram'ga o'tkazib bo'lmadi — ular Google akkauntingizda qoldi (yo'qolmadi).\n"
+                "Qayta ulash: «⚙️ Sozlamalar» → «Google akkauntni ulash».")
+    got = f"💎 {_fmt_pages(moved)} pullik varaq Telegram akkauntingizga o'tkazildi.\n" if moved else "Google akkauntda pullik varaq yo'q edi.\n"
+    return ("🔌 Sayt akkauntingiz (Google) bu Telegram'dan <b>uzildi</b>.\n" + got +
+            "Bot endi alohida Telegram akkauntida ishlaydi.\nQayta ulash: «⚙️ Sozlamalar» → «Google akkauntni ulash».")
+
+
+UNLINK_ASK = ("🔓 <b>Google akkaunt uzilsinmi?</b>\n"
+              "Pullik varaqlaringiz qayerda qolsin?\n"
+              "• <b>Google'da</b> — saytda Google bilan kirib ishlatasiz.\n"
+              "• <b>Telegram'da</b> — botda ishlatasiz.\n"
+              "<i>Kunlik bepul varaqlar ikkalasida ham alohida beriladi.</i>")
+
+
+def kb_unlink_ask() -> dict:
+    return {"inline_keyboard": [[_btn("💎 Google'da qolsin", "unl_yes")], [_btn("💎 Telegram'ga o'tsin", "unl_tg")],
+                                [_btn("↩️ Yo'q, uzmayman", "unl_no")]]}
+
+
 def _tg_for_uid_sync(user_id: str) -> Optional[Tuple[int, str]]:
     sb = _sb()
     if not sb:
@@ -3165,13 +3253,13 @@ async def _handle_callback(cb: dict) -> None:
     elif data == "linkinfo":
         await _link_help(cid)
     elif data == "unl":
-        await _send(cid, "🔓 <b>Google akkaunt uzilsinmi?</b>\nSotib olingan varaqlar Google akkauntingizda qoladi. Bot esa alohida Telegram akkauntida ishlaydi (kunlik bepul varaqlar bilan).",
-                    {"inline_keyboard": [[_btn("✅ Ha, uzish", "unl_yes"), _btn("↩️ Yo'q", "unl_no")]]})
-    elif data == "unl_yes":
-        ok = await asyncio.to_thread(_unlink_sync, user["id"])
+        await _send(cid, UNLINK_ASK, kb_unlink_ask())
+    elif data in ("unl_yes", "unl_tg"):                  # v112: the user chooses where the paid pages stay
         await tg("editMessageReplyMarkup", chat_id=cid, message_id=mid, reply_markup={"inline_keyboard": []})
+        to_tg = data == "unl_tg"
+        ok, moved = await _unlink_keep(int(user["id"]), user, to_tg)
         if ok:                                           # v111: the main menu comes back with the message
-            await _send(cid, UNLINKED_TEXT, kb_home())
+            await _send(cid, unlinked_text(to_tg, moved), kb_home())
         else:
             await _send(cid, "⚙️ Hozir bajarib bo'lmadi. Keyinroq urinib ko'ring.")
     elif data == "unl_no":
@@ -3412,8 +3500,10 @@ async def handle_update(data: dict) -> None:
             else:
                 await _link_help(chat_id)
         elif cmd == "/unlink":
-            ok = await asyncio.to_thread(_unlink_sync, user["id"])
-            await _send(chat_id, UNLINKED_TEXT if ok else "⚙️ Hozir bajarib bo'lmadi.", kb_home() if ok else None)
+            if await asyncio.to_thread(_linked_sync, int(user["id"])):    # v112: asks where the paid pages stay
+                await _send(chat_id, UNLINK_ASK, kb_unlink_ask())
+            else:
+                await _send(chat_id, "ℹ️ Bu Telegram hech qanday Google akkauntga ulanmagan.", kb_home())
         elif cmd == "/site":
             await _menu_action(chat_id, user, "site")
         elif cmd in ("/support", "/yordam", "/admin_yoz"):
@@ -3759,9 +3849,14 @@ async def telegram_unlink_web(request: Request):
     """v61: saytdan (Google akkaunt) Telegram botni UZISH. Balanslar ajraladi — bot o'z (Telegram) akkauntiga qaytadi."""
     if not ENABLED:
         return JSONResponse({"error": "telegram_disabled"}, status_code=503)
-    me = await _web_user(request)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    me = await _token_user(str((body or {}).get("token") or "").strip())
     if not me:
         return JSONResponse({"error": "login_required"}, status_code=401)
+    to_tg = str((body or {}).get("keep") or "").lower() == "telegram"      # v112: where the paid pages stay
     try:
         sb = _sb()
         r = await asyncio.to_thread(lambda: sb.table("tg_links").select("tg_id").eq("user_id", me[0]).execute())
@@ -3769,13 +3864,18 @@ async def telegram_unlink_web(request: Request):
     except Exception as e:
         _db_warn(e)
         return JSONResponse({"error": "db_not_ready"}, status_code=503)
-    for tid in tids:
-        if await asyncio.to_thread(_unlink_sync, tid):
+    moved_all: Optional[float] = 0.0
+    for i, tid in enumerate(tids):
+        ok, moved = await _unlink_keep(tid, {"id": tid}, to_tg and i == 0)
+        if ok:
+            if i == 0:
+                moved_all = moved
             try:
-                await _send(tid, UNLINKED_TEXT, kb_home())
+                await _send(tid, unlinked_text(to_tg and i == 0, moved), kb_home())
             except Exception:
                 pass
-    return JSONResponse({"ok": True, "unlinked": len(tids)}, headers={"Cache-Control": "no-store"})
+    return JSONResponse({"ok": True, "unlinked": len(tids), "moved_pages": moved_all, "move_failed": moved_all is None},
+                        headers={"Cache-Control": "no-store"})
 
 
 @router.post("/api/telegram/miniapp-link")
@@ -3795,8 +3895,15 @@ async def telegram_miniapp_link(request: Request):
     if action == "link":
         return JSONResponse({"url": f"{SITE_URL}/?tglink={_make_token('L', tid, 0, LINK_TTL)}"}, headers={"Cache-Control": "no-store"})
     if action == "unlink":
-        ok = await asyncio.to_thread(_unlink_sync, tid)
-        return JSONResponse({"ok": bool(ok)} if ok else {"error": "db"}, status_code=200 if ok else 503)
+        to_tg = str((body or {}).get("keep") or "").lower() == "telegram"    # v112: where the paid pages stay
+        ok, moved = await _unlink_keep(tid, user, to_tg)
+        if ok:
+            try:
+                await _send(tid, unlinked_text(to_tg, moved), kb_home())
+            except Exception:
+                pass
+        return JSONResponse({"ok": True, "moved_pages": moved, "move_failed": moved is None} if ok else {"error": "db"},
+                            status_code=200 if ok else 503)
     try:
         linked = await asyncio.to_thread(_linked_sync, tid)
     except Exception:
