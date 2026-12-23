@@ -338,9 +338,9 @@ def kb_lite_topic(topic: str) -> dict:
 
 def lite_topic_text(topic: str) -> str:
     t = topic if len(topic) <= 120 else topic[:117] + "…"
-    return (f"✨ <b>«{esc(t)}»</b>\n"
-            "Taqdimot muharrirda tayyorlanadi: saytdagidek dizayn va AI ko'rib tanlagan mos rasmlar.\n"
-            "Tugmani bosing — AI darhol boshlaydi 👇")
+    return (f"✨ Mavzu: <b>«{esc(t)}»</b>\n"
+            "AI slaydlarni muharrirda yasaydi — tayyor dizayn va mavzuga mos rasmlar bilan.\n"
+            "Boshlash uchun tugmani bosing 👇")
 
 
 def _btn(text: str, data: str) -> dict:

@@ -56,3 +56,10 @@ def test_greeting_is_not_a_topic(monkeypatch):
     assert calls and not spawned
 
 
+
+
+def test_topic_reply_text():
+    # v108: the topic is named, the arrow points to the button BELOW the message
+    from backend import telegram_bot as tb
+    t = tb.lite_topic_text("Ai haqida")
+    assert "Mavzu: <b>«Ai haqida»</b>" in t and t.rstrip().endswith("👇") and "👆" not in t
