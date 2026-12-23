@@ -118,6 +118,9 @@
     const re = /#\s*(\d{1,4})|(\d{1,4})\s*-?\s*(?:rasm|surat|gif|image|photo|картин|фото)|(?:rasm|surat|image|picture|photo|картинк\w*|фото)\s*(?:№|#)?\s*(\d{1,4})\b/gi;
     let m;
     while ((m = re.exec(t))) { const n = +(m[1] || m[2] || m[3]); if (n > 0) out.add(n); }
+    // v109: a range «#1–#3» / «#2-#5» means every picture in it (before, only #1 and #3)
+    const rr = /#\s*(\d{1,4})\s*[-–—]\s*#?\s*(\d{1,4})/g;
+    while ((m = rr.exec(t))) { for (let n = +m[1]; n <= +m[2] && n - +m[1] < 20; n++) if (n > 0) out.add(n); }
     return Array.from(out);
   }
 
@@ -240,6 +243,14 @@
       const p = byNum.get(n);
       if (p && look) add({ key: 'img:' + n, label: 'Picture #' + n + (p.slide ? ' on slide ' + p.slide : ' (uploaded)'), kind: 'pic', pic: p });
     });
+    // v109: uploaded pictures the message names (#1, «#1–#3») and the AI has not seen yet: it looks at them now.
+    // Before, «Shu 3 ta rasm (#1–#3) asosida taqdimot yarat» sent no picture: the AI looked at one itself, did
+    // not know what the deck was about and answered «I can only help with creating … slides».
+    if (!look) {
+      const named = new Set(mentionedImages(text));
+      pics.filter((p) => p.where === 'pending' && named.has(p.num) && !noteOf(p.num, p.src)).slice(0, MAX_SEND)
+        .forEach((p) => add({ key: 'img:' + p.num, label: 'Picture #' + p.num + ' (uploaded, not on a slide yet)', kind: 'pic', pic: p }));
+    }
     if (!look && placeIntent(text)) {
       // the user asks to place an uploaded picture: the AI looks at the ones it has not seen (memory notes for the rest)
       pics.filter((p) => p.where === 'pending' && !noteOf(p.num, p.src)).slice(-MAX_SEND)

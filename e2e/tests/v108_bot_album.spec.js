@@ -25,7 +25,7 @@ test('pictures + topic from the bot: #1 and #2 in the picture bar, the topic ask
   const errors = await openEditor(page, '/?src=tg&tgalbum=TOK&topic=' + encodeURIComponent('Manshu rasmlar haquda'));
   await expect.poll(() => page.evaluate(() => pendingImagesStore.map((i) => i.globalNum)), { timeout: 20000 }).toEqual([1, 2]);
   await expect(page.locator('#pendingImagesCards .pending-card-badge')).toHaveText(['#1', '#2']);
-  await expect.poll(() => page.evaluate(() => document.getElementById('aiSidebarInput').value)).toContain('Manshu rasmlar haquda. Shu 2 ta rasmdan (#1–#2)');
+  await expect.poll(() => page.evaluate(() => document.getElementById('aiSidebarInput').value)).toContain('Manshu rasmlar haquda. Taqdimotni yuklangan 2 ta rasm (#1–#2) asosida yarat');
   expect(page.url()).not.toContain('tgalbum');
   expect(errors).toEqual([]);
 });

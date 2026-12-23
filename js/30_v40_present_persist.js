@@ -793,6 +793,9 @@
         cloud.mine = Math.max(cloud.mine, +rec.savedAt || 0, cl ? (+cl.savedAt || 0) : 0);   // not opened again by itself
         window.__ssRestoreDeclined = true;
       };
+      // v109: opened from the bot for a NEW deck (a topic, «🆕 Yangi slayd», pictures): the old deck is not offered —
+      // before, «Oldingi taqdimotingiz bor» came up over the deck the AI was already making
+      if (window.__ssFreshDeck || FRESH_FROM_BOT) { decline(); return null; }
       if (!working && !window.__ssNoRestoreAsk) {
         // v92: the editor opens fully first (a new deck); the choice is a card INSIDE the page, not a full-screen
         // window in front of a half-loaded editor. «Ochish» puts the old deck in place of the new one.
@@ -807,6 +810,8 @@
       return accept();
     } catch (e) { return null; }
   };
+  // read at load, before 33_v43_telegram.js takes &topic= off the address
+  var FRESH_FROM_BOT = /[?&](topic|tgalbum)=|[?&]new=1(&|$)/.test(location.search);
   function askRestore(rec) {
     if (window.__ssNoRestoreAsk) return Promise.resolve(true);         // tests / embedded uses
     window.__ssRestoreAsking = true;

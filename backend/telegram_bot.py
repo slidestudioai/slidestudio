@@ -3679,6 +3679,24 @@ async def _token_user(token: str) -> Optional[Tuple[str, str]]:
     return None
 
 
+def _tid_for_uid_sync(uid: str, email: str) -> Optional[int]:
+    """v110: the Telegram chat of a SITE account: a Google account linked to the bot (tg_links), or a Telegram account
+    itself (tg<ID>@t.me). None when the account has no Telegram."""
+    m = re.fullmatch(r"tg(\d{3,20})@" + re.escape(TG_EMAIL_DOMAIN), str(email or "").strip().lower())
+    if m:
+        return int(m.group(1))
+    sb = _sb()
+    if not sb:
+        return None
+    try:
+        r = sb.table("tg_links").select("tg_id").eq("user_id", str(uid)).limit(1).execute()
+        if r.data and r.data[0].get("tg_id") is not None:
+            return int(r.data[0]["tg_id"])
+    except Exception as e:
+        _warn("links", f"tg_links o'qilmadi: {str(e)[:100]}")
+    return None
+
+
 @router.post("/api/telegram/link-code")
 async def telegram_link_code(request: Request):
     """Saytdagi «✈️ Telegram» tugmasi: bir martalik kod (30 daqiqa) + botni ochish havolasi."""
@@ -3713,7 +3731,9 @@ async def telegram_link_status(request: Request):
         linked = bool(r.data)
     except Exception:
         pass
-    return JSONResponse({"linked": linked, "enabled": True}, headers={"Cache-Control": "no-store"})
+    is_tg = str(me[1] or "").lower().endswith("@" + TG_EMAIL_DOMAIN)
+    # v110 can_send: the account has a Telegram chat -> «✈️ Telegram'ga ham yuborish» in the export window
+    return JSONResponse({"linked": linked, "enabled": True, "can_send": bool(linked or is_tg)}, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/api/telegram/unlink")
@@ -3900,9 +3920,18 @@ async def telegram_send_file(request: Request, name: str = ""):
     if not ENABLED:
         return JSONResponse({"error": "telegram_disabled"}, status_code=503)
     user = verify_init_data(str(request.headers.get("x-tg-init-data") or ""))
-    if not user:
-        return JSONResponse({"error": "invalid_init_data"}, status_code=401)
-    tid = int(user["id"])
+    if user:
+        tid = int(user["id"])
+    else:
+        # v110: from the WEBSITE (Google or Telegram account): the site's token; the file goes to the linked Telegram
+        auth = str(request.headers.get("authorization") or "")
+        me = await _token_user(auth[7:].strip() if auth.lower().startswith("bearer ") else "")
+        if not me:
+            return JSONResponse({"error": "invalid_init_data"}, status_code=401)
+        t = await asyncio.to_thread(_tid_for_uid_sync, me[0], me[1])
+        if not t:
+            return JSONResponse({"error": "no_telegram"}, status_code=409)
+        tid, user = int(t), {"id": int(t)}
     fname = re.sub(r"[\x00-\x1f\x7f/\\]+", " ", str(name or "")).strip()[:120] or "slayd.pptx"
     ext = fname.rsplit(".", 1)[-1].lower() if "." in fname else ""
     if ext not in _SEND_MIME:
