@@ -35,7 +35,7 @@ test('pictures without a topic: they wait in the AI panel and the box asks for a
   const errors = await openEditor(page, '/?src=tg&tgalbum=TOK');
   await expect.poll(() => page.evaluate(() => pendingImagesStore.length), { timeout: 20000 }).toBe(2);
   await expect(page.locator('#aiSidebar')).toHaveClass(/open/);
-  await expect.poll(() => page.evaluate(() => document.getElementById('aiSidebarInput').placeholder)).toContain('#1–#2');
+  await expect.poll(() => page.evaluate(() => document.getElementById('aiSidebarInput').placeholder)).toMatch(/^(Matn kiriting|Введите текст|Enter text)\.\.\.$/);   // v123: one short word in every case
   expect(errors).toEqual([]);
 });
 

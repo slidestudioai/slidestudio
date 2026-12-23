@@ -885,7 +885,13 @@
       try { phone = window.matchMedia('(max-width: 768px)').matches; } catch (e) {}
       if (phone) { ov.classList.add('ss-ra-fixed'); document.body.appendChild(ov); }
       else (document.getElementById('canvasWrapper') || document.body).appendChild(ov);
-      try { ov.querySelector('.ss-ra-open').focus({ preventScroll: true }); } catch (e) {}
+      // v123: never take the focus from a text field (the phone keyboard closed 1 s after it opened when the card
+      // came up while the user tapped the AI input), and never on a touch screen (focus there opens nothing useful)
+      try {
+        var ae = document.activeElement, typing = ae && (/^(INPUT|TEXTAREA)$/.test(ae.tagName) || ae.isContentEditable);
+        var touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+        if (!typing && !touch && !phone) ov.querySelector('.ss-ra-open').focus({ preventScroll: true });
+      } catch (e) {}
     });
   }
   window.ssAskRestore = askRestore;
