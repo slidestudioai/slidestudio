@@ -2062,6 +2062,7 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
           window.CardFit.fit(tempCanvas);   // 2-o'tish: birinchi o'tishda surilgan elementlar yana tekshiriladi
         }
       } catch (e) { console.warn('CardFit:', e); }
+      try { if (window.SSIcons && SSIcons.fixOverlaps) SSIcons.fixOverlaps(tempCanvas); } catch (e) { console.warn('icon overlap:', e); }   // v116: no title over its card icon
       try { if (window.SSFlowText) window.SSFlowText(tempCanvas); } catch (e) { console.warn('SSFlowText:', e); }   // v101: no text over text
       tempCanvas.renderAll();
       return tempCanvas;

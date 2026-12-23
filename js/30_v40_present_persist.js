@@ -843,6 +843,15 @@
         window.__ssRestoreAsking = false; resolve(v);
       };
       window.__ssRestoreAskDone = done;           // the user started working on the new deck -> «Yangi taqdimot»
+      // v116: the AI started building (or the deck changed) — the question goes away at once. Before, it waited for
+      // the autosave, which waits for the AI to finish: the card stayed over the slides while they were made.
+      var watch = setInterval(function () {
+        if (!window.__ssRestoreAsking) { clearInterval(watch); return; }
+        var busy = false, changed = false;
+        try { busy = !!aiBusy(); } catch (e) {}
+        try { changed = !isPristineDeck(); } catch (e) {}
+        if (busy || changed) { clearInterval(watch); done(false); }
+      }, 300);
       ov.querySelector('.ss-ra-open').addEventListener('click', function () { done(true); });
       ov.querySelector('.ss-ra-new').addEventListener('click', function () { done(false); });
       (document.getElementById('canvasWrapper') || document.body).appendChild(ov);

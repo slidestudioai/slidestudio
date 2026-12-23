@@ -132,6 +132,63 @@
     try { parseElementToFabric = w; } catch (e) {}
   })();
 
+  // v116: the AI sometimes puts a card's icon and its title at the SAME place (card.left+24, card.top+24) — the
+  // title was drawn over the icon. A text that starts on an icon moves to the icon's right (its right edge stays);
+  // when that leaves it too narrow, it goes under the icon.
+  function bbox(o) {
+    var w = (o.width || 0) * (o.scaleX || 1), h = (o.height || 0) * (o.scaleY || 1), l = o.left || 0, t = o.top || 0;
+    if (o.originX === 'center') l -= w / 2;
+    if (o.originY === 'center') t -= h / 2;
+    return { l: l, t: t, r: l + w, b: t + h, w: w, h: h };
+  }
+  function fixIconOverlaps(c) {
+    var moved = false;
+    try {
+      var objs = c.getObjects();
+      var icons = objs.filter(function (o) { return o && o.ssIcon && o.visible !== false && !(Math.abs((o.angle || 0) % 360) > 0.5); });
+      if (!icons.length) return false;
+      objs.forEach(function (t) {
+        if (!t || t.type !== 'textbox' || t.isEditing || !String(t.text || '').trim() || Math.abs((t.angle || 0) % 360) > 0.5) return;
+        if (t.originX === 'center') return;
+        icons.forEach(function (ic) {
+          var a = bbox(ic), b = bbox(t);
+          var ox = Math.min(a.r, b.r) - Math.max(a.l, b.l), oy = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+          if (ox <= 3 || oy <= 3) return;
+          if (b.l < a.l - 12 || b.l >= a.r) return;          // only a text that STARTS on the icon (not a wide text box under it)
+          if (b.h > a.h * 4 && b.t < a.t - 4) return;        // a big text block the icon sits inside on purpose
+          var newL = Math.ceil(a.r + 14), newW = b.r - newL;
+          if (newW >= 120) {
+            t.set({ left: newL, width: newW / (t.scaleX || 1) });
+          } else {
+            t.set({ top: Math.ceil(a.b + 10) });
+          }
+          try { t.initDimensions(); } catch (e) {}
+          t.setCoords(); moved = true;
+        });
+      });
+    } catch (e) { console.warn('icon overlap:', e); }
+    return moved;
+  }
+  window.SSIcons.fixOverlaps = fixIconOverlaps;
+  function aiBusy() {
+    try { return !!(window.isAiStreaming || window.isAiApplyingCommands || (typeof isAiStreaming !== 'undefined' && isAiStreaming) || (typeof isAiApplyingCommands !== 'undefined' && isAiApplyingCommands)); } catch (e) { return false; }
+  }
+  (function watchAdds() {
+    var c = window.canvas; if (!c || !c.on) return setTimeout(watchAdds, 300);
+    var tm = null;
+    c.on('object:added', function (e) {
+      var o = e && e.target;
+      if (!o || !(o.ssIcon || o.type === 'textbox') || !aiBusy()) return;
+      clearTimeout(tm);
+      tm = setTimeout(function () {
+        if (fixIconOverlaps(c)) {
+          c.requestRenderAll();
+          if (!aiBusy()) { try { saveCurrentSlideState(); } catch (e2) {} }
+        }
+      }, 120);
+    });
+  })();
+
   // a colour picked for a selected icon paints its strokes / fills
   function wrapColor() {
     var c = window.canvas; if (!c || !c.on) return setTimeout(wrapColor, 300);
