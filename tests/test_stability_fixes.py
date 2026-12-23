@@ -171,9 +171,10 @@ def test_link_fallback_rolls_back_when_source_save_fails(sb, monkeypatch):
         return real_save(uid, u, tokens)
     monkeypatch.setitem(tg._deps, "save_usage", save)
     res = asyncio.run(tg._link_apply(111, "site-u", "a@x.com"))
-    assert res["ok"] and res["moved_pages"] == 0
+    assert res == {"error": "db"}                         # v111: no link while the pages are still on the bot account
     assert sb.usage("site-u")["paid_credits"] == 100      # qaytarildi — varaq ikki akkauntda qolmadi
     assert sb.usage("tg-acc")["paid_credits"] == 400
+    assert not sb.tables.get("tg_links")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -475,3 +476,55 @@ def test_create_checkout_not_configured(monkeypatch):
 
 def test_create_checkout_endpoint_requires_login(sb, client):
     assert client.post("/api/create-checkout", json={"amount": 5}).status_code == 401
+
+
+def test_start_link_sends_one_message(sb, monkeypatch):
+    # v111: /start link_CODE -> only «✅ Ulandi!» (before: «Ulandi» + the welcome, like two /start)
+    sent = []
+
+    async def fake_send(cid, text, kb=None, **kw):
+        sent.append(text)
+        return {"message_id": 1}
+
+    async def ok_link(cid, user, code):
+        await fake_send(cid, "✅ Ulandi!")
+        return True
+
+    async def nop(*a, **k):
+        return None
+
+    monkeypatch.setattr(tg, "_send", fake_send)
+    monkeypatch.setattr(tg, "_do_link", ok_link)
+    monkeypatch.setattr(tg, "_use_lang", nop)
+    monkeypatch.setattr(tg, "_activity", lambda u: None)
+
+    async def saved(tid):
+        return "uz"
+    monkeypatch.setattr(tg, "_saved_lang", saved)
+    upd = {"update_id": 5, "message": {"chat": {"id": 4242, "type": "private"}, "from": {"id": 4242, "first_name": "S"},
+                                         "message_id": 9, "text": "/start link_ABCD2345"}}
+    asyncio.run(tg.handle_update(upd))
+    assert sent == ["✅ Ulandi!"]
+
+
+def test_unlink_in_bot_brings_the_menu_back(sb, monkeypatch):
+    # v111: «✅ Ha, uzish» -> the message comes with the main menu (before: a bare text, no buttons)
+    sent = []
+
+    async def fake_send(cid, text, kb=None, **kw):
+        sent.append((text, kb))
+        return {"message_id": 1}
+
+    async def fake_tg(*a, **k):
+        return {}
+
+    monkeypatch.setattr(tg, "_send", fake_send)
+    monkeypatch.setattr(tg, "tg", fake_tg)
+    monkeypatch.setattr(tg, "_unlink_sync", lambda tid: True)
+    cb = {"id": "1", "data": "unl_yes", "from": {"id": 4243, "first_name": "S"},
+          "message": {"message_id": 3, "chat": {"id": 4243, "type": "private"}}}
+    asyncio.run(tg._handle_callback(cb))
+    text, kb = sent[-1]
+    assert "uzildi" in text and "Google akkauntingizda qoladi" in text
+    names = lambda k: [b['text'] for row in k['inline_keyboard'] for b in row]
+    assert names(kb) == names(tg.kb_home())
