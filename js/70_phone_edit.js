@@ -348,21 +348,26 @@
   // «Izohlar» and «Do'st taklif» inside the slide menu (☰) on narrow phones, where the header has no room for them
   // v105: the header fits ANY phone width by itself: the least important buttons are hidden one by one until nothing
   // sticks out; each hidden one is offered in the slide menu instead
-  var HIDE_ORDER = ['btnFeedback', 'btnReferral'];
+  // v125: the order is «Izohlar» → the word on the AI button (its icon always stays) → «Do'st taklif»
+  var HIDE_ORDER = ['btnFeedback', 'aiLabel', 'btnReferral'];
+  function hdrOff(id, off) {
+    var ai = id === 'aiLabel', b = ai ? document.querySelector('.header-actions > .btn-ai-toggle') : document.getElementById(id);
+    if (b) b.classList.toggle(ai ? 'ss-ai-mini' : 'ss-hdr-off', off);
+  }
   function fitHeader() {
     var hdr = document.querySelector('.top-header');
     if (!hdr) return;
-    HIDE_ORDER.forEach(function (id) { var b = document.getElementById(id); if (b) b.classList.remove('ss-hdr-off'); });
+    var acts = hdr.querySelector('.header-actions');
+    HIDE_ORDER.forEach(function (id) { hdrOff(id, false); });
     var over = function () {
       var W = window.innerWidth;
       if (hdr.scrollWidth > hdr.clientWidth + 1) return true;
+      if (W <= 768 && acts && acts.scrollWidth > acts.clientWidth + 1) return true;   // the row scrolls: its last button is cut
       return [].some.call(hdr.querySelectorAll('button, .header-actions > *'), function (e) {
         var r = e.getBoundingClientRect(); return r.width > 0 && r.right > W + 1;
       });
     };
-    for (var i = 0; i < HIDE_ORDER.length && over(); i++) {
-      var b = document.getElementById(HIDE_ORDER[i]); if (b) b.classList.add('ss-hdr-off');
-    }
+    for (var i = 0; i < HIDE_ORDER.length && over(); i++) hdrOff(HIDE_ORDER[i], true);
     var sb = document.getElementById('sidebar');
     if (sb) [].forEach.call(sb.querySelectorAll('.ss-phone-menu'), function (m) {
       var b = document.getElementById(m.dataset.for);
