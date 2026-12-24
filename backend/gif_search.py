@@ -26,7 +26,7 @@ TIMEOUT = 8
 CACHE_TTL = 300
 MAX_BYTES = 4 * 1024 * 1024
 MIN_GOOD = 4  # shundan kam bo'lsa zaxira manbalar ham qo'shiladi
-UA = "SlideStudio/24 (slide editor; contact: admin@localhost) python-urllib"
+UA = "SlideStudio/1.0 (https://slidestudio.onrender.com; slide editor GIF search) python-urllib"
 GIPHY_PUBLIC_BETA_KEY = "dc6zaTOxFJmzC"  # umumiy, tez-tez limitga uriladi — faqat zaxira
 
 _pool = ThreadPoolExecutor(max_workers=12)
@@ -190,6 +190,7 @@ def _wikimedia(q: str, per: int, page: int) -> Result:
     ]
     out = []
     seen = set()
+    failed = None
     for gsr in queries:
         url = ("https://commons.wikimedia.org/w/api.php?action=query&generator=search"
                f"&gsrsearch={_q(gsr)}&gsrnamespace=6"
@@ -197,8 +198,8 @@ def _wikimedia(q: str, per: int, page: int) -> Result:
                "&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=400&format=json&origin=*")
         try:
             pages = ((_get_json(url).get("query") or {}).get("pages")) or {}
-        except Exception:
-            pages = {}
+        except Exception as e:
+            failed, pages = e, {}
         for p in sorted(pages.values(), key=lambda x: x.get("index", 0)):
             info = (p.get("imageinfo") or [{}])[0]
             u = info.get("url") or ""
@@ -222,6 +223,8 @@ def _wikimedia(q: str, per: int, page: int) -> Result:
                 break
         if len(out) >= max(4, per // 2):
             break
+    if failed and not out:
+        raise failed  # v126: a refusal (429) must show in «errors», not look like «nothing found»
     return out, len(out) >= per
 
 
