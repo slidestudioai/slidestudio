@@ -1,7 +1,14 @@
 """v126: the open picture sources get an honest User-Agent; a refused Wikimedia GIF search is reported."""
 import urllib.error
 
-from backend import gif_search, media_search
+import pytest
+
+from backend import gif_search, media_search, wikimedia
+
+
+@pytest.fixture(autouse=True)
+def _no_pause(monkeypatch):
+    monkeypatch.setattr(wikimedia, "RETRY_DELAY", 0)
 
 
 def test_open_sources_get_an_honest_user_agent(monkeypatch):

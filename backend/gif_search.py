@@ -22,6 +22,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Tuple
 
+from backend.wikimedia import search_pages
+
 TIMEOUT = 8
 CACHE_TTL = 300
 MAX_BYTES = 4 * 1024 * 1024
@@ -197,7 +199,7 @@ def _wikimedia(q: str, per: int, page: int) -> Result:
                f"&gsrlimit={min(max(per, 12), 50)}&gsroffset={(page - 1) * per}"
                "&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=400&format=json&origin=*")
         try:
-            pages = ((_get_json(url).get("query") or {}).get("pages")) or {}
+            pages = search_pages(lambda: _get_json(url), retry_empty=page == 1)
         except Exception as e:
             failed, pages = e, {}
         for p in sorted(pages.values(), key=lambda x: x.get("index", 0)):
