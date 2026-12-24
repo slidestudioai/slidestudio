@@ -175,3 +175,11 @@ def test_language_pages(client, monkeypatch):
     assert len(titles) == 3
     home = _home(client, monkeypatch).text
     assert 'href="/ru"' in home and 'href="/en"' in home
+
+
+def test_cyrillic_name(client, monkeypatch):
+    """People also type the name in Cyrillic."""
+    monkeypatch.setenv("PUBLIC_BASE_URL", BASE)
+    for path in ("/about.html", "/ru"):
+        assert "Слайд Студио" in client.get(path).text.split("<body>")[1], path
+    assert "Слайд Студио" in _home(client, monkeypatch).text
