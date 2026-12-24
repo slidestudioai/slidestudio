@@ -265,6 +265,12 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
           .map((c) => parseInt(c.slide != null ? c.slide : (activeIndex + 1), 10)).filter((n) => n >= 1));
         const hasClearAll = slides.length > 0 && _cleared.size >= slides.length;
         if (hasReset) {
+          if (window._ssAfterCut) {          // v129: the deck is written again from the start after a cut block
+            window._ssAfterCut = false;
+            _resetDeckAppliedThisStream = false;
+            executedActionSignatures.clear();
+            window.__ssTurnSlides = 0;
+          }
 
           if (_resetDeckAppliedThisStream || executedActionSignatures.has('RESET_DECK')) {
 

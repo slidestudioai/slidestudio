@@ -442,7 +442,11 @@
           // Agar allaqachon actionlar qo'llangan bo'lsa — to'liq tugagan deb hisobla (dublikatdan saqlanish)
           const hadActions = (typeof lastActionReport !== 'undefined' && lastActionReport && lastActionReport.length > 0);
           const buf = (currentAiStreamBuffer || '').trim();
-          const looksComplete = hadActions && (/```\s*$/.test(buf) || buf.length > 400);
+          // v129: «longer than 400 characters» also counted as complete, so a deck cut at slide 2 of 8 was closed as
+          // finished and the rest was never asked for. Complete = the JSON block is closed.
+          const fences = (buf.match(/```/g) || []).length;
+          const closed = fences ? (fences % 2 === 0 && !/<!--cut-->\s*```[^`]*$/.test(buf)) : /\]\s*\}\s*$/.test(buf);
+          const looksComplete = hadActions && closed;
           if (looksComplete) {
             try { finishAiStream(); } catch (e) {
               isAiStreaming = false;
@@ -456,6 +460,11 @@
             isAiStreaming = false;
             aiSessionActive = false;
             updateSendButtons(false);
+            aiProcessingQueue.then(function () {          // no empty page is left for a slide that has not come
+              if (!isAiStreaming && typeof ssDropPlaceholder === 'function' && ssDropPlaceholder()) {
+                renderSidebar(); updateSlideCounterUI(); _lastRenderedSlideIndex = -1; return loadSlideCanvasAsync(activeIndex);
+              }
+            }).catch(function () {});
             showToast(_ssResume ? "Ulanish uzildi. Qayta ulanib, javobni tiklashga urinyapman…"
               : "Ulanish uzildi. Qayta ulanmoqda. Kerak bo'lsa «Davom ettirish»ni bosing (avtomatik davom yo'q).", 'error');
           }
@@ -1170,6 +1179,22 @@
       } catch (e) { return false; }
     }
     window.renderBotSegments = renderBotSegments;
+    // v129: the AI stopped in the middle of its JSON to search a picture; the server closed that block with this mark
+    // (main.py _CUT_BLOCK). Its finished actions stay, the unfinished one is dropped; the next block is read from its start.
+    const SS_CUT_MARK = '<!--cut-->';
+    function applyCutBlock(jsonStr) {
+      try {
+        const k = jsonStr.indexOf('"actions"'), b = k < 0 ? -1 : jsonStr.indexOf('[', k);
+        if (b >= 0) {
+          const all = ssScanActions(jsonStr.slice(b), false);
+          stampActionOccurrences(all.filter(Boolean));
+          const rest = all.slice(_partialConsumedLen).filter(Boolean);
+          if (rest.length) enqueueAiCommands({ actions: rest });
+        }
+      } catch (e) { console.warn('applyCutBlock:', e); }
+      _partialConsumedLen = 0;
+      enqueueAiTask(function () { window._ssAfterCut = true; });   // a reset_deck in the next block starts the deck again
+    }
     function handleAiResponseStream(chunk) {
       if (!isAiStreaming) return;
       currentAiStreamBuffer += chunk;
@@ -1182,6 +1207,7 @@
         const jsonStr = match[1].trim();
         const blockHash = jsonStr.length + ':' + jsonStr.substring(0, 120) + ':' + jsonStr.substring(Math.max(0, jsonStr.length - 80));
         if (processedJsonBlocks.has(blockHash)) continue;
+        if (jsonStr.endsWith(SS_CUT_MARK)) { processedJsonBlocks.add(blockHash); applyCutBlock(jsonStr); continue; }
         try {
           window._ssJsonRepaired = 0;
           const parsedData = repairAndParseJson(jsonStr);
@@ -1478,39 +1504,8 @@
       if (arrKey === -1) return;
       const bracketStart = afterOpen.indexOf('[', arrKey);
       if (bracketStart === -1) return;
-      let depth = 0, objStart = -1, inStr = false, esc = false;
-      const ready = [];
-      for (let i = bracketStart + 1; i < afterOpen.length; i++) {
-        const ch = afterOpen[i];
-        if (inStr) {
-          if (esc) { esc = false; }
-          else if (ch === '\\') { esc = true; }
-          else if (ch === '"') { inStr = false; }
-          continue;
-        }
-        if (ch === '"') { inStr = true; continue; }
-        if (ch === '{') { if (depth === 0) objStart = i; depth++; }
-        else if (ch === '}') {
-          depth--;
-          if (depth === 0 && objStart !== -1) {
-            ready.push(afterOpen.slice(objStart, i + 1));
-            objStart = -1;
-          }
-        } else if (ch === ']' && depth === 0) {
-          break;
-        }
-      }
-      if (ready.length <= _partialConsumedLen) return;
-
-      const parsedAll = [];
-      let parseOk = true;
-      for (let i = 0; i < ready.length; i++) {
-        try {
-          const act = JSON.parse(ready[i]);
-          parsedAll.push(act && act.action ? act : null);
-        } catch (e) { parseOk = false; break; }
-      }
-      if (!parseOk && parsedAll.length <= _partialConsumedLen) return;
+      const parsedAll = ssScanActions(afterOpen.slice(bracketStart), false);
+      if (parsedAll.length <= _partialConsumedLen) return;
 
       try { stampActionOccurrences(parsedAll.filter(Boolean)); } catch (e) {}
       const liveOnes = parsedAll.slice(_partialConsumedLen).filter(Boolean);
@@ -1847,6 +1842,7 @@
       processedJsonBlocks.clear();
       executedActionSignatures.clear();
       _resetDeckAppliedThisStream = false;
+      window._ssAfterCut = false;
       _partialConsumedLen = 0;
       _lastRenderedSlideIndex = -1;
       try { lastActionReport = []; } catch (e) {}

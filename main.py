@@ -4036,6 +4036,22 @@ class _Turn:
         self.review_cut = None     # «ko'rib chiq / taklif qil» turn: the edits block is cut out (_ReviewCut)
 
 
+# v129: the AI may stop in the middle of its ```json to call a tool and then write a new block. Both went into one open
+# fence: the browser could not read either of them and only the first slide stayed. The open block is closed with a mark
+# (js/04_websocket_stream.js SS_CUT_MARK).
+_CUT_BLOCK = "\n<!--cut-->\n```"
+
+
+async def _close_cut_block(websocket, t: "_Turn", round_text: str) -> None:
+    if round_text.count("```") % 2 == 0:
+        return
+    t.full_reply += _CUT_BLOCK
+    try:
+        await websocket.send_json({"type": "chunk", "text": _CUT_BLOCK})
+    except (WebSocketDisconnect, RuntimeError):
+        raise WebSocketDisconnect()
+
+
 def _no_actions_nudge(round_text: str, t: "_Turn", mode: str) -> Optional[List[dict]]:
     """An answer with no ```json that either wrote a tool call as text (DSML) or only promised an edit
     («…to'g'rilab, tekislayman») changed nothing: ask once more for the actions. None = the answer is fine."""
@@ -4554,9 +4570,9 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
 
                         # v29: eski kod bu yerda matnni o'chirib ("reset") qidiruvdan keyin QAYTA yozdirardi —
                         # javob yo'qolib, keyin sezdirmasdan ikkinchi marta chiqardi. Endi matn qoladi.
+                        await _close_cut_block(websocket, t, round_text)
                         if round_text.strip():
-                            shown_text = True
-                            sep_pending = True
+                            shown_text = sep_pending = True
                         ordered = [calls[k] for k in sorted(calls)]
                         msgs = list(msgs) + [{
                             "role": "assistant",
