@@ -330,6 +330,12 @@
     function _ssEscHtml(v) {
       return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     }
+    // the «about» page in the language of the interface (each language has its own page for search engines)
+    function _ssAboutHref() {
+      const l = window.SSI18n && window.SSI18n.lang;
+      return l === 'ru' ? '/ru' : l === 'en' ? '/en' : '/about.html';
+    }
+
     function renderSidebarUserProfile(sidebar) {
       if (!sidebar) return;
       sidebar.querySelectorAll('.sidebar-user-section').forEach(el => el.remove());
@@ -354,9 +360,14 @@
           </button>
         </div>
         <a href="/terms.html" target="_blank" rel="noopener" id="sidebarTermsLink"
-          style="display:inline-flex;align-items:center;gap:3px;font-size:10px;color:#9ca3af;text-decoration:none;padding:3px 0 0;margin-top:2px;">
+          style="display:inline-flex;align-items:center;gap:3px;font-size:10px;color:#9ca3af;text-decoration:none;padding:3px 0 0;margin:2px 10px 0 0;">
           <span class="material-symbols-outlined" style="font-size:12px;color:#9ca3af;">gavel</span>
           <span>Terms of Service</span>
+        </a>
+        <a href="${_ssAboutHref()}" target="_blank" rel="noopener" id="sidebarAboutLink"
+          style="display:inline-flex;align-items:center;gap:3px;font-size:10px;color:#9ca3af;text-decoration:none;padding:3px 0 0;margin-top:2px;">
+          <span class="material-symbols-outlined" style="font-size:12px;color:#9ca3af;">info</span>
+          <span>Sayt haqida</span>
         </a>
       `;
       sidebar.appendChild(section);
@@ -376,6 +387,13 @@
       const termsLink = section.querySelector('#sidebarTermsLink');
       if (termsLink) {
         termsLink.addEventListener('click', function (e) { e.stopPropagation(); });
+      }
+      const aboutLink = section.querySelector('#sidebarAboutLink');
+      if (aboutLink) {
+        aboutLink.addEventListener('click', function (e) {
+          e.stopPropagation();
+          aboutLink.href = _ssAboutHref();      // the language may have changed after the sidebar was drawn
+        });
       }
     }
 

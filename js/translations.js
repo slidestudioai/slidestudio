@@ -27,6 +27,7 @@ window.SS_I18N = {
     "Yuklanmoqda…": ["Загрузка…", "Loading…"],
     "⏳ Yuklanmoqda...": ["⏳ Загрузка...", "⏳ Loading..."],
     "Xabar": ["Сообщение", "Message"],
+    "Sayt haqida": ["О сервисе", "About"],
     "Yangi Slayd Taqdimoti": ["Новая презентация", "New presentation"],
     "Yopish": ["Закрыть", "Close"],
     "Orqaga": ["Назад", "Back"],
