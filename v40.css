@@ -195,14 +195,14 @@ textarea[data-fabric="textarea"] { position: fixed !important; left: 0 !importan
   .slide-more-btn span { font-size: 13px !important; }
 
   /* Terms */
-  #sidebarTermsLink {
+  #sidebarTermsLink, #sidebarAboutLink {
     font-size: 12px !important;
     padding: 5px 4px !important;
     gap: 6px !important;
     color: #3c4043 !important;
     font-weight: 500 !important;
   }
-  #sidebarTermsLink .material-symbols-outlined {
+  #sidebarTermsLink .material-symbols-outlined, #sidebarAboutLink .material-symbols-outlined {
     font-size: 17px !important;
     color: #5f6368 !important;
   }

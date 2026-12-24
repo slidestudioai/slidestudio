@@ -3649,10 +3649,15 @@ PUBLIC_STATIC_FILES = {
         "terms.html", "privacy.html", "refund.html", "about.html",
     }
 
-# ---- SEO: robots.txt and sitemap.xml ----
+# ---- SEO: robots.txt, sitemap.xml and the text pages (about.html = uz, /ru, /en) ----
 # The site address comes from PUBLIC_BASE_URL / RENDER_EXTERNAL_URL (Render sets the latter itself); without it, from
 # the request. So the files stay right when the address changes or a custom domain is added.
-SEO_PAGES = [("/", "daily", "1.0"), ("/about.html", "monthly", "0.8"), ("/terms.html", "yearly", "0.3"), ("/privacy.html", "yearly", "0.3"), ("/refund.html", "yearly", "0.3")]
+SEO_PAGES = [("/", "daily", "1.0"), ("/about.html", "monthly", "0.8"),
+             ("/ru", "monthly", "0.8"), ("/en", "monthly", "0.8"),
+             ("/terms.html", "yearly", "0.3"), ("/privacy.html", "yearly", "0.3"), ("/refund.html", "yearly", "0.3")]
+
+
+SEO_LANG_PAGES = {"/ru": "ru.html", "/en": "en.html"}
 
 
 def _site_base(request: Request) -> str:
@@ -3687,7 +3692,7 @@ def sitemap_xml(request: Request):
     base = _site_base(request)
     rows = []
     for path, freq, prio in SEO_PAGES:
-        f = os.path.join(BASE_DIR, "index.html" if path == "/" else path.lstrip("/"))
+        f = os.path.join(BASE_DIR, "index.html" if path == "/" else SEO_LANG_PAGES.get(path, path.lstrip("/")))
         if not os.path.isfile(f):
             continue
         last = datetime.fromtimestamp(os.path.getmtime(f), tz=timezone.utc).strftime("%Y-%m-%d")
@@ -3703,6 +3708,19 @@ def about_redirect():
     return RedirectResponse("/about.html", status_code=301)
 
 
+def _seo_page(filename: str, request: Request):
+    # canonical / hreflang / og:url must be ABSOLUTE -> the same site address as robots.txt and sitemap.xml
+    with open(os.path.join(BASE_DIR, filename), encoding="utf-8") as fh:
+        html = fh.read().replace("__SS_BASE__", _site_base(request))
+    return HTMLResponse(html, headers={"Cache-Control": "public, max-age=3600"})
+
+
+@app.api_route("/ru", methods=["GET", "HEAD"])
+@app.api_route("/en", methods=["GET", "HEAD"])
+def lang_page(request: Request):
+    return _seo_page(SEO_LANG_PAGES[request.url.path.rstrip("/")], request)
+
+
 @app.api_route("/{filename}", methods=["GET", "HEAD"])
 def static_file(filename: str, request: Request):
     if filename not in PUBLIC_STATIC_FILES:
@@ -3711,10 +3729,7 @@ def static_file(filename: str, request: Request):
         return _index_response()
     path = os.path.join(BASE_DIR, filename)
     if filename == "about.html" and os.path.isfile(path):
-        # canonical / og:url must be ABSOLUTE -> the same site address as robots.txt and sitemap.xml
-        with open(path, encoding="utf-8") as fh:
-            html = fh.read().replace("__SS_BASE__", _site_base(request))
-        return HTMLResponse(html, headers={"Cache-Control": "public, max-age=3600"})
+        return _seo_page(filename, request)
     if os.path.isfile(path):
         return FileResponse(path)
     raise HTTPException(404, "Fayl topilmadi")

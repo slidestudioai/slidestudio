@@ -21,7 +21,8 @@ def test_google_verification_and_meta(client, monkeypatch):
     html = r.text
     head = html.split("</head>")[0]
     assert '<meta name="google-site-verification" content="faIm498mQA0y-NhL6pXWpqVHeNM6nTfn1pwpH7PDlk8" />' in head
-    assert "<title>SlideStudio</title>" in head          # v83: only the brand name (owner's choice)
+    # v128: the brand name first, then the search words (it was only the brand name since v83)
+    assert "<title>SlideStudio — AI bilan slayd va taqdimot yasash</title>" in head
     assert 'name="description" content="SlideStudio (Slide Studio) yordamida sun&#39;iy intellekt (AI) orqali' in head
     kw = re.search(r'name="keywords" content="([^"]*)"', head).group(1)
     for w in ("SlideStudio", "Slide Studio", "SlideStudio AI", "slayd yasash", "AI bilan slayd yasash", "AI slayd",
@@ -146,3 +147,39 @@ def test_address_from_the_request_when_no_env(client, monkeypatch):
     assert "Sitemap: https://my.domain.uz/sitemap.xml" in r.text
     r = client.get("/robots.txt", headers={"host": "evil<x>"})        # a bad Host header is not echoed
     assert "evil" not in r.text
+
+
+def test_language_pages(client, monkeypatch):
+    """v128: every language has its own address, and the three pages name each other (hreflang)."""
+    monkeypatch.setenv("PUBLIC_BASE_URL", BASE)
+    pages = {"uz": "/about.html", "ru": "/ru", "en": "/en"}
+    sitemap = client.get("/sitemap.xml").text
+    titles = set()
+    for lang, path in pages.items():
+        r = client.get(path)
+        assert r.status_code == 200 and r.headers["content-type"].startswith("text/html"), path
+        assert client.head(path).status_code == 200, path
+        html = r.text
+        assert "__SS_BASE__" not in html and f'<html lang="{lang}">' in html
+        assert f'<link rel="canonical" href="{BASE}{path}">' in html
+        assert dict(re.findall(r'hreflang="([^"]+)" href="([^"]+)">', html)) == {
+            **{k: BASE + v for k, v in pages.items()}, "x-default": BASE + "/en"}
+        assert f'class="cta" href="/?lang={lang}"' in html          # the editor opens in the same language
+        assert len(re.findall(r"<h1>", html)) == 1
+        titles.add(re.search(r"<title>(.*?)</title>", html).group(1))
+        ld = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S).group(1))
+        assert len(ld["mainEntity"]) >= 4
+        for q in ld["mainEntity"]:
+            assert f"<summary>{q['name']}</summary>" in html and f"<p>{q['acceptedAnswer']['text']}</p>" in html
+        assert f"<loc>{BASE}{path}</loc>" in sitemap
+    assert len(titles) == 3
+    home = _home(client, monkeypatch).text
+    assert 'href="/ru"' in home and 'href="/en"' in home
+
+
+def test_cyrillic_name(client, monkeypatch):
+    """People also type the name in Cyrillic."""
+    monkeypatch.setenv("PUBLIC_BASE_URL", BASE)
+    for path in ("/about.html", "/ru"):
+        assert "Слайд Студио" in client.get(path).text.split("<body>")[1], path
+    assert "Слайд Студио" in _home(client, monkeypatch).text
