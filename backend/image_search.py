@@ -14,6 +14,8 @@ import urllib.parse
 import urllib.request
 from typing import Any, Dict, List
 
+from backend.wikimedia import WikimediaRefused, search_pages
+
 # v102: Wikimedia answers 429 to clients without a descriptive User-Agent with a contact (their API policy)
 _UA = {"User-Agent": "SlideStudio/1.0 (https://slidestudio.onrender.com; slide editor image search) python-urllib",
        "Accept": "application/json"}
@@ -144,12 +146,18 @@ def _openverse(q: str, n: int) -> List[dict]:
                         "width": r.get("width"), "height": r.get("height"), "source": "openverse"})
     return out
 
+def _wiki_pages(url: str) -> dict:
+    try:
+        return search_pages(lambda: _get_json(url))
+    except WikimediaRefused:
+        return {}   # v127: it comes and goes within seconds — no 2-minute cool-down for it (an HTTP 429 still gets one)
+
 def _wikimedia(q: str, n: int) -> List[dict]:
-    d = _get_json("https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6"
+    pages = _wiki_pages("https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6"
                   f"&gsrsearch={urllib.parse.quote(q + ' filetype:bitmap')}&gsrlimit={n}"
                   "&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=1280&format=json")
     out = []
-    for p in ((d.get("query") or {}).get("pages") or {}).values():
+    for p in pages.values():
         info = (p.get("imageinfo") or [{}])[0]
         mime = info.get("mime") or ""
         if mime not in ("image/jpeg", "image/png", "image/webp"):
@@ -220,10 +228,10 @@ def _giphy(q: str, n: int) -> List[dict]:
 def _wikimedia_gif(q: str, n: int) -> List[dict]:
     out = []
     try:
-        d = _get_json("https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6"
-                      f"&gsrsearch={urllib.parse.quote(q + ' filetype:gif')}&gsrlimit={n}"
+        pages = _wiki_pages("https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6"
+                      f"&gsrsearch={urllib.parse.quote(q + ' filemime:image/gif')}&gsrlimit={n}"
                       "&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=400&format=json")
-        for p in ((d.get("query") or {}).get("pages") or {}).values():
+        for p in pages.values():
             info = (p.get("imageinfo") or [{}])[0]
             u = info.get("url") or info.get("thumburl")
             if u and str(u).lower().split("?")[0].endswith(".gif"):

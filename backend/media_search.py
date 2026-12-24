@@ -8,6 +8,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from backend.wikimedia import search_pages
+
 HTTP_TIMEOUT = 9
 CACHE_TTL = 600
 MAX_GIF_BYTES = 6 * 1024 * 1024
@@ -119,8 +121,7 @@ def _wikimedia(q: str, per: int, page: int, gif_only: bool = False) -> List[dict
     url = ("https://commons.wikimedia.org/w/api.php?action=query&generator=search"
            f"&gsrsearch={_q(term)}&gsrnamespace=6&gsrlimit={min(per, 50)}&gsroffset={(page - 1) * per}"
            "&prop=imageinfo&iiprop=url|mime&iiurlwidth=400&format=json")
-    data = _get_json(url, API_UA)
-    pages = ((data.get("query") or {}).get("pages")) or {}
+    pages = search_pages(lambda: _get_json(url, API_UA), retry_empty=page == 1)
     out = []
     for p in sorted(pages.values(), key=lambda x: x.get("index", 0)):
         info = (p.get("imageinfo") or [{}])[0]
@@ -180,8 +181,7 @@ def _wikimedia_videos(q: str, per: int, page: int) -> List[dict]:
     url = ("https://commons.wikimedia.org/w/api.php?action=query&generator=search"
            f"&gsrsearch={_q(term)}&gsrnamespace=6&gsrlimit={min(per, 30)}&gsroffset={(page - 1) * per}"
            "&prop=imageinfo&iiprop=url|mime&iiurlwidth=480&format=json")
-    data = _get_json(url, API_UA)
-    pages = ((data.get("query") or {}).get("pages")) or {}
+    pages = search_pages(lambda: _get_json(url, API_UA), retry_empty=page == 1)
     out = []
     for p in sorted(pages.values(), key=lambda x: x.get("index", 0)):
         info = (p.get("imageinfo") or [{}])[0]
