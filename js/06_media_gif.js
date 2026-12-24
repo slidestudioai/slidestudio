@@ -655,12 +655,114 @@
     // the ORIGINAL renderer (25_v38_media_fx.js later replaces window.refreshSlideThumb with a queue that drops opts)
     const _ssThumbImpl = refreshSlideThumb;
     window._ssSlideShot = function (i, opts) { return _ssThumbImpl(i, Object.assign({ shot: true }, opts || {})); };
+    // v129: reads the actions of an AI block one by one. One bad character (a quote that is not escaped, a missing or an
+    // extra bracket) used to break the string/bracket counting, and EVERY slide after it was lost: «8 ta slayd
+    // tayyorladim» in the chat, one slide in the deck. Now a bad action is repaired alone and the reading goes on from
+    // the next {"action": …}.
+    // text: from the «[» of "actions"; final: the text is complete. Returns [object | null (could not be read), …];
+    // while the text still grows, an action that is not finished yet is left out.
+    const SS_ACT_RE = /\{\s*"action"\s*:\s*"/g;
+    function ssRepairObject(seg) {
+      let out = '', inStr = false, isKey = false, done = false;
+      const stack = [];          // {c: '{' | '[', key: a key is expected}
+      const top = () => stack[stack.length - 1];
+      const nextCh = (i) => { while (i < seg.length && /\s/.test(seg[i])) i++; return i; };
+      for (let i = 0; i < seg.length && !done; i++) {
+        const ch = seg[i];
+        if (inStr) {
+          if (ch === '\\') {
+            const nx = seg[i + 1];
+            if (nx === undefined) continue;
+            if (/["\\\/bfnrt]/.test(nx) || (nx === 'u' && /^[0-9a-f]{4}/i.test(seg.slice(i + 2, i + 6)))) out += ch + nx;
+            else out += nx === "'" ? "'" : '\\\\' + nx;
+            i++;
+          } else if (ch === '"') {
+            const j = nextCh(i + 1), c = seg[j];
+            let closes;
+            if (isKey) closes = c === ':';
+            else if (c === undefined || c === '}' || c === ']') closes = true;
+            else if (c === ',') {
+              const rest = seg.slice(nextCh(j + 1), nextCh(j + 1) + 80);
+              closes = rest === '' || (top() && top().c === '{' ? /^("[\w$-]+"\s*:|[{}])/.test(rest) : /^["{\[\]\d\-tfn]/.test(rest));
+            } else closes = top() && top().c === '{' && /^"[\w$-]+"\s*:/.test(seg.slice(j, j + 80));     // a forgotten comma
+            if (closes) { out += '"'; inStr = false; if (!isKey && c === '"') { out += ','; if (top()) top().key = top().c === '{'; } }
+            else out += '\\"';
+          } else if (ch < ' ') out += ch === '\n' ? '\\n' : (ch === '\t' ? '\\t' : '');
+          else out += ch;
+          continue;
+        }
+        if (ch === '"') { inStr = true; isKey = !!(top() && top().c === '{' && top().key); out += ch; }
+        else if (ch === '{' || ch === '[') {
+          if (/[}\]]\s*$/.test(out)) out += ',';
+          stack.push({ c: ch, key: ch === '{' }); out += ch;
+        } else if (ch === '}' || ch === ']') {
+          const want = ch === '}' ? '{' : '[';
+          if (top() && top().c !== want) {
+            // an extra bracket between two items is skipped; otherwise the missing brackets are added before this one
+            if (/^\s*,\s*\{/.test(seg.slice(i + 1, i + 20)) || !stack.some((x) => x.c === want)) continue;
+            while (top().c !== want) { out = out.replace(/,\s*$/, '') + (top().c === '{' ? '}' : ']'); stack.pop(); }
+          }
+          out = out.replace(/,\s*$/, '') + ch; stack.pop();
+          if (!stack.length) done = true;
+        } else {
+          if (ch === ',' && top()) top().key = top().c === '{';
+          if (ch === ':' && top()) top().key = false;
+          out += ch;
+        }
+      }
+      if (inStr) out += '"';
+      while (stack.length) out = out.replace(/,\s*$/, '') + (stack.pop().c === '{' ? '}' : ']');
+      try { const o = JSON.parse(out); return o && typeof o === 'object' && o.action ? o : null; } catch (e) { return null; }
+    }
+    function ssScanActions(text, final) {
+      const list = [];
+      let i = 1;
+      while (i < text.length) {
+        const ch = text[i];
+        if (ch === ']') break;
+        if (ch !== '{') { i++; continue; }
+        let depth = 0, inStr = false, esc = false, end = -1;
+        for (let k = i; k < text.length; k++) {
+          const c = text[k];
+          if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; continue; }
+          if (c === '"') inStr = true;
+          else if (c === '{') depth++;
+          else if (c === '}' && --depth === 0) { end = k + 1; break; }
+        }
+        SS_ACT_RE.lastIndex = i + 1;
+        const m = SS_ACT_RE.exec(text);
+        // an action never holds another one: if the next action is «inside», this one is missing its closing brackets
+        if (end > 0 && !(m && m.index < end)) {
+          let ok = false;
+          try { const o = JSON.parse(text.slice(i, end)); list.push(o && o.action ? o : null); ok = true; } catch (e) {}
+          if (ok) { i = end; continue; }
+        }
+        if (!m && !final) break;                       // the end of this action has not come yet
+        list.push(ssRepairObject(m ? text.slice(i, m.index) : text.slice(i)));
+        i = m ? m.index : text.length;
+      }
+      return list;
+    }
+    window.ssScanActions = ssScanActions;
     function repairAndParseJson(rawStr) {
       if (rawStr == null) return null;
       let s = String(rawStr).trim();
       if (!s) return null;
       s = s.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
       try { return JSON.parse(s); } catch (e) {  }
+      try {
+        const k = s.indexOf('"actions"'), b = k < 0 ? -1 : s.indexOf('[', k);
+        const all = b < 0 ? [] : ssScanActions(s.slice(b), true);
+        const objs = all.filter(Boolean);
+        if (objs.length) {
+          let reply = '';
+          const rt = s.match(/"reply_text"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+          if (rt) { try { reply = JSON.parse('"' + rt[1] + '"'); } catch (e) { reply = rt[1]; } }
+          console.warn(`[JSON repair] ${objs.length}/${all.length} ta action o'qildi.`);
+          if (objs.length < all.length) window._ssJsonRepaired = objs.length;   // v92: the chat says so — only when something is really lost
+          return { reply_text: reply, actions: objs };
+        }
+      } catch (e) {  }
       let fixed = s
         .replace(/,\s*([}\]])/g, '$1')
         .replace(/[\u201c\u201d]/g, '"')
@@ -689,42 +791,6 @@
           patched += (open === '{') ? '}' : ']';
         }
         return JSON.parse(patched);
-      } catch (e) {  }
-      try {
-        const arrKey = s.indexOf('"actions"');
-        if (arrKey !== -1) {
-          const bracketStart = s.indexOf('[', arrKey);
-          if (bracketStart !== -1) {
-            const objs = [];
-            let depth = 0, objStart = -1, inStr = false, esc = false;
-            for (let i = bracketStart + 1; i < s.length; i++) {
-              const ch = s[i];
-              if (inStr) {
-                if (esc) esc = false;
-                else if (ch === '\\') esc = true;
-                else if (ch === '"') inStr = false;
-                continue;
-              }
-              if (ch === '"') { inStr = true; continue; }
-              if (ch === '{') { if (depth === 0) objStart = i; depth++; }
-              else if (ch === '}') {
-                depth--;
-                if (depth === 0 && objStart !== -1) {
-                  try { objs.push(JSON.parse(s.slice(objStart, i + 1))); } catch (e) {  }
-                  objStart = -1;
-                }
-              } else if (ch === ']' && depth === 0) break;
-            }
-            if (objs.length) {
-              let reply = '';
-              const rtMatch = s.match(/"reply_text"\s*:\s*"((?:[^"\\]|\\.)*)"/);
-              if (rtMatch) { try { reply = JSON.parse('"' + rtMatch[1] + '"'); } catch (e) { reply = rtMatch[1]; } }
-              console.warn(`[JSON repair] Buzilgan blokdan ${objs.length} ta action tiklandi.`);
-              window._ssJsonRepaired = objs.length;          // v92: the chat says so (the user saw a half-done edit)
-              return { reply_text: reply, actions: objs };
-            }
-          }
-        }
       } catch (e) {  }
       return null;
     }

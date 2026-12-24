@@ -182,6 +182,17 @@ class _Completions:
         wants_media = bool(re.search(r"rasm|gif|surat", prompt, re.I))
         had_tools = any(m.get("role") == "tool" for m in msgs)
         offered = [((x.get("function") or {}).get("name")) for x in (kw.get("tools") or [])]
+        if "yarim-json" in prompt:                        # v129: the JSON is cut by a tool call, then written again
+            full = json.dumps({"actions": _reply_actions(prompt + " yangidan", [])}, ensure_ascii=False)
+            if not had_tools:
+                items += _text_stream("Boshladim.\n```json\n" + full[:full.index("Sarlavha 3")], 40)
+                items.append(_chunk(tool_calls=[NS(index=0, id="call_y", function=NS(name="search_images", arguments=json.dumps({"query": "subject"})))]))
+                items.append(_chunk(finish="tool_calls"))
+            else:
+                items += _text_stream("Davom etaman.\n```json\n" + full + "\n```", 40)
+                items.append(_chunk(finish="stop"))
+            items.append(_usage())
+            return _Stream(items, delay)
         if "search_images" in offered and wants_media and not had_tools:
             k = _n_images(prompt)
             kind = "gif" if "gif" in prompt.lower() else "photo"
