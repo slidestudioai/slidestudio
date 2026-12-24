@@ -886,6 +886,46 @@
     window.ensureSlideMediaLoaded = ensureSlideMediaLoaded;
 
 
+    // v126: keyless PICTURE search from the user's own browser. The server's shared IP is refused (429) by
+    // Wikimedia / Openverse, the user's own address usually is not. Used when the server found no picture.
+    window.browserImageSearch = async function (q, page, limit) {
+      const term = String(q || '').trim() || 'nature';
+      const p = Math.max(1, parseInt(page, 10) || 1);
+      const n = Math.max(6, Math.min(parseInt(limit, 10) || 24, 40));
+      const getJson = async function (url) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(function () { ctrl.abort(); }, 10000);
+        try {
+          const r = await fetch(url, { signal: ctrl.signal });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return await r.json();
+        } finally { clearTimeout(timer); }
+      };
+      const wiki = async function () {
+        const d = await getJson('https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=' +
+          encodeURIComponent(term + ' filetype:bitmap') + '&gsrnamespace=6&gsrlimit=' + n + '&gsroffset=' + ((p - 1) * n) +
+          '&prop=imageinfo&iiprop=url|mime&iiurlwidth=400&format=json&origin=*');
+        return Object.values((d.query && d.query.pages) || {}).sort(function (a, b) { return (a.index || 0) - (b.index || 0); })
+          .map(function (pg) {
+            const i = pg.imageinfo && pg.imageinfo[0];
+            return i && i.url && /^image\/(jpeg|png|webp)$/i.test(i.mime || '') ? { url: i.url, thumbnail: i.thumburl || i.url, is_gif: false, source: 'wikimedia' } : null;
+          }).filter(Boolean);
+      };
+      const openverse = async function () {
+        const d = await getJson('https://api.openverse.org/v1/images/?q=' + encodeURIComponent(term) +
+          '&license_type=commercial,modification&page_size=20&page=' + p);
+        return (d.results || []).filter(function (r) { return r.url && !/\.(gif|svg|tiff?)(\?|$)/i.test(r.url); })
+          .map(function (r) { return { url: r.url, thumbnail: r.thumbnail || r.url, is_gif: false, source: 'openverse' }; });
+      };
+      const res = await Promise.allSettled([wiki(), openverse()]);
+      const lists = res.map(function (r) { return r.status === 'fulfilled' ? r.value : []; });
+      const seen = new Set(), out = [];
+      for (let i = 0; i < Math.max(lists[0].length, lists[1].length); i++) {
+        lists.forEach(function (l) { if (l[i] && !seen.has(l[i].url)) { seen.add(l[i].url); out.push(l[i]); } });
+      }
+      return out;
+    };
+
     // v24: KALITSIZ brauzer-tomon GIF qidiruv (Wikimedia Commons + Openverse; ikkalasi ham CORS ruxsat beradi)
     window.browserGifSearch = async function (q, page, limit) {
       const term = String(q || '').trim() || 'animation';
@@ -893,7 +933,7 @@
       const n = Math.max(6, Math.min(parseInt(limit, 10) || 24, 40));
       const wiki = async function () {
         const url = 'https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=' +
-          encodeURIComponent(term + ' filetype:gif') + '&gsrnamespace=6&gsrlimit=' + n + '&gsroffset=' + ((p - 1) * n) +
+          encodeURIComponent(term + ' filemime:image/gif') + '&gsrnamespace=6&gsrlimit=' + n + '&gsroffset=' + ((p - 1) * n) +
           '&prop=imageinfo&iiprop=url|mime&iiurlwidth=400&format=json&origin=*';
         const d = await (await fetch(url)).json();
         return Object.values((d.query && d.query.pages) || {}).sort(function (a, b) { return (a.index || 0) - (b.index || 0); })

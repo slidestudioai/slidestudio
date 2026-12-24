@@ -1189,6 +1189,13 @@
           } catch (e) { console.warn('browserGifSearch:', e); }
         }
       }
+      // v126: picture — the server found nothing (no key, sources refused it): search from the user's browser
+      if (kind === 'image' && !(r && r.results && r.results.length) && typeof window.browserImageSearch === 'function') {
+        try {
+          const extra = await window.browserImageSearch(q, page, 24);
+          if (extra && extra.length) r = { results: extra, hasMore: true, hint: '' };
+        } catch (e) { console.warn('browserImageSearch:', e); }
+      }
       return r;
     }
     async function mediaFetchRawServer(kind, q, page) {

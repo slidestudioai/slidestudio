@@ -12,6 +12,8 @@ HTTP_TIMEOUT = 9
 CACHE_TTL = 600
 MAX_GIF_BYTES = 6 * 1024 * 1024
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 SlideStudio/18"
+# v126: Wikimedia (API policy) answers 429 to a client that poses as a browser: the open sources get our real name
+API_UA = {"User-Agent": "SlideStudio/1.0 (https://slidestudio.onrender.com; slide editor image search) python-urllib"}
 
 _cache: Dict[Tuple, Tuple[float, dict]] = {}
 _cache_lock = threading.Lock()
@@ -100,7 +102,7 @@ def _openverse(q: str, per: int, page: int, gif_only: bool = False) -> List[dict
            f"&page={page}&license_type=commercial,modification")
     if gif_only:
         url += "&extension=gif"
-    data = _get_json(url)
+    data = _get_json(url, API_UA)
     out = []
     for r in data.get("results") or []:
         u = r.get("url")
@@ -117,7 +119,7 @@ def _wikimedia(q: str, per: int, page: int, gif_only: bool = False) -> List[dict
     url = ("https://commons.wikimedia.org/w/api.php?action=query&generator=search"
            f"&gsrsearch={_q(term)}&gsrnamespace=6&gsrlimit={min(per, 50)}&gsroffset={(page - 1) * per}"
            "&prop=imageinfo&iiprop=url|mime&iiurlwidth=400&format=json")
-    data = _get_json(url)
+    data = _get_json(url, API_UA)
     pages = ((data.get("query") or {}).get("pages")) or {}
     out = []
     for p in sorted(pages.values(), key=lambda x: x.get("index", 0)):
@@ -178,7 +180,7 @@ def _wikimedia_videos(q: str, per: int, page: int) -> List[dict]:
     url = ("https://commons.wikimedia.org/w/api.php?action=query&generator=search"
            f"&gsrsearch={_q(term)}&gsrnamespace=6&gsrlimit={min(per, 30)}&gsroffset={(page - 1) * per}"
            "&prop=imageinfo&iiprop=url|mime&iiurlwidth=480&format=json")
-    data = _get_json(url)
+    data = _get_json(url, API_UA)
     pages = ((data.get("query") or {}).get("pages")) or {}
     out = []
     for p in sorted(pages.values(), key=lambda x: x.get("index", 0)):
