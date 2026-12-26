@@ -1,4 +1,4 @@
-// v133: SIMPLE slides — «sodda bo'lsin», «qo'lda yasalgandek»: a white page, a big title in the middle, MUCH text in BIG letters:
+// v133: HANDMADE slides — «qo'lda yasalgandek», «dizaynsiz»: a white page, a big title in the middle, MUCH text in BIG letters:
 // one text, or 2 / 4 tidy blocks, sometimes a plain picture or a table. No theme art, no cards, no icons, no coloured blocks.
 (function () {
   'use strict';
@@ -19,18 +19,18 @@
   // the biggest letters that fit: the page is full, like a page a student writes
   function body(s, x, y, w, h, max) { return s ? T(s, x, y, w, h, max || 32, { fontFamily: FONT, fill: INK, lineHeight: 1.28, role: 'body', minFs: 14 }) : null; }
 
-  KIT.addItem('simple_cover', 'cards', 'Sodda muqova', [960, 540], function (o) {
+  KIT.addItem('hand_cover', 'cards', 'Oddiy muqova', [960, 540], function (o) {
     var t = T(o.title || 'Mavzu', 80, 120, 800, 200, 60, { fontFamily: FONT, fontWeight: 'bold', fill: INK, textAlign: 'center', valign: 'middle', lineHeight: 1.12, role: 'title', minFs: 34 }), out = [t];
     if (o.text) out.push(T(o.text, 120, t.top + t.height + 20, 720, 70, 28, { fontFamily: FONT, fill: INK, textAlign: 'center', role: 'body', minFs: 18 }));
     if (o.author) out.push(T(o.author, 480, 430, 432, 76, 26, { fontFamily: FONT, fill: INK, textAlign: 'right', role: 'body', minFs: 16 }));
     return out;
   });
-  KIT.addItem('simple_text', 'cards', 'Sodda matn', [960, 540], function (o) {
+  KIT.addItem('hand_text', 'cards', 'Oddiy matn', [960, 540], function (o) {
     var t = title(o), y = under(t), b = body(textOf(o), X, y, W, BOTTOM - y);
     return b ? [t, b] : [t];
   });
   // 2, 3 or 4 texts, each with its own heading: 2 = left / right, 3 = three columns, 4 = two rows. One letter size for all.
-  KIT.addItem('simple_blocks', 'cards', 'Sodda matn: 2–4 joyda', [960, 540], function (o) {
+  KIT.addItem('hand_blocks', 'cards', 'Oddiy matn: 2–4 joyda', [960, 540], function (o) {
     var t = title(o), y0 = under(t), gx = 36, gy = 18, out = [t];
     var a = (Array.isArray(o.items) ? o.items : []).map(function (e) { return e && typeof e === 'object' ? { title: String(e.title || '').trim(), text: textOf(e, 6) } : { title: '', text: String(e || '').trim() }; })
       .filter(function (e) { return e.title || e.text; }).slice(0, 4);
@@ -52,7 +52,7 @@
     while (!r.ok && fs > 14) r = build(--fs);
     return out.concat(r.list);
   });
-  KIT.addItem('simple_photo', 'cards', 'Sodda matn va rasm', [960, 540], function (o) {
+  KIT.addItem('hand_photo', 'cards', 'Oddiy matn va rasm', [960, 540], function (o) {
     var src = PH && PH.srcOf ? PH.srcOf(o) : null, t = title(o), y = under(t), h = BOTTOM - y, left = o.side === 'left', b;
     if (!src) { b = body(textOf(o), X, y, W, h); return b ? [t, b] : [t]; }
     var pic = { type: 'image', src: src, left: left ? X : 552, top: y + 4, width: 368, height: Math.min(380, h - 4), fit: PH.whole(o) ? 'contain' : 'cover', focus: o.focus, ssRole: 'image' };

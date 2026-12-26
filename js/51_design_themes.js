@@ -302,6 +302,33 @@
       o.ssKitStyle = T.kit;
     });
   }
+  /** v134: the last word after recolorCards: no text of a block may vanish on the new page colour. The hand-made slides have
+   *  their own black ink, which is in no card palette, so a dark design left black letters on a dark page.
+   *  Works on canvas objects and on saved JSON; also heals a slide saved that way when the design is chosen again. */
+  function lum(h) {
+    var a = [1, 3, 5].map(function (i) { var v = parseInt(h.substr(i, 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2];
+  }
+  function contrast(a, b) { var x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  function readable(objs, T) {
+    var bg = hexOf(T.bg);
+    objs.forEach(function (o, i) {
+      if (!o || !isText(o) || !o.ssKit || o.ssRole === 'bgdecor') return;
+      var hand = /^(hand|simple)_/.test(String(o.ssKitItem || '')), f = hexOf(o.fill);
+      if (!hand) {
+        if (!f || !bg || contrast(f, bg) >= 2.5) return;
+        var b = jbox(o), cx = b.left + b.width / 2, cy = b.top + b.height / 2;
+        for (var k = i - 1; k >= 0; k--) {               // it stands on a card, a panel or a photo: not our business
+          if (!jHasFill(objs[k]) || objs[k].ssRole === 'fade') continue;
+          var r = jbox(objs[k]);
+          if (r.width >= 24 && r.height >= 16 && cx >= r.left && cx <= r.left + r.width && cy >= r.top && cy <= r.top + r.height) return;
+        }
+      }
+      var v = o.ssRole === 'title' ? T.title : T.body;
+      clearStyleKeys(o, ['fill']);
+      if (o.set) o.set('fill', v); else o.fill = v;
+    });
+  }
   function restyleTexts(c, T) {
     var objs = c.getObjects(), texts = [];
     objs.forEach(function (o, i) { if (isText(o) && !o.ssKit && !o.ssKind && !o.isButton && !o.linkUrl) texts.push({ o: o, i: i }); });
@@ -320,6 +347,7 @@
   /** v130: is it a title slide? The first slide, with little text and no picture (Pro art is the picture there) */
   function isCover(idx, objs) {
     if (idx !== 0) return false;
+    if (objs.some(function (o) { return o && /^(hand|simple)_/.test(String(o.ssKitItem || '')); })) return false;   // v134: its text is in the middle: faint art
     var words = 0, busy = 0;
     objs.forEach(function (o) {
       if (!o || o.ssRole === 'bgdecor') return;
@@ -350,7 +378,7 @@
         }
       } catch (e) {}
     }
-    recolorCards(c.getObjects(), T);
+    recolorCards(c.getObjects(), T); readable(c.getObjects(), T);
     var objs = await toObjects(decorParts(T, media ? 'veil' : null, isCover(idx, c.getObjects())));
     for (var i = objs.length - 1; i >= 0; i--) {
       try { if (typeof ensureObjectId === 'function') ensureObjectId(objs[i]); } catch (e) {}
@@ -398,7 +426,7 @@
     var media = !!keepMedia && !!(j.backgroundImage || j.backgroundGif || j.backgroundVideo);
     j.background = T.bg;
     if (!media) { delete j.backgroundImage; delete j.backgroundGif; delete j.backgroundVideo; }
-    recolorCards(objs, T);
+    recolorCards(objs, T); readable(objs, T);
     var texts = [];
     objs.forEach(function (o, i) { if (isText(o) && !o.ssKit && !o.ssKind && !o.isButton && !o.linkUrl) texts.push(i); });
     var maxFs = Math.max.apply(null, [0].concat(texts.map(function (i) { return (objs[i].fontSize || 0) * (objs[i].scaleY || 1); })));

@@ -378,6 +378,7 @@
   function itemKey(k) {
     k = String(k || '').toLowerCase().trim().replace(/[\s-]+/g, '_');
     if (ITEMS[k]) return k;
+    if (ITEMS[k.replace(/^simple_/, 'hand_')]) return k.replace(/^simple_/, 'hand_');      // v134: the first name of the hand-made items
     if (ITEM_ALIAS[k]) return ITEM_ALIAS[k];
     if (ITEMS['sticker_' + k]) return 'sticker_' + k;
     if (ITEMS['bg_' + k]) return 'bg_' + k;

@@ -506,41 +506,59 @@ def _deck_plan_system(quota: int, slides: int) -> str:
             '(big_quote, big_stat, conclusion; the cover only if the topic is a place / nature / building), "" for all others and never together with picture.')
 
 
-_SIMPLE_LAYOUTS = ("simple_cover", "simple_text", "simple_blocks", "simple_photo", "table")
+# v134: SIMPLE = easy to understand. The planner keeps the design, but takes few words and calm layouts.
+_SIMPLE_PLAN = (" THE USER WANTS IT SIMPLE (easy to understand, few words): title = 2-6 everyday words; idea = one short sentence a school pupil understands; "
+                "theme = prefer a light calm one (labor, market, botanic, sunrise, library, girih) when it fits the topic; "
+                "layout only: cover, open_list, open_columns, feature_cards, flow, timeline, versus, big_stat, photo_side, photo_card, conclusion; one idea per slide.")
+_EASY = {"mindmap": "open_columns", "pyramid": "open_list", "stairs": "flow", "split_panel": "open_list", "ring_stat": "big_stat"}
 
 
-def _simple_plan_system(quota: int, slides: int) -> str:
+def _easy_layouts(slides: list) -> list:
+    """The crowded compositions become easy ones; a neighbour with the same layout keeps the two apart."""
+    out: list = []
+    for x in slides:
+        lay = _EASY.get(str(x.get("layout")), str(x.get("layout") or ""))
+        if out and lay == out[-1]["layout"] and lay in ("open_list", "open_columns"):
+            lay = "open_columns" if lay == "open_list" else "open_list"
+        out.append(dict(x, layout=lay))
+    return out
+
+
+_HAND_LAYOUTS = ("hand_cover", "hand_text", "hand_blocks", "hand_photo", "table")
+
+
+def _hand_plan_system(quota: int, slides: int) -> str:
     """v133: the planner of a deck that must look like a student made it by hand."""
-    return ("You plan a SIMPLE presentation for a university lesson: it must look as if a student made it by hand in PowerPoint. Return only JSON (json): "
+    return ("You plan a presentation for a university lesson: it must look as if a student made it by hand in PowerPoint. Return only JSON (json): "
             '{"slides":[{"title":"...","idea":"...","layout":"...","picture":"","kind":"photo"}]}. '
             + (f"Exactly {slides} slides. " if slides else "Use the number of slides the user asks for, else 8-10. ")
             + "title: in the user's language, short and plain (2-6 words, a label like «Yurak klapanlari»), no slogans, no colons with a second half. "
             "idea: one sentence, the facts this slide must tell. Every slide has its OWN content: no two slides about the same thing. "
             "For a university / college lesson: slide 2 = the plan («Reja»), slide 3 = the introduction («Kirish»). "
             "Cover EVERY item the user listed. A closed, well-known set is listed COMPLETE. "
-            "layout: simple_cover for slide 1; simple_text (title + much text); simple_blocks (2 or 4 texts, each with its own heading: use it wherever the content has 2 or 4 parts); "
-            "simple_photo (text + one picture); table only for a real comparison. "
-            f"picture: an ENGLISH search query of 2-5 words for simple_photo slides, at most {quota}, always for a picture the user asked for; \"\" for the others. "
-            "kind: photo, or diagram for a scheme, map or anatomy drawing. The last slide = conclusion (simple_text).")
+            "layout: hand_cover for slide 1; hand_text (title + much text); hand_blocks (2 or 4 texts, each with its own heading: use it wherever the content has 2 or 4 parts); "
+            "hand_photo (text + one picture); table only for a real comparison. "
+            f"picture: an ENGLISH search query of 2-5 words for hand_photo slides, at most {quota}, always for a picture the user asked for; \"\" for the others. "
+            "kind: photo, or diagram for a scheme, map or anatomy drawing. The last slide = conclusion (hand_text).")
 
 
-def _simple_layouts(slides: Any) -> list:
+def _hand_layouts(slides: Any) -> list:
     out = []
     for i, x in enumerate(slides if isinstance(slides, list) else []):
         if isinstance(x, dict):
             lay = str(x.get("layout") or "")
-            lay = "simple_cover" if not i else "simple_photo" if x.get("picture") else lay if lay in ("table", "simple_blocks") else "simple_text"
+            lay = "hand_cover" if not i else "hand_photo" if x.get("picture") else lay if lay in ("table", "hand_blocks") else "hand_text"
             out.append(dict(x, layout=lay, backdrop=""))
     return out
 
 
-def _simple_plan_block(slides: Any, quota: int) -> tuple:
-    txt, qs = _deck_plan_block(_simple_layouts(slides), quota)
+def _hand_plan_block(slides: Any, quota: int) -> tuple:
+    txt, qs = _deck_plan_block(_hand_layouts(slides), quota)
     if not txt:
         return txt, qs
-    rows = [r.replace(" | simple_photo | ", " | simple_text | ") if r.endswith("rasmsiz") else r for r in txt.split("PART A foydalanuvchi YOZGAN TILDA bo'lsin.\n", 1)[-1].split("\n")]
-    return ("\n\n[TAQDIMOT REJASI — SODDA REJIM (section 0E5)]\nSlayd | maket | rasm. Shu tartib bilan yozing. Har slayd = BITTA simple_… kit element "
-            "(maket «table» bo'lsa: faqat sarlavhali simple_text va jadval), \"background\":\"#FFFFFF\". Rasm URL simple_photo ning \"image\" maydonida. set_theme, PRO mavzu, "
+    rows = [r.replace(" | hand_photo | ", " | hand_text | ") if r.endswith("rasmsiz") else r for r in txt.split("PART A foydalanuvchi YOZGAN TILDA bo'lsin.\n", 1)[-1].split("\n")]
+    return ("\n\n[TAQDIMOT REJASI — QO'LDA REJIM (section 0E5)]\nSlayd | maket | rasm. Shu tartib bilan yozing. Har slayd = BITTA hand_… kit element "
+            "(maket «table» bo'lsa: faqat sarlavhali hand_text va jadval), \"background\":\"#FFFFFF\". Rasm URL hand_photo ning \"image\" maydonida. set_theme, PRO mavzu, "
             "kartochka, ikonka, rangli blok YO'Q. PART A foydalanuvchi YOZGAN TILDA bo'lsin.\n" + "\n".join(rows)), qs
 
 
@@ -640,13 +658,14 @@ async def _presearch_run(client: Any, context: str, max_q: int = 3, websocket: A
                 pass
     _first = "mavzuga mos rasmlar"
     planning = plan_for is not None and kind == "photo"
-    simple = planning and _pb.wants_simple(plan_for)
+    mode = _pb.design_mode(plan_for) if planning else ""
+    hand = mode == "hand"
     n_slides = _slide_amount(plan_for or "") if planning else 0
     plan_block = ""
     try:
         r = await asyncio.wait_for(client.chat.completions.create(
             model="deepseek-chat", temperature=0, max_tokens=2600 if planning else 400, response_format={"type": "json_object"},
-            messages=[{"role": "system", "content": (_simple_plan_system if simple else _deck_plan_system)(min(max_q, _picture_quota(plan_for or "", n_slides)), n_slides)},
+            messages=[{"role": "system", "content": (_hand_plan_system if hand else _deck_plan_system)(min(max_q, _picture_quota(plan_for or "", n_slides)), n_slides) + (_SIMPLE_PLAN if mode == "simple" else "")},
                       {"role": "user", "content": context[:3000]}] if planning else
                      [{"role": "system", "content": f"You write {'animated GIF' if kind == 'gif' else ('short video clip' if kind == 'video' else 'photo')} search queries for slides. Return only JSON (json): {{\"queries\": [\"2-4 word ENGLISH query\", ...]}}. "
                                                     f"Cover EVERY topic, sub-topic and slide the user mentions (one query each, in slide order) — do not skip any. "
@@ -655,7 +674,7 @@ async def _presearch_run(client: Any, context: str, max_q: int = 3, websocket: A
         _pj = json.loads(r.choices[0].message.content or "{}")
         qs = _pj.get("queries") or []
         if planning and _pj.get("slides"):
-            plan_block, qs = _simple_plan_block(_pj["slides"], min(max_q, _picture_quota(plan_for or "", n_slides))) if simple else _deck_plan_block(_vary_layouts(_pj["slides"] if isinstance(_pj["slides"], list) else []), theme=_pj.get("theme"), quota=min(max_q, _picture_quota(plan_for or "", n_slides)))
+            plan_block, qs = _hand_plan_block(_pj["slides"], min(max_q, _picture_quota(plan_for or "", n_slides))) if hand else _deck_plan_block((_easy_layouts if mode == "simple" else list)(_vary_layouts(_pj["slides"] if isinstance(_pj["slides"], list) else [])), theme=_pj.get("theme"), quota=min(max_q, _picture_quota(plan_for or "", n_slides)))
     except Exception as e:
         print(f"[DEEP-IMG] so'rov yozilmadi: {type(e).__name__}")
         return ""
@@ -692,7 +711,7 @@ async def _presearch_run(client: Any, context: str, max_q: int = 3, websocket: A
                 blocks.append(f'"{q}":\n' + "\n".join(lines))
     for q, f in zip(qs, res):                       # a planned picture was not found: the slide gets a layout without a hole
         if not (isinstance(f, list) and any(isinstance(x, dict) and x.get("url") for x in f)):
-            plan_block = (plan_block.replace(f'rasm: "{q}"', "rasmsiz (rasm topilmadi: " + ("simple_text qiling" if simple else "photo_… o'rniga open_columns / split_panel va ikonka") + "; PART A da shu rasm topilmaganini ayting)")
+            plan_block = (plan_block.replace(f'rasm: "{q}"', "rasmsiz (rasm topilmadi: " + ("hand_text qiling" if hand else "photo_… o'rniga open_columns / split_panel va ikonka") + "; PART A da shu rasm topilmaganini ayting)")
                           .replace(f' | ORQA FON (set_background_url): "{q}"', ""))
     if not blocks:
         return plan_block

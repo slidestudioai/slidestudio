@@ -5,7 +5,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 def test_references_slide_is_opt_in():
     p = (ROOT / "default_system_prompt.txt").read_text(encoding="utf-8")
-    assert "NOTHING EXTRA (v101)" in p
+    assert "NOTHING EXTRA" in p
     assert '"Foydalanilgan adabiyotlar" — ONLY when the user asks for it' in p
     assert "summary/thanks" not in p
 
