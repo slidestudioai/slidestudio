@@ -93,6 +93,28 @@ LAYOUTS = ("hero", "split_image", "full_image", "two_columns", "cards_3", "cards
            "table", "chart", "process", "text_list")
 
 
+# v133: «sodda bo'lsin», «qo'lda yasalgandek», «без дизайна», «plain slides». Only words about the LOOK of the slides: «oddiy kasrlar»,
+# «sodda gaplar», «простые числа», «sodda qilib tushuntir» are topics / explanations, not a design.
+_A = r"[a-z\u0400-\u04ff'’‘ʻʼ`]*"
+_SIMPLE_RE = _re.compile(
+    r"\b(?:sod+a|odd?iy|jo['’‘ʻʼ`]?n)(?:roq|gina)" + _A + r"(?!\s+(?:qilib\s+)?(?:tushuntir|so['’‘ʻʼ`]?z|til|kasr|gap|misol))"
+    r"|\b(?:sod+a|odd?iy)\s+(?:(?:qilib|qib)\s+(?!tushuntir|ayt|yoz)|(?:bo['’‘ʻʼ`]?l|bols|chiq|ko['’‘ʻʼ`]?rin|korin|dizayn|uslub|slayd|taqdimot|prezentat|shablon|fon|oq\s+fon))"
+    r"|\bqo['’‘ʻʼ`]?l(?:da|im\s?da|i\s?da)\s+(?:yas|yos|qilin|qilg|tayyorla|chiz|ishla)" + _A + r"(?:dek|day|dak|\s+kabi|\s+o['’‘ʻʼ`]?xsha" + _A + r")"
+    r"|\b(?:dizayn|bezak)(?:i|lar)?siz\b|\bai\s+(?:yas|qil)" + _A + r"\s*(?:ga|dek)?\s*o['’‘ʻʼ`]?xshamas"
+    r"|\bпопроще\b|\bпрост(?:ой|ое|ая|ые|ую|ом)\s+(?:дизайн|стил|презентац|слайд|оформлен|шаблон)" + _A +
+    r"|(?:как\s+будто|словно|как)\s+(?:сам|студент|вручную|руками)" + _A + r"|\bбез\s+(?:дизайна|украшений|оформления)"
+    r"|\b(?:simple|plain|minimal|basic)\s+(?:design|slides?|presentation|deck|look|style|template|white)|\bhand[- ]?made\b|\bnot\s+(?:look\s+)?(?:like\s+)?ai\b", _re.I)
+
+
+def wants_simple(text: Any) -> bool:
+    return bool(_SIMPLE_RE.search(str(text or "")))
+
+
+_SIMPLE_NOTE = ("[SODDA REJIM — foydalanuvchi SODDA, qo'lda yasalgandek slayd so'radi (section 0E5)]\nThis overrides every other design rule: "
+                "white background, Arial, black text in BIG letters, much text on every slide; only the items simple_cover, simple_text, simple_blocks, simple_photo and a plain table. NO PRO theme, cards, icons, "
+                "coloured blocks, eyebrow or slide number.\n")
+
+
 def deck_outline_block(slides: List[dict]) -> str:
     """v104: the deck's story as a short outline the AI must plan with (cover → body → conclusion), the exact place for
     new slides (before the closing slide, not at the end) and the layout-variety rule with the neighbours' layouts."""
@@ -714,5 +736,7 @@ def build_turn_messages(*, base_prompt: str, data: Dict[str, Any], usage: dict, 
             user_content = " ".join(tags) + "\n" + user_content
     if hint:
         user_content = wrap_untrusted("client_action_report", hint) + "\n\n" + user_content
+    if wants_simple(prompt):
+        user_content = _SIMPLE_NOTE + "\n" + user_content
     messages.append({"role": "user", "content": user_content})
     return messages, user_content

@@ -506,6 +506,44 @@ def _deck_plan_system(quota: int, slides: int) -> str:
             '(big_quote, big_stat, conclusion; the cover only if the topic is a place / nature / building), "" for all others and never together with picture.')
 
 
+_SIMPLE_LAYOUTS = ("simple_cover", "simple_text", "simple_blocks", "simple_photo", "table")
+
+
+def _simple_plan_system(quota: int, slides: int) -> str:
+    """v133: the planner of a deck that must look like a student made it by hand."""
+    return ("You plan a SIMPLE presentation for a university lesson: it must look as if a student made it by hand in PowerPoint. Return only JSON (json): "
+            '{"slides":[{"title":"...","idea":"...","layout":"...","picture":"","kind":"photo"}]}. '
+            + (f"Exactly {slides} slides. " if slides else "Use the number of slides the user asks for, else 8-10. ")
+            + "title: in the user's language, short and plain (2-6 words, a label like «Yurak klapanlari»), no slogans, no colons with a second half. "
+            "idea: one sentence, the facts this slide must tell. Every slide has its OWN content: no two slides about the same thing. "
+            "For a university / college lesson: slide 2 = the plan («Reja»), slide 3 = the introduction («Kirish»). "
+            "Cover EVERY item the user listed. A closed, well-known set is listed COMPLETE. "
+            "layout: simple_cover for slide 1; simple_text (title + much text); simple_blocks (2 or 4 texts, each with its own heading: use it wherever the content has 2 or 4 parts); "
+            "simple_photo (text + one picture); table only for a real comparison. "
+            f"picture: an ENGLISH search query of 2-5 words for simple_photo slides, at most {quota}, always for a picture the user asked for; \"\" for the others. "
+            "kind: photo, or diagram for a scheme, map or anatomy drawing. The last slide = conclusion (simple_text).")
+
+
+def _simple_layouts(slides: Any) -> list:
+    out = []
+    for i, x in enumerate(slides if isinstance(slides, list) else []):
+        if isinstance(x, dict):
+            lay = str(x.get("layout") or "")
+            lay = "simple_cover" if not i else "simple_photo" if x.get("picture") else lay if lay in ("table", "simple_blocks") else "simple_text"
+            out.append(dict(x, layout=lay, backdrop=""))
+    return out
+
+
+def _simple_plan_block(slides: Any, quota: int) -> tuple:
+    txt, qs = _deck_plan_block(_simple_layouts(slides), quota)
+    if not txt:
+        return txt, qs
+    rows = [r.replace(" | simple_photo | ", " | simple_text | ") if r.endswith("rasmsiz") else r for r in txt.split("PART A foydalanuvchi YOZGAN TILDA bo'lsin.\n", 1)[-1].split("\n")]
+    return ("\n\n[TAQDIMOT REJASI — SODDA REJIM (section 0E5)]\nSlayd | maket | rasm. Shu tartib bilan yozing. Har slayd = BITTA simple_… kit element "
+            "(maket «table» bo'lsa: faqat sarlavhali simple_text va jadval), \"background\":\"#FFFFFF\". Rasm URL simple_photo ning \"image\" maydonida. set_theme, PRO mavzu, "
+            "kartochka, ikonka, rangli blok YO'Q. PART A foydalanuvchi YOZGAN TILDA bo'lsin.\n" + "\n".join(rows)), qs
+
+
 def _deck_plan_block(plan: Any, quota: int = 30, theme: Any = "") -> tuple:
     """The planner's slides -> (text block for the writing AI, picture queries in slide order)."""
     rows, qs, backs = [], [], 0
@@ -528,6 +566,8 @@ def _deck_plan_block(plan: Any, quota: int = 30, theme: Any = "") -> tuple:
         b = "" if q else _pb.sanitize_inline(str(x.get("backdrop") or ""), 60).strip()
         if b and theme and not _re.search(r"\b(dark|bright|night|light)\b", b, _re.I):
             b = (b + (" dark" if theme in _DARK_THEMES else " bright"))[:60]     # only mood photos: a person / an organ is searched by its name
+        if _re.search(r"\b(diagram|anatomy|illustration|scheme|chart|map|portrait|x-?ray)\b", b, _re.I):
+            b = ""                                           # v133: a labelled drawing is never a background
         if b and backs < 2 and quota > 0 and b not in qs:
             backs += 1
             qs.append(b)
@@ -600,12 +640,13 @@ async def _presearch_run(client: Any, context: str, max_q: int = 3, websocket: A
                 pass
     _first = "mavzuga mos rasmlar"
     planning = plan_for is not None and kind == "photo"
+    simple = planning and _pb.wants_simple(plan_for)
     n_slides = _slide_amount(plan_for or "") if planning else 0
     plan_block = ""
     try:
         r = await asyncio.wait_for(client.chat.completions.create(
             model="deepseek-chat", temperature=0, max_tokens=2600 if planning else 400, response_format={"type": "json_object"},
-            messages=[{"role": "system", "content": _deck_plan_system(min(max_q, _picture_quota(plan_for or "", n_slides)), n_slides)},
+            messages=[{"role": "system", "content": (_simple_plan_system if simple else _deck_plan_system)(min(max_q, _picture_quota(plan_for or "", n_slides)), n_slides)},
                       {"role": "user", "content": context[:3000]}] if planning else
                      [{"role": "system", "content": f"You write {'animated GIF' if kind == 'gif' else ('short video clip' if kind == 'video' else 'photo')} search queries for slides. Return only JSON (json): {{\"queries\": [\"2-4 word ENGLISH query\", ...]}}. "
                                                     f"Cover EVERY topic, sub-topic and slide the user mentions (one query each, in slide order) — do not skip any. "
@@ -614,7 +655,7 @@ async def _presearch_run(client: Any, context: str, max_q: int = 3, websocket: A
         _pj = json.loads(r.choices[0].message.content or "{}")
         qs = _pj.get("queries") or []
         if planning and _pj.get("slides"):
-            plan_block, qs = _deck_plan_block(_vary_layouts(_pj["slides"] if isinstance(_pj["slides"], list) else []), theme=_pj.get("theme"), quota=min(max_q, _picture_quota(plan_for or "", n_slides)))
+            plan_block, qs = _simple_plan_block(_pj["slides"], min(max_q, _picture_quota(plan_for or "", n_slides))) if simple else _deck_plan_block(_vary_layouts(_pj["slides"] if isinstance(_pj["slides"], list) else []), theme=_pj.get("theme"), quota=min(max_q, _picture_quota(plan_for or "", n_slides)))
     except Exception as e:
         print(f"[DEEP-IMG] so'rov yozilmadi: {type(e).__name__}")
         return ""
@@ -651,7 +692,7 @@ async def _presearch_run(client: Any, context: str, max_q: int = 3, websocket: A
                 blocks.append(f'"{q}":\n' + "\n".join(lines))
     for q, f in zip(qs, res):                       # a planned picture was not found: the slide gets a layout without a hole
         if not (isinstance(f, list) and any(isinstance(x, dict) and x.get("url") for x in f)):
-            plan_block = (plan_block.replace(f'rasm: "{q}"', "rasmsiz (rasm topilmadi: photo_… o'rniga open_columns / split_panel va ikonka)")
+            plan_block = (plan_block.replace(f'rasm: "{q}"', "rasmsiz (rasm topilmadi: " + ("simple_text qiling" if simple else "photo_… o'rniga open_columns / split_panel va ikonka") + "; PART A da shu rasm topilmaganini ayting)")
                           .replace(f' | ORQA FON (set_background_url): "{q}"', ""))
     if not blocks:
         return plan_block
@@ -823,6 +864,9 @@ _WANTS_LETTERS_RE = _re.compile(r"\b(poster|plaque|sign|newspaper|magazine|infog
                                r"interface|website|software|code|manuscript|letter|stamp|banknote|money|museum)\b", _re.I)
 
 
+_DIAGRAM_RE = _re.compile(r"\b(diagram|anatomy|scheme|structure|cross[- ]section|map|chart|cycle|illustration)\b", _re.I)
+
+
 def _lettered(x: dict) -> bool:
     """The picture model saw printed words on it (a museum stand, a poster): cropped to the slide they are cut."""
     return bool(_LETTERS_RE.search(_re.sub(r"\b(no|without|not any)\b[^,.;]*", "", str(x.get("seen") or ""), flags=_re.I)))
@@ -836,6 +880,9 @@ def _seen_first(found: list, query: str = "") -> list:
     ok = [r for r in rows if r.get("fits") is not False]
     looked = [r for r in rows if r.get("seen")]
     if looked and not any(r.get("fits") is not False for r in looked):
+        if query and _DIAGRAM_RE.search(query):             # v133: a labelled heart scheme was refused as «not a photo» and the slide stayed empty
+            words = [w for w in _re.findall(r"[a-z]{4,}", query.lower()) if not _DIAGRAM_RE.search(w) and w not in ("human", "bright", "labeled", "labelled")]
+            return [r for r in ok if not r.get("seen") and all(w in str(r.get("title") or "").lower() for w in words)]
         return []          # v100: every picture the model looked at is off-topic -> the rest is no better: none
     good = [r for r in ok if r.get("best")] + [r for r in ok if r.get("seen") and not r.get("best")]
     if good and query and not _WANTS_LETTERS_RE.search(query) and any(_lettered(r) for r in good):
