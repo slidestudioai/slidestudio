@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, List, Optional
 
-FILTER_VERSION = 1
+FILTER_VERSION = 2        # 2: photos of posters / museum stands go last (v132)
 TTL_DAYS = 7
 _state = {"ok": True, "checked": 0.0}
 _get_sb: Callable[[], Any] = lambda: None

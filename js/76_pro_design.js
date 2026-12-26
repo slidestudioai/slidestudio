@@ -305,14 +305,40 @@
     if (sub) out.push(T(sub, o.left, o.top + o.height - 25, o.width - right, 25, 18, { fontFamily: S.fontBody, fill: S.muted, role: 'body', minFs: 13 }));
     return out;
   });
+  // v132: short text in a big card left half of it empty. The cards of one row get ONE bigger text size (all the same) and,
+  // when they are the only thing on the slide, a height that fits the longest text.
+  function cardNeed(o, S, fb) {
+    var w = o.width - 2 * S.pad, t = T(o.title || '', 0, 0, w, 900, fb + 3, { fontFamily: S.fontTitle, fontWeight: 'bold', minFs: 8 }), b = T(o.text || '', 0, 0, w, 900, fb, { fontFamily: S.fontBody, lineHeight: 1.3, minFs: 8 });
+    return { ok: t.fontSize === fb + 3 && b.fontSize === fb && t.height <= (fb + 3) * 1.36 * 2.1, h: S.pad * 2 + 14 + (o.icon ? 50 : 0) + t.height + b.height };
+  }
+  function fitCards(list) {
+    if (!Array.isArray(list)) return list;
+    var isC = function (e) { return e && e.type === 'kit' && e.item === 'feature_card' && e.title && e.text; }, rows = {}, n = 0;
+    list.forEach(function (e) { if (isC(e)) { var k = [Math.round(+e.top || 0), Math.round(+e.height || 0), Math.round(+e.width || 0), e.style].join('|'); (rows[k] = rows[k] || []).push(e); n++; } });
+    var ks = Object.keys(rows).filter(function (k) { return rows[k].length > 1 && +rows[k][0].height >= 160; });
+    if (!ks.length) return list;
+    var alone = ks.length === 1 && list.every(function (e) { return isC(e) ? rows[ks[0]].indexOf(e) >= 0 : e && e.type === 'kit' && e.item === 'header'; }), map = new Map();
+    ks.forEach(function (k) {
+      var r = rows[k], S = KIT.STYLES[KIT.styleKey(r[0].style) || KIT.style], H = +r[0].height, pick = 0, need = 0;
+      for (var fb = 27; fb >= 18 && !pick; fb--) {
+        var m = r.map(function (e) { return cardNeed(e, S, fb); });
+        need = Math.max.apply(null, m.map(function (x) { return x.h; }));
+        if (need <= H && m.every(function (x) { return x.ok; })) pick = fb;
+      }
+      if (!pick) return;
+      var h = alone ? Math.min(H, Math.max(160, Math.ceil(need + 12))) : H;
+      r.forEach(function (e) { map.set(e, Object.assign({}, e, { bodySize: pick, height: h, top: (+e.top || 0) + Math.round((H - h) / 3) })); });
+    });
+    return list.map(function (e) { return map.get(e) || e; });
+  }
   KIT.addItem('feature_card', 'cards', 'Afzallik', [278, 220], function (o, S) {
     var q = S.pad, out = [R(o.left, o.top, o.width, o.height, { fill: S.card, rx: S.radius, stroke: S.border, strokeWidth: S.borderW, shadow: S.shadow, role: 'frame' }),
       R(o.left, o.top, o.width, 5, { fill: S.accent, rx: 2, role: 'accent' })], y = o.top + q + 4;
     if (o.icon) { out.push({ type: 'icon', icon: o.icon, left: o.left + q, top: y, width: 38, height: 38, fill: S.accent, ssRole: 'icon' }); y += 50; }
-    var th = Math.min(58, (o.top + o.height - y - q) * 0.42);
-    var t = T(o.title || 'Sarlavha', o.left + q, y, o.width - 2 * q, th, 23, { fontFamily: S.fontTitle, fontWeight: 'bold', fill: S.ink, role: 'title', minFs: 15 });
+    var fb = +o.bodySize || 20, th = o.bodySize ? (fb + 3) * 2.9 : Math.min(58, (o.top + o.height - y - q) * 0.42);
+    var t = T(o.title || 'Sarlavha', o.left + q, y, o.width - 2 * q, th, fb + 3, { fontFamily: S.fontTitle, fontWeight: 'bold', fill: S.ink, role: 'title', minFs: 15 });
     out.push(t); y = t.top + t.height + 10;
-    out.push(T(o.text || 'Bir-ikki jumlalik aniq izoh.', o.left + q, y, o.width - 2 * q, o.top + o.height - q - y, 20, { fontFamily: S.fontBody, fill: S.muted, lineHeight: 1.3, role: 'body' }));
+    out.push(T(o.text || 'Bir-ikki jumlalik aniq izoh.', o.left + q, y, o.width - 2 * q, o.top + o.height - q - y, fb, { fontFamily: S.fontBody, fill: S.muted, lineHeight: 1.3, role: 'body' }));
     return out;
   });
   KIT.addItem('timeline', 'cards', 'Vaqt chizig\'i', [864, 250], function (o, S) {
@@ -351,20 +377,26 @@
   KIT.addItem('flow', 'cards', 'Jarayon sxemasi', [864, 300], function (o, S) {
     var it = list(o, ['Reja', 'Loyiha', 'Sinov', 'Natija']).slice(0, 8), k = it.length, rows = k > 4 ? 2 : 1, per = Math.ceil(k / rows), out = [];
     var ga = 40, gy = 26, w = (o.width - ga * (per - 1)) / per, h = (o.height - gy * (rows - 1)) / rows;
-    var need = 0;                                        // v131: the boxes are as high as the longest text, not half empty
-    it.forEach(function (e) {
-      var t = typeof e === 'object' && e ? e : { title: e }, iw = w - 2 * Math.min(18, w * 0.1);
-      var a = T(t.title || t.text || '', 0, 0, iw, (h - 52) * (t.title && t.text ? 0.42 : 1), 20, { fontFamily: S.fontTitle, fontWeight: 'bold', minFs: 12 });
-      need = Math.max(need, 40 + a.height + (t.title && t.text ? 6 + T(t.text, 0, 0, iw, h - 58 - a.height, 16, { fontFamily: S.fontBody, lineHeight: 1.25 }).height : 0) + 22);
-    });
+    var need = 0, ft = 20, fx = 16;                       // the biggest text that fits (the same in all boxes), then boxes as high as the longest text
+    for (var f = 24; f >= 16; f--) {
+      var good = true; need = 0;
+      it.forEach(function (e) {
+        var t = typeof e === 'object' && e ? e : { title: e }, iw = w - 2 * Math.min(18, w * 0.1), both = t.title && t.text;
+        var a = T(t.title || t.text || '', 0, 0, iw, 900, f + 4, { fontFamily: S.fontTitle, fontWeight: 'bold', minFs: 8 }), b = both ? T(t.text, 0, 0, iw, 900, f, { fontFamily: S.fontBody, lineHeight: 1.25, minFs: 8 }) : null;
+        if (a.fontSize < f + 4 || (b && b.fontSize < f) || a.height > (f + 4) * 1.36 * 2.1) good = false;
+        need = Math.max(need, 40 + a.height + (b ? 6 + b.height : 0) + 22);
+      });
+      ft = f + 4; fx = f;
+      if (good && need <= h) break;
+    }
     if (need < h) { var h0 = h; h = Math.min(h0, Math.max(120, need)); o = Object.assign({}, o, { top: o.top + (h0 - h) * rows / 2 }); }
     it.forEach(function (e, i) {
       var t = typeof e === 'object' && e ? e : { title: e }, row = Math.floor(i / per), col = i % per, x = o.left + col * (w + ga), y = o.top + row * (h + gy), q = Math.min(18, w * 0.1);
       out.push(R(x, y, w, h, { fill: S.card, rx: S.radius, stroke: S.accent, strokeWidth: 1.5, role: 'node' }));
       out.push(T(str(t.number || i + 1), x + q, y + 12, w - 2 * q, 24, 17, { fontFamily: S.fontTitle, fontWeight: 'bold', fill: S.accent, role: 'number' }));
-      var a = T(t.title || t.text || '', x + q, y + 40, w - 2 * q, t.title && t.text ? (h - 52) * 0.42 : h - 52, 20, { fontFamily: S.fontTitle, fontWeight: 'bold', fill: S.ink, role: 'title', minFs: 12 });
+      var a = T(t.title || t.text || '', x + q, y + 40, w - 2 * q, t.title && t.text ? (h - 52) * 0.6 : h - 52, ft, { fontFamily: S.fontTitle, fontWeight: 'bold', fill: S.ink, role: 'title', minFs: 12 });
       out.push(a);
-      if (t.title && t.text) out.push(T(t.text, x + q, a.top + a.height + 6, w - 2 * q, y + h - 12 - a.top - a.height - 6, 16, { fontFamily: S.fontBody, fill: S.muted, lineHeight: 1.25, role: 'body' }));
+      if (t.title && t.text) out.push(T(t.text, x + q, a.top + a.height + 6, w - 2 * q, y + h - 12 - a.top - a.height - 6, fx, { fontFamily: S.fontBody, fill: S.muted, lineHeight: 1.25, role: 'body' }));
       if (col < per - 1 && i < k - 1) out.push({ type: 'arrow', left: x + w + 7, top: y + h / 2 - 10, width: 26, height: 20, fill: S.accent, ssRole: 'dot' });
     });
     return out;
@@ -646,5 +678,5 @@
     var T = deckTheme(), im = m.querySelectorAll('img[data-lay]');
     for (var i = 0; i < im.length; i++) { if (!im[i].isConnected) return; var u = await preview(im[i].getAttribute('data-lay'), T); if (u) im[i].src = u; }
   }
-  window.SS_PRO = { u: { str: str, obj: obj, list: list, row2: row2, pathEl: pathEl, poly: poly, mix: mix, lum: lum, lookOf: lookOf }, ids: ids, ART: ART, LAYOUTS: LAYOUTS, morph: morph, html: html, bind: bind, insertSlide: insertSlide, layoutParts: layoutParts };
+  window.SS_PRO = { u: { str: str, obj: obj, list: list, row2: row2, pathEl: pathEl, poly: poly, mix: mix, lum: lum, lookOf: lookOf, fitCards: fitCards }, ids: ids, ART: ART, LAYOUTS: LAYOUTS, morph: morph, html: html, bind: bind, insertSlide: insertSlide, layoutParts: layoutParts };
 })();

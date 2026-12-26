@@ -76,6 +76,24 @@
     return (structural ? 'yangi varoqlar' : '') + (structural && nums.length ? ', ' : '') + (nums.length ? nums.join(', ') + '-varoq' : (structural ? '' : 'varoq'));
   }
 
+  // v132: all changes of one answer = ONE row that is updated («O'zgartirildi: 10 ta varoq»), not a row for every block
+  let ed = { host: null, nums: new Set(), made: false };
+  function editRow(acts, run) {
+    const host = typeof currentBotMsgId !== 'undefined' ? currentBotMsgId : '';
+    if (ed.host !== host) ed = { host: host, nums: new Set(), made: false };
+    if (run) { stepLog('edit', "✏️ O'zgartiryapman: " + slidesOf(acts) + '…', 'run'); return; }
+    acts.forEach((c) => {
+      if (/create_slides|reset_deck|insert_slide|add_slide/.test(String(c.action))) ed.made = true;
+      const n = +c.slide || +c.slide_index || +c.index;
+      if (n > 0 && n <= slides.length) ed.nums.add(n);
+      if (c.target === 'all' || c.all === true) slides.forEach((_, i) => ed.nums.add(i + 1));
+    });
+    const n = Math.max(ed.nums.size, ed.made ? Math.min(slides.length, window._ssSlidesDone | 0) : 0);
+    const few = !ed.made && ed.nums.size > 0 && ed.nums.size <= 3;
+    stepLog('edit', "O'zgartirildi" + (few ? ': ' + Array.from(ed.nums).sort((a, b) => a - b).join(', ') + '-varoq' : n ? ': ' + n + ' ta varoq' : ''), 'ok');
+    try { AiSearchUI.slides(n); } catch (e) {}
+  }
+
   let cur = { on: false, list: [], sigs: new Set(), prompt: '' };
   let lastPrompt = '';
   let allowDel = false;                 // this turn may delete pictures (the user or the plan being applied says so)
@@ -278,11 +296,10 @@
       const self = this, args = arguments;
       const acts = commands.filter((c) => c && c.action);
       const live = streaming() && acts.length;
-      const sid = 'edit-' + slidesOf(acts);
-      if (live) stepLog(sid, '✏️ O\'zgartiryapman: ' + slidesOf(acts) + '…', 'run');
+      if (live) editRow(acts, true);
       const p = keepPictures(commands, () => orig.apply(self, args));
-      if (live) Promise.resolve(p).then(() => stepLog(sid, '✅ O\'zgartirildi: ' + slidesOf(acts), 'ok'),
-        () => stepLog(sid, '⚠️ O\'zgartirib bo\'lmadi: ' + slidesOf(acts), 'fail'));
+      if (live) Promise.resolve(p).then(() => editRow(acts, false),
+        () => { editRow([], false); stepLog('edit-fail', '⚠️ O\'zgartirib bo\'lmadi: ' + slidesOf(acts), 'fail'); });
       return p;
     };
     wrapped.__ssReview = true;

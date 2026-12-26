@@ -501,7 +501,7 @@ def _deck_plan_system(quota: int, slides: int) -> str:
             f"At most {quota} slides may have a picture. Always \"\" for: cover, plan, chart, table, timeline, pyramid, conclusion"
             + (" (the user asked for pictures on every slide: give one to EVERY slide except the cover)" if slides and quota >= slides else "")
             + ". A slide with a picture takes one of the photo_… layouts. kind: photo; diagram for a scheme, map, chart, X-ray or microscope scan (it is shown whole). "
-              "No abstract queries (success, innovation, technology background). Slides where cards or numbers explain better get no picture. "
+              "A closed, well-known set is listed COMPLETE (section 0E1): put its size into the idea (\"all 8 planets\"). A person's query names the person + \"portrait\". No abstract queries (success, innovation, technology background). Slides where cards or numbers explain better get no picture. "
             "backdrop: an ENGLISH query for one wide calm scene of the topic that lies softly BEHIND the text; for 1-2 slides of the deck with little text "
             '(big_quote, big_stat, conclusion; the cover only if the topic is a place / nature / building), "" for all others and never together with picture.')
 
@@ -632,7 +632,7 @@ async def _presearch_run(client: Any, context: str, max_q: int = 3, websocket: A
             await _see_found(websocket, client, [(q, kind) for q in qs], res, uid, context)
         except Exception as e:
             print(f"[DEEP-IMG] ko'rib bo'lmadi: {type(e).__name__}")
-        res = [_seen_first(f) if isinstance(f, list) else f for f in res]
+        res = [_seen_first(f, q) if isinstance(f, list) else f for q, f in zip(qs, res)]
         # a photo behind a whole slide must be a wide one (a tall portrait would be stretched / cut)
         res = [_calm_only(_wide_only(f)) if f'(set_background_url): "{q}"' in plan_block else f for q, f in zip(qs, res)]
     blocks = []
@@ -816,7 +816,19 @@ def _search_topic(prompt: str, data: Dict[str, Any]) -> str:
     return prompt or ""
 
 
-def _seen_first(found: list) -> list:
+_LETTERS_RE = _re.compile(r"\b(poster|plaque|billboard|banner|sign(?:board|age)?|newspaper|magazine|headline|caption|captions|lettering|"
+                         r"text[- ]heavy|(?:printed|large|big|readable|visible|overlaid) (?:text|words|letters)|(?:exhibit|exhibition|museum) \w*\s?(?:panel|stand|display|board|wall)|"
+                         r"infographic|screenshot|book (?:cover|page))\b", _re.I)
+_WANTS_LETTERS_RE = _re.compile(r"\b(poster|plaque|sign|newspaper|magazine|infographic|screenshot|book|document|map|diagram|chart|scheme|anatomy|table|"
+                               r"interface|website|software|code|manuscript|letter|stamp|banknote|money|museum)\b", _re.I)
+
+
+def _lettered(x: dict) -> bool:
+    """The picture model saw printed words on it (a museum stand, a poster): cropped to the slide they are cut."""
+    return bool(_LETTERS_RE.search(_re.sub(r"\b(no|without|not any)\b[^,.;]*", "", str(x.get("seen") or ""), flags=_re.I)))
+
+
+def _seen_first(found: list, query: str = "") -> list:
     """Looked-at results that fit come first, clear mismatches are removed, the rest keep their order."""
     if not isinstance(found, list):
         return []
@@ -826,6 +838,9 @@ def _seen_first(found: list) -> list:
     if looked and not any(r.get("fits") is not False for r in looked):
         return []          # v100: every picture the model looked at is off-topic -> the rest is no better: none
     good = [r for r in ok if r.get("best")] + [r for r in ok if r.get("seen") and not r.get("best")]
+    if good and query and not _WANTS_LETTERS_RE.search(query) and any(_lettered(r) for r in good):
+        clean = [r for r in good if not _lettered(r)]       # v132: pictures with writing go last and are never the "best"
+        good = clean + [{k: v for k, v in r.items() if k != "best"} for r in good if _lettered(r)]
     if good:
         return good        # v101: some looked-at pictures fit -> only those; an unseen one is only "near" the topic
     return [r for r in ok if not r.get("seen")]
@@ -4809,7 +4824,7 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                             else:
                                 q_, kind_ = _jobs[_job_of[i]]
                                 found = _found_all[_job_of[i]]
-                                result = {"query": q_, "kind": kind_, "results": _seen_first(found), "note": _search_note(kind_, bool(found))}
+                                result = {"query": q_, "kind": kind_, "results": _seen_first(found, q_), "note": _search_note(kind_, bool(found))}
                                 _pk = _ipool.current_pool.get()
                                 if _pk:      # the AI also sees earlier, still unused finds of this presentation
                                     result["session_unused_images"] = [

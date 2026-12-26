@@ -87,6 +87,9 @@ def _words(q: str) -> List[str]:
 # topic may have nothing else) — they go to the end, unless the search itself asks for a drawing.
 _DRAWN_WORDS = re.compile(r"\b(cartoon|clip[\s-]?art|vectors?|coloring|colouring|stickers?|emoji|powerpoint|ppt|templates?|mockup|"
                           r"stock illustration|royalty[\s-]free|seamless pattern|t-?shirt|meme)\b", re.I)
+# v132: a photo OF a museum stand / poster / newspaper: cut to the slide it shows half words («GARIN: FIRST MAN IN SPAC»)
+_WRITING_WORDS = re.compile(r"\b(museum|exhibits?|exhibitions?|posters?|plaques?|billboards?|banners?|sign(?:board|age)?|newspapers?|magazines?|"
+                            r"postcards?|(?:postage )?stamps?|book cover|cover page|infographics?|screenshots?|leaflets?|brochures?)\b", re.I)
 
 
 def _score(item: Dict[str, Any], qwords: List[str]) -> float:
@@ -109,6 +112,9 @@ def _score(item: Dict[str, Any], qwords: List[str]) -> float:
     drawn = _DRAWN_WORDS.search(str(item.get("title") or ""))
     if drawn and not _DRAWN_WORDS.search(" ".join(qwords)):
         s -= 0.8
+    writing = _WRITING_WORDS.search(str(item.get("title") or ""))
+    if writing and not _WRITING_WORDS.search(" ".join(qwords)):
+        s -= 0.6
     return s
 
 def _pexels(q: str, n: int) -> List[dict]:
