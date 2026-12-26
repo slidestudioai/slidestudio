@@ -119,7 +119,7 @@ def test_picture_cache(monkeypatch):
     assert "red bridge" not in json.dumps(db).lower()              # the words themselves are not stored
     search_cache.put("nothing here", "photo", 8, [])
     assert len(db["rows"]) == 1
-    monkeypatch.setattr(search_cache, "FILTER_VERSION", 2)
+    monkeypatch.setattr(search_cache, "FILTER_VERSION", 99)
     assert search_cache.get("red bridge", "photo", 8) is None
     db["down"] = True
     assert search_cache.get("red bridge", "photo", 8) is None and search_cache._state["ok"] is False

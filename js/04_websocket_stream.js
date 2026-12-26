@@ -30,8 +30,6 @@
         });
       }
 
-      const SEP_EVERY = 5;
-      let searchCount = 0;
       function host() {
         const b = document.getElementById(typeof currentBotMsgId !== 'undefined' ? currentBotMsgId : '');
         return b || null;
@@ -41,31 +39,62 @@
         if (!b) return null;
         // v57: yangi AI xabari — hisoblagich noldan (avval oldingi xabardagi qidiruvlar soni davom etib,
         // «5 ta qidiruv» ajratgichi birinchi qatordan keyin chiqib qolardi)
-        if (hostId !== b.id) { hostId = b.id; searchCount = 0; active = 0; }
+        if (hostId !== b.id) { hostId = b.id; active = 0; }
         if (chip && chip.isConnected && chip.parentNode === b) return chip;
         chip = document.createElement('div');
         chip.className = 'ai-search-chip';
+        chip.innerHTML = '<button type="button" class="asr-head" aria-expanded="false"><span class="material-symbols-outlined asr-ic" aria-hidden="true"></span>' +
+          '<span class="asr-sum" role="status"></span><span class="material-symbols-outlined asr-chev" aria-hidden="true">expand_more</span></button><div class="asr-list"></div>';
         // v29: qidiruv qatorlari matn ORQASIDA (pastida) chiqadi — matn o'chmaydi va tepaga surilmaydi
         const sp = b.querySelector('.msg-text');
         if (sp && sp.parentNode) sp.parentNode.insertBefore(chip, sp.nextSibling); else b.appendChild(chip);
         return chip;
       }
-      function separator(c, n) {
-        const sep = document.createElement('div');
-        sep.className = 'ai-search-sep';
-        sep.innerHTML = '<span class="asr-sep-line"></span>' +
-          '<span class="asr-sep-label">' + n + ' ta qidiruv</span>' +
-          '<span class="asr-sep-line"></span>';
-        c.appendChild(sep);
+      // v132: one compact line instead of 8-10 rows: «✓ Tayyor (5 ta qidiruv, 10 ta slayd) ▾». The rows are inside, closed by
+      // default. While the AI works the line shows the current step. A problem (.asr-pin) stays visible under a closed line.
+      function listOf(c) { return c.querySelector('.asr-list') || c; }
+      function place(c, r, ord) {                // rows stand in the order of the work, not in the order the messages came
+        const l = listOf(c); r.dataset.ord = String(ord);
+        const next = Array.prototype.find.call(l.children, function (x) { return +x.dataset.ord > ord; });
+        l.insertBefore(r, next || null);
       }
+      function busyNow(c) {
+        if (c.querySelector('.ai-search-row.searching')) return true;
+        const b = c.parentNode;
+        if (!b || typeof currentBotMsgId === 'undefined' || b.id !== currentBotMsgId) return false;
+        return (typeof isAiStreaming !== 'undefined' && !!isAiStreaming) || (typeof isAiApplyingCommands !== 'undefined' && !!isAiApplyingCommands);
+      }
+      function setText(el, t) { if (el && el.dataset.raw !== t) { el.dataset.raw = t; el.textContent = t; } }
+      function refresh(c) {
+        c = c || chip;
+        const h = c && c.querySelector('.asr-head');
+        if (!h) return;
+        const busy = busyNow(c), ic = h.querySelector('.asr-ic'), tx = h.querySelector('.asr-sum');
+        c.classList.toggle('busy', busy);
+        ic.classList.toggle('spin', busy);
+        if (busy) {
+          const run = c.querySelectorAll('.ai-search-row.searching'), st = c.querySelector('.ai-search-row.searching[data-step^="stage-"]'), r = st || run[run.length - 1];
+          ic.textContent = 'progress_activity';
+          setText(tx, r ? r.querySelector('.asr-text').textContent : _t('Ishlayapman…'));
+          clearTimeout(c._ssT); c._ssT = setTimeout(function () { refresh(c); }, 400);      // the end of the answer sends no row
+          return;
+        }
+        const n = c.querySelectorAll('.ai-search-row[data-q]').length, k = +c.dataset.slides || 0, bits = [];
+        if (n) bits.push(_t(n + ' ta qidiruv'));
+        if (k) bits.push(_t(k + ' slayd'));
+        const stopped = c.dataset.stopped === '1';
+        ic.textContent = stopped ? 'block' : 'check_circle';
+        setText(tx, _t(stopped ? 'To\'xtatildi' : 'Tayyor') + (bits.length ? ' (' + bits.join(', ') + ')' : ''));
+      }
+      document.addEventListener('click', function (e) {          // works for a restored chat too
+        const h = e.target && e.target.closest ? e.target.closest('.asr-head') : null;
+        if (!h) return;
+        h.setAttribute('aria-expanded', String(h.parentNode.classList.toggle('open')));
+      });
       function row(q, kind, again) {
         const c = ensure();
         if (!c) return null;
 
-        if (searchCount > 0 && searchCount % SEP_EVERY === 0) {
-          separator(c, searchCount);
-        }
-        searchCount++;
         const r = document.createElement('div');
         r.className = 'ai-search-row searching';
         r.dataset.q = q;
@@ -73,7 +102,8 @@
         if (again) r.dataset.again = '1';
         r.querySelector('.asr-text').textContent = (again ? '🔁 Mos rasm topilmadi — qayta qidirilmoqda: «'
           : (kind === 'gif' ? 'GIF qidirilmoqda: «' : (kind === 'video' ? 'Video qidirilmoqda: «' : 'Internetdan rasm qidirilmoqda: «'))) + q + '»…';
-        c.appendChild(r);
+        place(c, r, 21);
+        refresh(c);
         return r;
       }
       return {
@@ -99,11 +129,12 @@
                 r.querySelector('.material-symbols-outlined').textContent = count > 0 ? 'check_circle' : 'search_off';
                 r.querySelector('.material-symbols-outlined').classList.remove('spin');
                 r.querySelector('.asr-text').textContent = count > 0
-                  ? ((r.dataset.again ? '🔁 Qayta qidiruv: «' : '«') + q + '» — ' + count + ' ta natija topildi, eng mosi tanlanmoqda')
+                  ? ((r.dataset.again ? '🔁 Qayta qidiruv: «' : '«') + q + '» — ' + count + ' ta natija')
                   : ((r.dataset.again ? '🔁 Qayta qidiruv: «' : '«') + q + '» — hech narsa topilmadi' + (r.dataset.again ? '' : ', boshqacha qidirilmoqda'));
                 break;
               }
             }
+            refresh(c);
           }
           if (!active) { try { setMediaSearchStatus(null); } catch (e) {} }
         },
@@ -130,11 +161,12 @@
         },
         thinkingDone: function () { finishThink(); },
         // v62: when the answer is finished nothing «in progress» may stay
-        thinkingFinal: function () { finishThink(true); },
-        reset: function () { chip = null; active = 0; searchCount = 0; window._aiSearchBreakRaw = null; },
+        thinkingFinal: function () { finishThink(true); refresh(); },
+        reset: function () { chip = null; active = 0; window._aiSearchBreakRaw = null; },
         // «To'xtatish»: no row may keep spinning «qidirilmoqda…» and the bottom status goes away
         stopAll: function () {
           active = 0;
+          if (chip && chip.isConnected && busyNow(chip)) chip.dataset.stopped = '1';
           document.querySelectorAll('.ai-search-row.searching').forEach(function (r) {
             r.classList.remove('searching');
             r.classList.add('none');
@@ -145,11 +177,15 @@
           });
           try { setMediaSearchStatus(null); } catch (e) {}
           finishThink(true);
+          refresh();
         },
+        refresh: function () { refresh(); },
+        /** how many slides this answer has made / changed (for the closed line) */
+        slides: function (n) { const c = ensure(); if (c) { c.dataset.slides = String(Math.max(+c.dataset.slides || 0, +n || 0)); refresh(c); } },
         chipEl: function () { return chip && chip.isConnected ? chip : null; },
         // Agent log: one line per step the AI does (looks at slides, changes a slide, prepares a fix) — before, only
         // picture searches were shown and the chat looked frozen while the AI worked. state: run | ok | fail | wait
-        step: function (id, text, state) {
+        step: function (id, text, state, quiet) {
           const c = ensure();
           if (!c) return;
           let r = null;
@@ -158,14 +194,16 @@
             r = document.createElement('div');
             r.dataset.step = id;
             r.innerHTML = '<span class="material-symbols-outlined"></span><span class="asr-text"></span>';
-            c.appendChild(r);
+            const sg = /^stage-(\d)$/.exec(id);
+            place(c, r, sg ? sg[1] * 10 : /^vision/.test(id) ? 22 : id === 'edit' ? 31 : 33);
           }
           const ic = { run: 'progress_activity', ok: 'check_circle', fail: 'error', wait: 'edit_note' }[state] || 'check_circle';
-          r.className = 'ai-search-row ss-step ' + (state === 'run' ? 'searching' : (state === 'fail' ? 'none' : 'ok'));
+          r.className = 'ai-search-row ss-step ' + (state === 'run' ? 'searching' : (state === 'fail' ? 'none' : 'ok')) + ((state === 'fail' && !quiet) || state === 'wait' ? ' asr-pin' : '');
           const i = r.querySelector('.material-symbols-outlined');
           i.textContent = ic;
           i.classList.toggle('spin', state === 'run');
           r.querySelector('.asr-text').textContent = _t(String(text || ''));
+          refresh(c);
           const log = document.getElementById('aiChatBody');
           try { if (log && log.scrollHeight - log.scrollTop - log.clientHeight < 160) log.scrollTop = log.scrollHeight; } catch (e) {}
         },
@@ -267,7 +305,7 @@
       try {
         const el = document.getElementById(r.botId), sp = el && el.querySelector('.msg-text');
         if (sp) sp.innerText = '';
-        el.querySelectorAll('.ai-search-row').forEach(function (x) { x.remove(); });
+        el.querySelectorAll('.ai-search-chip').forEach(function (x) { x.remove(); });
       } catch (e) {}
       try { updateSendButtons(true); } catch (e) {}
       try { socket.send(JSON.stringify(p)); } catch (e) { isAiStreaming = false; aiSessionActive = false; updateSendButtons(false); return false; }

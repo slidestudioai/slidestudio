@@ -75,7 +75,7 @@ test('the same block looks different in different themes', async ({ page }) => {
   expect(n).toBeGreaterThanOrEqual(3);
 });
 
-test('live stages: one row 1/4 … 4/4, then ready', async ({ page }) => {
+test('live stages: 1/4 … 4/4, then ready', async ({ page }) => {
   await openEditor(page);
   const r = await page.evaluate(async () => {
     const wait = (ms) => new Promise((k) => setTimeout(k, ms)), row = () => [...document.querySelectorAll('.ai-search-row')].map((x) => x.textContent.trim()).filter((t) => /\d\/4/.test(t));
@@ -89,8 +89,9 @@ test('live stages: one row 1/4 … 4/4, then ready', async ({ page }) => {
     isAiStreaming = false; await wait(600); out.push(row());
     return out;
   });
-  expect(r.every((x) => x.length === 1)).toBe(true);
-  expect(r[0][0]).toContain('1/4'); expect(r[1][0]).toContain('2/4'); expect(r[2][0]).toContain('2 / 3'); expect(r[3][0]).toContain('4/4'); expect(r[4][0]).toMatch(/Tayyor|Done/);
+  // v132: every stage has its own row, in order
+  expect(r.map((x) => x.length)).toEqual([1, 2, 3, 4, 4]);
+  expect(r[0][0]).toContain('1/4'); expect(r[1][1]).toContain('2/4'); expect(r[2][2]).toContain('2 / 3'); expect(r[3][3]).toContain('4/4'); expect(r[4][3]).toMatch(/Tayyor|Done/);
 });
 
 test('notes panel: typed text belongs to its slide', async ({ page }) => {

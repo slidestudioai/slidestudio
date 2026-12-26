@@ -520,6 +520,8 @@ _SEE_QUESTION = ("These are picture SEARCH RESULTS for presentation slides; the 
                  "Also list as mismatch every picture with a stock-site WATERMARK over it (alamy, shutterstock, getty, "
                  "istock, dreamstime, depositphotos, 123rf, 'preview', a repeated logo or text across the picture) — "
                  "it cannot be used on a slide. "
+                 "Also list as mismatch a photo OF a museum stand, poster, plaque, sign, newspaper or book page whose printed words are "
+                 "readable (unless the search asks for a poster, map, diagram, document or sign): cropped on a slide it shows cut words. "
                  "Be strict: a picture only NEAR the subject (another person, a generic doctor / building / texture, "
                  "a different era or place) is a mismatch. "
                  "Then, for every search, the ONE best picture for a professional slide (clear subject, real photo, sharp, "

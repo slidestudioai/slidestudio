@@ -342,7 +342,7 @@
 
   function onMessage(data) {
     try { if (typeof bumpAiWatchdog === 'function') bumpAiWatchdog(); } catch (e) {}
-    const step = (txt, st) => { try { if (window.AiSearchUI && AiSearchUI.step) AiSearchUI.step('vision', txt, st); } catch (e) {} };
+    const step = (txt, st, quiet) => { try { if (window.AiSearchUI && AiSearchUI.step) AiSearchUI.step('vision', txt, st, quiet); } catch (e) {} };
     const what = (t) => arr(t).map((x) => String(x || '').replace(/^slides?:/, 'varoq ').replace(/^image:/, 'rasm #')
       .replace(/^pending$/, 'yuklangan rasmlar').replace(/^https?:\/\/.*/, 'qidiruv natijasi')).slice(0, 4).join(', ');
     if ((data.type === 'vision_request' || data.type === 'vision_start') && !data.search) {
@@ -365,7 +365,7 @@
     if (data.type === 'vision_notes' && data.search) {
       // v97: the automatic look at search results — a quiet line, never an error pop-up
       if (data.seen) step('👁 Tekshirildi: ' + (data.seen | 0) + ' ta rasm' + (data.mismatch ? ', ' + data.mismatch + ' tasi mavzuga mos emas — olib tashlandi' : ''), 'ok');
-      else step("👁 Topilgan rasmlarni ko'rib bo'lmadi — nomi bo'yicha tanlanadi", 'fail');
+      else step("👁 Topilgan rasmlarni ko'rib bo'lmadi — nomi bo'yicha tanlanadi", 'fail', true);
     } else if (data.type === 'vision_notes') {
       let changed = false;
       arr(data.notes).forEach((x) => {

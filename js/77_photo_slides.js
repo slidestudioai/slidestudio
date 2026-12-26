@@ -190,7 +190,7 @@
     }
     var fix = window.ssFixCardLayout;
     if (typeof fix === 'function') {
-      var g = function (list) { var a = list; try { a = compose(list); } catch (e) { console.warn('[photo] compose', e); } return fix(a); };
+      var g = function (list) { var a = list; try { a = compose(list); } catch (e) { console.warn('[photo] compose', e); } try { a = U.fitCards(a); } catch (e) { console.warn('[cards] fit', e); } return fix(a); };
       Object.keys(fix).forEach(function (k) { g[k] = fix[k]; });
       window.ssFixCardLayout = g;
       try { ssFixCardLayout = g; } catch (e) {}

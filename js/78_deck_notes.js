@@ -91,13 +91,19 @@
 
   /* ---------------------------------------------------------------- live state of a new deck */
   var TXT = { 1: 'Reja tuzilmoqda…', 2: 'Rasmlar tanlanmoqda…', 3: 'Slaydlar chizilmoqda…', 4: 'Dizayn yig\'ilmoqda…' };
-  var st = { n: 0, total: 0, t: null, host: null };
+  var OK = { 1: 'Reja tayyor', 2: 'Rasmlar tanlandi', 3: 'Slaydlar chizildi', 4: 'Tayyor!' };
+  var st = { shown: 0, n: 0, total: 0, t: null, host: null };
   function busy() { return !!((typeof isAiStreaming !== 'undefined' && isAiStreaming) || window.isAiApplyingCommands || (typeof isAiApplyingCommands !== 'undefined' && isAiApplyingCommands)); }
+  function put(k, state) {                                 // every stage has its own row, in its own place
+    var done = window._ssSlidesDone | 0;
+    AiSearchUI.step('stage-' + k, k + '/4 — ' + (k === 3 && st.total && done && state === 'run' ? 'Slaydlar: ' + Math.min(done, st.total) + ' / ' + st.total + '…' : state === 'run' ? TXT[k] : OK[k]), state);
+  }
   function draw() {
     if (!st.n || !window.AiSearchUI || st.host !== currentBotMsgId) return;
-    var done = window._ssSlidesDone | 0;
-    if (st.n === 3 && st.total && done >= st.total) st.n = 4;
-    AiSearchUI.step('stage', st.n + '/4 — ' + (st.n === 3 && st.total && done ? 'Slaydlar chizilmoqda: ' + done + ' / ' + st.total + '…' : TXT[st.n]), 'run');
+    if (st.n === 3 && st.total && (window._ssSlidesDone | 0) >= st.total) st.n = 4;
+    for (var k = st.shown + 1; k < st.n; k++) put(k, 'ok');
+    st.shown = Math.max(st.shown, st.n - 1);
+    put(st.n, 'run');
   }
   function stop() { clearInterval(st.t); st.t = null; st.n = 0; }
   window.SSStage = {
@@ -106,11 +112,12 @@
       if (n === 1) stop();
       st.n = n; st.host = currentBotMsgId;
       if (total) st.total = +total; else if (n === 1) st.total = 0;
+      if (n === 1) st.shown = 0;
       draw();
       if (!st.t) st.t = setInterval(function () {
         if (busy()) { if (st.n >= 3) draw(); return; }
         var ok = (window._ssSlidesDone | 0) > 0 && !window._userStoppedAi;
-        if (ok && st.host === currentBotMsgId) AiSearchUI.step('stage', '4/4 — Tayyor!', 'ok');
+        if (ok && st.host === currentBotMsgId) { for (var k = st.shown + 1; k <= 4; k++) put(k, 'ok'); AiSearchUI.slides(window._ssSlidesDone | 0); }
         stop();
       }, 400);
     },
