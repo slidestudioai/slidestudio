@@ -180,6 +180,7 @@
   // ---------- 30 ta shrift ----------
   const FONTS = [
     ['Inter', '400;700'], ['Montserrat', '400;700'], ['Roboto', '400;700'], ['Open Sans', '400;700'], ['Lato', '400;700'],
+    ['Plus Jakarta Sans', '400;700'], ['DM Sans', '400;700'], ['Manrope', '400;700'], ['Space Grotesk', '400;700'],
     ['Poppins', '400;700'], ['Nunito', '400;700'], ['Raleway', '400;700'], ['Ubuntu', '400;700'], ['Work Sans', '400;700'],
     ['Playfair Display', '400;700'], ['Merriweather', '400;700'], ['Lora', '400;700'], ['Bree Serif', ''], ['Cinzel', '400;700'],
     ['Libre Baskerville', '400;700'], ['Oswald', '400;700'], ['Bebas Neue', ''], ['Anton', ''], ['Righteous', ''],

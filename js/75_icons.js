@@ -11,7 +11,7 @@
   'use strict';
   if (window.SSIcons || typeof fabric === 'undefined') return;
   var API = 'https://api.iconify.design';
-  var SETS = 'lucide,tabler,ph,material-symbols,mdi';
+  var SETS = 'lucide,tabler,ph,fa6-solid,fa6-regular,fa6-brands,material-symbols,mdi';   // fa6 = Font Awesome Free (CC BY 4.0)
   var svgCache = {}, searchCache = {};
   var NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*:[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -121,7 +121,9 @@
       if (el && (el.type === 'icon' || el.type === 'svg_icon')) {
         try {
           // never hold the slide for long: a slow / blocked icon is skipped after 4 s
-          return await Promise.race([make(el.icon || el.name || el.query || '', el), new Promise(function (r) { setTimeout(function () { r(null); }, 4000); })]);
+          var ic = await Promise.race([make(el.icon || el.name || el.query || '', el), new Promise(function (r) { setTimeout(function () { r(null); }, 4000); })]);
+          if (ic && el.ssKit) ['ssKit', 'ssRole', 'ssKitItem', 'ssKitStyle'].forEach(function (k) { if (el[k]) ic[k] = el[k]; });   // v130: a card's own icon
+          return ic;
         } catch (e) { console.warn('icon:', e && e.message); return null; }
       }
       return prev.apply(this, arguments);

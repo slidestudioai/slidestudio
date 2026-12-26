@@ -693,6 +693,7 @@
       if (!supabaseToken || supabaseToken === "dev-token") return;
       try {
         const res = await fetch('/api/user/usage' + (fresh === true ? '?fresh=1' : ''), { headers: { Authorization: 'Bearer ' + supabaseToken } });
+        if (!res.ok) return;                 // v130: a restarting server answers 503 / 429 with an HTML page
         const data = await res.json();
         if (data.error) return;
         try {

@@ -237,7 +237,7 @@ _PROMISED_EDIT_RE = _re.compile(
     r"|\b(?:i\s*(?:will|'ll)|let me|i(?:'ve| have))\s+(?:now\s+)?(?:fix|change|update|move|make|add|place|rebuild|redo|apply)"
     r"|(?:исправлю|исправил|сделаю|сделал|переделаю|поменяю|изменю|изменил|добавлю|размещу)", _re.I)
 from backend.services.prompt_builder import _NO_TOOLS_NOTE  # noqa: E402  (Audit M5: moved)
-_NO_IMG_RE = _re.compile(r"rasmsiz|rasm\s*(?:kerak\s*emas|qo'?yma|siz)|without\s+images?|no\s+images?|без\s+(?:картин|изображ|фото)", _re.I)
+_NO_IMG_RE = _re.compile(r"rasmsiz|rasm\s*(?:kerak\s*emas|qo'?yma|qo'?shma(?:ng|y)?\b|siz)|without\s+images?|no\s+images?|без\s+(?:картин|изображ|фото)", _re.I)
 _IMG_CTX_RE = _re.compile(r"slayd|slide|taqdimot|rasm|image|photo|foto|fon\b|banner|презент|слайд|изображ|картин", _re.I)
 _IMG_INTENT_RE = _re.compile(r"rasm|surat|image|photo|picture|foto|fon\b|banner|illyustr|gif|video|изображ|картин|фото|"
                              r"(?:yarat|tuz|qil|qo'?sh|ochib\s*ber|tayyorla|generate|create|make|build|добав|созда)\w*\s+.{0,40}?(?:slayd|slide|taqdimot|prezentats|презент|слайд)|"
@@ -415,8 +415,87 @@ def _presearch_kind(text: str) -> str:
     return "photo"
 
 
+# ---- v130: plan the deck first, then search pictures only for the slides that need one ----
+_EVERY_PIC_RE = _re.compile(r"(?:har\s*(?:bir|bitta)?|hamma|barcha|every|each|all|кажд\w*|все\w*)\s*(?:slayd|slide|var[ao]q|sahifa|page|слайд|страниц)[^.!?\n]{0,60}?"
+                            r"(?:rasm|surat|foto|photo|image|picture|картин|фото|изображ)", _re.I)
+_SOME_PIC_RE = _re.compile(r"rasm(?!iy)|surat|\bfoto|photo|image|picture|картин|фото|изображ", _re.I)
+
+
+def _picture_quota(text: str, slides: int) -> int:
+    """How many pictures a new deck may get: every slide / about half when the user asked for pictures, else about a third."""
+    n = slides or 8
+    if _EVERY_PIC_RE.search(text or ""):
+        return n
+    m = _re.search(r"(\d{1,2})\s*(?:ta\s*)?(?:rasm|surat|photo|image|picture|картин|фото)", text or "", _re.I)
+    if m:
+        return max(1, int(m.group(1)))
+    return max(2, (n + 1) // 2) if _SOME_PIC_RE.search(text or "") else max(1, round(n * 0.3))
+
+
+_PLAN_LAYOUTS = ("cover, open_list, open_columns, split_panel, timeline, feature_cards, stairs, pyramid, flow, mindmap, photo_text, versus, ring_stat, "
+                 "big_stat, chart, table, big_quote, conclusion")
+
+
+def _deck_plan_system(quota: int, slides: int) -> str:
+    return ("You are the art director of a presentation. Plan the deck, then decide where a PHOTO is really needed. Return only JSON (json): "
+            '{"slides":[{"title":"...","idea":"...","layout":"...","picture":"","backdrop":""}]}. '
+            + (f"Exactly {slides} slides. " if slides else "Use the number of slides the user asks for, else 7-10. ")
+            + "First think who the audience is (a 2nd-grade pupil, a student, a manager …) and fit the depth and words to it. "
+            "title: in the user's language, a conclusion, not a label (not «Tarix» but «Uch kashfiyot sohani o'zgartirdi»); never put a number you are not sure of in it. "
+            "idea: one sentence, the single thing the listener must remember from this slide. The slides follow one logical line; the last one = takeaways. "
+            "Every 3-4 slides one with real evidence (chart, table, big_stat, ring_stat) IF you are sure of the figures; never invent figures. "
+            "Process -> flow / stairs, comparison -> versus / table, dates -> timeline, parts -> mindmap / pyramid. "
+            f"layout: one of {_PLAN_LAYOUTS}; never the same one twice in a row, at least 5 different ones, feature_cards / flow (text in boxes) on at most a third of the slides. "
+            "picture: an ENGLISH photo search query of 2-4 words naming ONE concrete visible thing that is part of the topic (a person, place, building, "
+            'device, organ, animal, artwork, historical event), or "" when a photo would only decorate. '
+            f"At most {quota} slides may have a picture. Always \"\" for: cover, plan, chart, table, timeline, pyramid, conclusion"
+            + (" (the user asked for pictures on every slide: give one to EVERY slide except the cover and use photo_text for them)" if slides and quota >= slides else "")
+            + ". No abstract queries (success, innovation, technology background). Slides where cards or numbers explain better get no picture. "
+            "backdrop: an ENGLISH query for one wide calm scene of the topic that lies softly BEHIND the text; for 1-2 slides of the deck with little text "
+            '(big_quote, big_stat, conclusion; the cover only if the topic is a place / nature / building), "" for all others and never together with picture.')
+
+
+def _deck_plan_block(plan: Any, quota: int = 30) -> tuple:
+    """The planner's slides -> (text block for the writing AI, picture queries in slide order)."""
+    rows, qs, backs = [], [], 0
+    for i, x in enumerate((plan if isinstance(plan, list) else [])[:30], 1):
+        if not isinstance(x, dict):
+            continue
+        q = _pb.sanitize_inline(str(x.get("picture") or ""), 60).strip()
+        if q and i > 1 and q not in qs and len(qs) - backs < quota:
+            qs.append(q)
+        else:
+            q = ""
+        rows.append(f"{i}. {_pb.sanitize_inline(str(x.get('title') or ''), 110)} | {_pb.sanitize_inline(str(x.get('layout') or ''), 24)} | "
+                    + (f"g'oya: {_pb.sanitize_inline(str(x.get('idea')), 160)} | " if x.get("idea") else "")
+                    + (f'rasm: "{q}"' if q else "rasmsiz"))
+        b = "" if q else _pb.sanitize_inline(str(x.get("backdrop") or ""), 60).strip()
+        if b and backs < 2 and quota > 0 and b not in qs:
+            backs += 1
+            qs.append(b)
+            rows[-1] += f' | ORQA FON (set_background_url): "{b}"'
+    if not rows:
+        return "", []
+    return ("\n\n[TAQDIMOT REJASI — art-direktor tuzdi]\nSlayd | maket | rasm. Shu tartib va maketlarga amal qiling (foydalanuvchi so'ragani "
+            "ustun). «rasmsiz» slaydga rasm elementi QO'YMANG (faqat «ORQA FON» yozilgan bo'lsa, o'sha rasm set_background_url bilan fonga qo'yiladi): uni kartochka, raqam, diagramma, vaqt chizig'i yoki ikonka bilan to'ldiring. Muqova — PRO mavzu "
+            "san'ati bilan (section 0E1). PART A foydalanuvchi YOZGAN TILDA bo'lsin.\n" + "\n".join(rows)), qs
+
+
+def _wide_only(found: Any) -> Any:
+    """Landscape pictures only (an unknown size stays); nothing wide -> the list as it was."""
+    if not isinstance(found, list):
+        return found
+    def ok(x):
+        try:
+            w, h = float(x.get("width") or 0), float(x.get("height") or 0)
+        except (AttributeError, TypeError, ValueError):
+            return True
+        return not (w and h) or w >= h * 1.2
+    return [x for x in found if ok(x)] or found
+
+
 async def _deep_presearch(client: Any, context: str, max_q: int = 3, websocket: Any = None, stats: Optional[dict] = None,
-                          kind: str = "photo", show: int = 4, uid: Any = "") -> str:
+                          kind: str = "photo", show: int = 4, uid: Any = "", plan_for: Optional[str] = None) -> str:
     """Chuqur AI (deepseek-reasoner) tool chaqira olmaydi — shuning uchun rasmlarni OLDINDAN topib, tayyor URL ro'yxatini beramiz.
     Kichik tez model inglizcha so'rovlarni yozadi, qidiruv parallel ishlaydi. Xatoda bo'sh matn (oqim buzilmaydi)."""
     if not _search_images_sync:
@@ -429,20 +508,28 @@ async def _deep_presearch(client: Any, context: str, max_q: int = 3, websocket: 
             except Exception:
                 pass
     _first = "mavzuga mos rasmlar"
+    planning = plan_for is not None and kind == "photo"
+    n_slides = _slide_amount(plan_for or "") if planning else 0
+    plan_block = ""
     try:
         r = await asyncio.wait_for(client.chat.completions.create(
-            model="deepseek-chat", temperature=0, max_tokens=400, response_format={"type": "json_object"},
-            messages=[{"role": "system", "content": f"You write {'animated GIF' if kind == 'gif' else ('short video clip' if kind == 'video' else 'photo')} search queries for slides. Return only JSON (json): {{\"queries\": [\"2-4 word ENGLISH query\", ...]}}. "
+            model="deepseek-chat", temperature=0, max_tokens=2600 if planning else 400, response_format={"type": "json_object"},
+            messages=[{"role": "system", "content": _deck_plan_system(min(max_q, _picture_quota(plan_for or "", n_slides)), n_slides)},
+                      {"role": "user", "content": context[:3000]}] if planning else
+                     [{"role": "system", "content": f"You write {'animated GIF' if kind == 'gif' else ('short video clip' if kind == 'video' else 'photo')} search queries for slides. Return only JSON (json): {{\"queries\": [\"2-4 word ENGLISH query\", ...]}}. "
                                                     f"Cover EVERY topic, sub-topic and slide the user mentions (one query each, in slide order) — do not skip any. "
                                                     f"At most {max_q} queries, each a concrete photographable subject. If the request needs no pictures return an empty list."},
-                      {"role": "user", "content": context[:1500]}]), timeout=20)
-        qs = json.loads(r.choices[0].message.content or "{}").get("queries") or []
+                      {"role": "user", "content": context[:1500]}]), timeout=45 if planning else 20)
+        _pj = json.loads(r.choices[0].message.content or "{}")
+        qs = _pj.get("queries") or []
+        if planning and _pj.get("slides"):
+            plan_block, qs = _deck_plan_block(_pj.get("slides"), min(max_q, _picture_quota(plan_for or "", n_slides)))
     except Exception as e:
         print(f"[DEEP-IMG] so'rov yozilmadi: {type(e).__name__}")
         return ""
-    qs = [str(q).strip()[:60] for q in qs if str(q).strip()][:max_q]
+    qs = [str(q).strip()[:60] for q in qs if str(q).strip()][:max_q + (2 if planning else 0)]      # + the soft background photos
     if not qs:
-        return ""
+        return plan_block
     if stats is not None:
         stats["searches"] = len(qs)                 # v53: bu qidiruvlar ham varaq hisobiga kiradi (avval bepul edi)
     res = await _search_batch(websocket, [(q, kind) for q in qs], per_query=8)     # v55: Tez AI bilan bir xil to'plamli qidiruv
@@ -453,6 +540,8 @@ async def _deep_presearch(client: Any, context: str, max_q: int = 3, websocket: 
         except Exception as e:
             print(f"[DEEP-IMG] ko'rib bo'lmadi: {type(e).__name__}")
         res = [_seen_first(f) if isinstance(f, list) else f for f in res]
+        # a photo behind a whole slide must be a wide one (a tall portrait would be stretched / cut)
+        res = [_wide_only(f) if f'(set_background_url): "{q}"' in plan_block else f for q, f in zip(qs, res)]
     blocks = []
     for q, f in zip(qs, res):
         if isinstance(f, list):
@@ -467,14 +556,19 @@ async def _deep_presearch(client: Any, context: str, max_q: int = 3, websocket: 
                 lines.append(f"  - {x['url']}" + (f'  ("{title}"{size})' if title or size else "") + tag)
             if lines:
                 blocks.append(f'"{q}":\n' + "\n".join(lines))
+    for q, f in zip(qs, res):                       # a planned picture was not found: the slide gets a layout without a hole
+        if not (isinstance(f, list) and any(isinstance(x, dict) and x.get("url") for x in f)):
+            plan_block = (plan_block.replace(f'rasm: "{q}"', "rasmsiz (rasm topilmadi: photo_text o'rniga open_columns / split_panel va ikonka)")
+                          .replace(f' | ORQA FON (set_background_url): "{q}"', ""))
     if not blocks:
-        return ""
+        return plan_block
     print(f"[DEEP-IMG] {len(blocks)} ta so'rov uchun rasm topildi")
     how = {"gif": "GIF uchun: {\"type\":\"gif\",\"gifUrl\":URL,...} (yoki orqa fon GIF)",
            "video": "Video uchun: add_video (yoki set_background_video) ga URL bering"}.get(kind, "{\"type\":\"image\",\"src\":URL,...}")
-    return ("\n\n[TAYYOR " + {"gif": "GIFLAR", "video": "VIDEOLAR"}.get(kind, "RASMLAR") + " — server allaqachon qidirib topdi]\n"
+    return (plan_block + "\n\n[TAYYOR " + {"gif": "GIFLAR", "video": "VIDEOLAR"}.get(kind, "RASMLAR") + " — server allaqachon qidirib topdi]\n"
             "Kerak bo'lsa FAQAT shu URL'lardan birini ishlating: " + how + ". URL o'ylab topmang, tool chaqirmang, "
-            "qidirishga va'da bermang — rasmlar tayyor. Bu ro'yxatda so'rovdagi BARCHA mavzular uchun rasmlar bor: "
+            "qidirishga va'da bermang — rasmlar tayyor. " + ("Rasm FAQAT rejada «rasm:» / «ORQA FON» yozilgan slaydga, o'sha so'rov natijasidan qo'yiladi: "
+            if plan_block else "Bu ro'yxatda so'rovdagi BARCHA mavzular uchun rasmlar bor: ") +
             "endi BUTUN taqdimotni BITTA ```json blokda TO'LIQ yozing — har bir so'ralgan slayd (sarlavha, matn/kartalar va mos rasm) "
             "bitta javobda tugallangan bo'lsin; bitta URL'ni ikki slaydda ishlatmang.\n" + "\n".join(blocks))
 SEARCH_TOOLS = [{
@@ -483,7 +577,7 @@ SEARCH_TOOLS = [{
         "name": "search_images",
         "description": (
             "Internetdan slaydga MOS HAQIQIY rasm, GIF yoki qisqa VIDEO qidiradi va to'g'ridan-to'g'ri havolalarni qaytaradi. Foydalanuvchi GIF yoki video so'rasa kind='gif' / kind='video' bilan alohida chaqiring. "
-            "Rasm kerak bo'lgan HAR BIR slayd uchun, mavzuga 100% mos rasm topish uchun chaqiring. "
+            "Faqat rasm haqiqatan narsa / joy / odamni KO'RSATADIGAN slaydlar uchun (yoki foydalanuvchi so'raganda) chaqiring. "
             "MUHIM: barcha kerakli qidiruvlarni BITTA qadamda (bir xabarda bir nechta tool chaqiruvi) qiling — slaydma-slayd emas; "
             "natijalar kelgach hamma slaydlarni bitta javobda to'liq yozing. "
             "query — INGLIZ tilida, aniq va qisqa (masalan 'solar panels on roof', 'DNA double helix'). "
@@ -4437,7 +4531,7 @@ async def _run_ai_turn(websocket, t: "_Turn", *, api_key: str, model: str, mode:
                             _nq = 1 if mode == "generate" else (2 if _one_slide and not _is_multi_slide_request(prompt or "")
                                                                 else _presearch_count(prompt or "", deep=model == "deepseek-reasoner"))
                             _extra = await _deep_presearch(client, _ctx, _nq, websocket, _pre_stats, kind=_presearch_kind(prompt or ""),
-                                                           show=6 if model == "deepseek-reasoner" else 4, uid=uid)
+                                                           show=6 if model == "deepseek-reasoner" else 4, uid=uid, plan_for=(prompt or "") if _new_deck else None)
                             if _extra:
                                 messages[-1] = {"role": "user", "content": (messages[-1].get("content") or "") + _extra}
                                 if _batch_first:
