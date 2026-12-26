@@ -522,6 +522,8 @@ _SEE_QUESTION = ("These are picture SEARCH RESULTS for presentation slides; the 
                  "it cannot be used on a slide. "
                  "Also list as mismatch a photo OF a museum stand, poster, plaque, sign, newspaper or book page whose printed words are "
                  "readable (unless the search asks for a poster, map, diagram, document or sign): cropped on a slide it shows cut words. "
+                 "When the search asks for anatomy, a diagram, a scheme, a structure, a cycle or a map, a clear labelled DRAWING is exactly what is "
+                 "wanted: it fits, and it may be the best one. "
                  "Be strict: a picture only NEAR the subject (another person, a generic doctor / building / texture, "
                  "a different era or place) is a mismatch. "
                  "Then, for every search, the ONE best picture for a professional slide (clear subject, real photo, sharp, "

@@ -1,6 +1,6 @@
 // v131: photo slides — the picture is a part of the design, not a rectangle that lies beside a list.
 //  * 6 compositions + the cover: photo_side, photo_full, photo_top, photo_card, photo_circle, photo_panel, cover
-//  * one look for every photo of a deck: the same corner radius, the edge that faces the text fades into the background
+//  * one look for every photo of a deck: the same corner radius, the edge that faces the text fades into a dark background, on a light one it is clean
 //  * the fade is a separate gradient sheet (never baked into the photo): the photo stays the original, it can be replaced,
 //    it never fades twice, and PowerPoint gets a real gradient
 //  * a diagram / map / scan («kind») is never cropped, tinted or faded
@@ -16,10 +16,16 @@
   function fade(l, t, w, h, col, dir, stops) {
     return { type: 'rect', left: l, top: t, width: w, height: h, fill: col, rx: 0, ry: 0, ssRole: 'fade', ssFade: { dir: dir, stops: stops || [[0, 1], [0.35, 0.72], [1, 0]] } };
   }
+  // v133: a light veil over a dark photo is a grey fog (the portrait of W. Harvey). On a light theme the edge is clean instead:
+  // beside / above the text there is no veil at all, a photo under the whole slide gets a solid sheet behind the text.
+  var SOFT = { photo_side: [[0, 1], [0.35, 0.72], [1, 0]], photo_full: [[0, 0.97], [0.42, 0.9], [0.72, 0.36], [1, 0.08]], cover: [[0, 0.96], [0.45, 0.84], [0.75, 0.28], [1, 0.05]] };
+  SOFT.photo_top = SOFT.photo_side;
+  function light(col) { var v = [1, 3, 5].map(function (i) { return parseInt(String(col).slice(i, i + 2), 16) || 0; }); return 0.299 * v[0] + 0.587 * v[1] + 0.114 * v[2] > 140; }
+  function stopsFor(col, st) { return !light(col) ? st : st[st.length - 1][1] === 0 ? [[0, 0], [1, 0]] : [[0, 1], [0.54, 1], [0.545, 0], [1, 0]]; }
   function gradient(col, f) {
     var c = { right: [0, 0, 1, 0], left: [1, 0, 0, 0], down: [0, 0, 0, 1], up: [0, 1, 0, 0] }[f.dir] || [0, 0, 1, 0];
     return new fabric.Gradient({ type: 'linear', gradientUnits: 'percentage', coords: { x1: c[0], y1: c[1], x2: c[2], y2: c[3] },
-      colorStops: f.stops.map(function (s) { return { offset: s[0], color: rgba(col, s[1]) }; }) });
+      colorStops: stopsFor(col, f.stops).map(function (s) { return { offset: s[0], color: rgba(col, s[1]) }; }) });
   }
   function whole(o) { return /diagram|map|scan|chart|scheme|logo|xarita|sxema/i.test(String(o.kind || o.image_kind || '')); }
   function srcOf(o) {
@@ -80,7 +86,8 @@
   // the photo is the whole slide, the text stands on its calm, coloured side
   add('photo_full', 'To\'liq ekran rasm', function (o, S, out) {
     var rt = String(o.side || 'left') === 'right', x = rt ? 492 : 48, w = 420;
-    out.push(pic(o, 0, 0, 960, 540), fade(0, 0, 960, 540, S.bg, rt ? 'left' : 'right', [[0, 0.97], [0.42, 0.9], [0.72, 0.36], [1, 0.08]]));
+    // light theme: the photo stands only on the free side, so its subject is not hidden under the sheet
+    out.push(light(S.bg) ? pic(o, rt ? 0 : 516, 0, 444, 540) : pic(o, 0, 0, 960, 540), fade(0, 0, 960, 540, S.bg, rt ? 'left' : 'right', SOFT.photo_full));
     var it = rows(o), y = head(out, o, S, x, it.length > 2 ? 60 : 110, w, 170, 40);
     out.push(R(x, y + 14, 64, 5, { fill: S.accent, rx: 2, role: 'accent' }));
     body(out, it, S, x, y + 40, w, 500, false);
@@ -88,8 +95,10 @@
   });
   // a wide photo above, the title and 2-4 columns under it
   add('photo_top', 'Tepada keng rasm', function (o, S, out) {
-    out.push(pic(o, 0, 0, 960, 290), fade(0, 170, 960, 121, S.bg, 'up'));
-    var y = head(out, o, S, 48, 266, 864, 76, 32), it = rows(o), k = it.length || 1, g = 36, w = (864 - g * (k - 1)) / k;
+    // the title starts under the veil: a text that begins on a sheet is squeezed into it by the card fitter (it became 14 px)
+    var ph = light(S.bg) ? 250 : 262;
+    out.push(pic(o, 0, 0, 960, ph), fade(0, ph - 120, 960, 121, S.bg, 'up'));
+    var y = head(out, o, S, 48, 268, 864, 76, 32), it = rows(o), k = it.length || 1, g = 36, w = (864 - g * (k - 1)) / k;
     it.forEach(function (e, i) {
       var x = 48 + i * (w + g);
       out.push(R(x, y + 20, 40, 4, { fill: S.accent, rx: 2, role: 'accent' }));
@@ -126,7 +135,7 @@
   // the first slide: big title at the left, the right half stays free for the theme's own art (or takes a photo)
   KIT.addItem('cover', 'cards', 'Muqova', [960, 540], function (o, S) {
     var out = [], look = U.lookOf(o, 3), has = srcOf(o) && !whole(o), w = 440, sub = o.text || o.subtitle;
-    if (has) out.push(pic(o, 0, 0, 960, 540), fade(0, 0, 960, 540, S.bg, 'right', [[0, 0.96], [0.45, 0.84], [0.75, 0.28], [1, 0.05]]));
+    if (has) out.push(light(S.bg) ? pic(o, 516, 0, 444, 540) : pic(o, 0, 0, 960, 540), fade(0, 0, 960, 540, S.bg, 'right', SOFT.cover));
     var y = look === 1 ? 250 : 150, th = look === 1 ? 170 : 200;
     if (o.eyebrow) { var e = T(U.str(o.eyebrow).toUpperCase(), 56, y - 34, w, 22, 14, { fontFamily: S.fontBody, fontWeight: 'bold', fill: S.accent, role: 'eyebrow' }); e.charSpacing = 200; out.push(e); }
     if (look === 2) out.push(R(56, y + 4, 7, 190, { fill: S.accent, rx: 3, role: 'accent' }));
@@ -201,9 +210,9 @@
   function recolorFade(o, col) {
     var f = o && o.fill;
     if (!f || !Array.isArray(f.colorStops)) return;
-    var st = f.colorStops.map(function (s) { var m = /rgba?\(([^)]+)\)/.exec(s.color || ''), a = m && m[1].split(',')[3]; return { offset: s.offset, color: rgba(col, a == null ? (s.opacity == null ? 1 : s.opacity) : +a), opacity: undefined }; });
+    var known = SOFT[o.ssKitItem], st = known ? stopsFor(col, known).map(function (s) { return { offset: s[0], color: rgba(col, s[1]) }; }) : f.colorStops.map(function (s) { var m = /rgba?\(([^)]+)\)/.exec(s.color || ''), a = m && m[1].split(',')[3]; return { offset: s.offset, color: rgba(col, a == null ? (s.opacity == null ? 1 : s.opacity) : +a), opacity: undefined }; });
     if (o.set) { o.set('fill', new fabric.Gradient({ type: f.type, gradientUnits: f.gradientUnits, coords: f.coords, colorStops: st })); o.dirty = true; }
     else o.fill = Object.assign({}, f, { colorStops: st });
   }
-  window.SS_PHOTO = { items: PHOTO, compose: compose, fade: fade, gradient: gradient, recolorFade: recolorFade };
+  window.SS_PHOTO = { items: PHOTO, srcOf: srcOf, whole: whole, compose: compose, fade: fade, gradient: gradient, recolorFade: recolorFade };
 })();

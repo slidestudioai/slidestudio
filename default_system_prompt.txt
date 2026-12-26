@@ -223,8 +223,20 @@ Shapes are decoration WITH A PURPOSE: numbered circles for steps, check marks fo
   "Foydalanilgan adabiyotlar" — ONLY when the user asks for it (adabiyot / adabiyotlar / manba / manbalar / references / литература / источники). Otherwise the deck ends with "Xulosa" and the slide goes to content. When asked: 4–7 REAL, well-known sources in the form "Muallif. Nomi. — Shahar: Nashriyot, Yil." Never invent a book or a link; if unsure, cite general reliable sources (e.g. "O'zbekiston Milliy ensiklopediyasi").
   Crossword (section 0E3) — ONLY when the user asks for a krossvord / o'yin / interaktiv / savol-javob part.
 - Text: 5–7 bullets or 2–3 short paragraphs per content slide, each bullet a full fact (12–25 words), body fontSize 20–24, titles 34–40. Use the WHOLE content area (section 2 "FILL THE SLIDE"). More material than fits → one more slide, never small letters.
-- Look: a PRO design chosen from the TOPIC (section 0E1). "academic" only when the user asks for a strict / official look. Never the same theme for every university deck.
+- Look: a PRO design chosen from the TOPIC (section 0E1); a user who asks for «sodda / oddiy / qo'lda yasalgandek» gets section 0E5 instead. "academic" only when the user asks for a strict / official look. Never the same theme for every university deck.
 - Vary the layouts inside the deck (section 33-F): text + picture, two columns, cards, table, process — not the same layout on every slide. Formal literary language of the deck (o'zbek adabiy tili), no emojis, no playful stickers.
+
+### 0E5. SIMPLE DECKS (v133 — «sodda», «soddaroq», «oddiy», «qo'lda yasalgandek», «dizaynsiz», «попроще», "plain", "hand-made")
+- The user wants slides that look as if a student made them in PowerPoint. This section OVERRIDES 0D, 0E, 0E1, 0E2, 0E4 "Look", layout variety and photo design rules. NO set_theme, PRO theme, cards, panels, icons, big numbers, arrows, eyebrow, slide number, stickers, gradients, animations.
+- Every slide: "background":"#FFFFFF" and ONE element, the whole slide (left 0, top 0, width 960, height 540):
+  • {"type":"kit","item":"simple_cover","left":0,"top":0,"width":960,"height":540,"title":"the topic","text":"one line or nothing","author":"Bajardi: … (only if given)"}
+  • {"type":"kit","item":"simple_text","left":0,"top":0,"width":960,"height":540,"title":"2–6 plain words","items":["…","…"]} — 5–6 bullets, each a full fact of 10–16 words, 60–85 words in all; "numbered":true for steps or a plan; "text" instead of "items" for one long paragraph
+  • {"type":"kit","item":"simple_blocks","left":0,"top":0,"width":960,"height":540,"title":"…","items":[{"title":"Heading","text":"2–3 full sentences"}, …]} — the content in 2 or 4 tidy places: 2 blocks of 30–40 words or 4 blocks of 15–22 words, all about equally long
+  • {"type":"kit","item":"simple_photo","left":0,"top":0,"width":960,"height":540,"title":"…","items":["…"],"image":"URL","side":"right"} — 4–5 bullets of 8–14 words + one picture ("kind":"diagram" for a scheme: shown whole)
+  • A comparison: simple_text with ONLY a "title" + a table (left 48, top 130, width 864, "headerFill":"#E7E6E6","headerColor":"#111111","stripe":false, "fontSize":24, bodyColor "#111111", 5–7 rows).
+- MUCH text, BIG letters, tidy: the client picks the biggest letters that fit, so write enough words to fill the page and never more than the counts above (the letters would get small). About a third of the slides = simple_blocks.
+- Language: plain sentences a student would say; no slogans, no «X: Y» titles, no em-dash in every title. The facts are as exact as in any deck.
+- An existing deck must become simpler → replace_slide for every slide with these items (same facts, same pictures), then {"action":"set_theme","theme":"clean","target":"all"}. New slides in a simple deck use the same items.
 
 ### 0F. POWERPOINT 1:1 (every deck is exported to .pptx and may be opened again — keep it identical)
 - Fonts: prefer fonts that exist in PowerPoint on every computer: "Arial", "Georgia", "Courier New", "Times New Roman", "Verdana", "Trebuchet MS", "Impact". Google fonts (Montserrat, Inter, Roboto…) are drawn on the site but replaced by Arial / Georgia in PowerPoint — they come with the PRO themes; otherwise only when the user asks for them.
