@@ -14,6 +14,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Dict, List
 
+from backend.services import search_cache as _search_cache
 from backend.wikimedia import WikimediaRefused, search_pages
 
 # v102: Wikimedia answers 429 to clients without a descriptive User-Agent with a contact (their API policy)
@@ -82,6 +83,12 @@ def _get_json(url: str, headers: Dict[str, str] = None, timeout: float = 8.0):
 def _words(q: str) -> List[str]:
     return [w for w in re.findall(r"[a-zA-Z0-9]{3,}", (q or "").lower())]
 
+# v131: drawings and ready-made templates beside real photos make a deck look accidental. They are not thrown away (a rare
+# topic may have nothing else) — they go to the end, unless the search itself asks for a drawing.
+_DRAWN_WORDS = re.compile(r"\b(cartoon|clip[\s-]?art|vectors?|coloring|colouring|stickers?|emoji|powerpoint|ppt|templates?|mockup|"
+                          r"stock illustration|royalty[\s-]free|seamless pattern|t-?shirt|meme)\b", re.I)
+
+
 def _score(item: Dict[str, Any], qwords: List[str]) -> float:
     text = " ".join(str(item.get(k) or "") for k in ("title", "tags", "url")).lower()
     hit = sum(1 for w in qwords if w in text)
@@ -99,6 +106,9 @@ def _score(item: Dict[str, Any], qwords: List[str]) -> float:
             s += 0.2
     if item.get("source") in ("pexels", "unsplash", "pixabay"):
         s += 0.25
+    drawn = _DRAWN_WORDS.search(str(item.get("title") or ""))
+    if drawn and not _DRAWN_WORDS.search(" ".join(qwords)):
+        s -= 0.8
     return s
 
 def _pexels(q: str, n: int) -> List[dict]:
@@ -403,7 +413,10 @@ def search_images(query: str, kind: str = "photo", limit: int = 12) -> List[dict
         hit = _RES_CACHE.get(ck)
     if hit and _time.time() - hit[0] < RES_TTL:
         return [dict(x) for x in hit[1]]
-    res = _search_photos(query, limit)
+    res = _search_cache.get(query, kind, limit)          # v131: found earlier (also before a restart)
+    if not res:
+        res = _search_photos(query, limit)
+        _search_cache.put(query, kind, limit, res)
     if res:
         with _LOCK:
             _RES_CACHE[ck] = (_time.time(), [dict(x) for x in res])

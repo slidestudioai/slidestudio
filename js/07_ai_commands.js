@@ -985,6 +985,12 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
               try { if (window.SS_THEMES) await window.SS_THEMES.aiSetTheme(cmd); } catch (e) { console.warn('set_theme:', e); }
               break;
             }
+            case 'set_notes':
+            case 'speaker_notes': {                       // v131: what the speaker says (never drawn on the slide)
+              const _ni = ((cmd.slide != null ? cmd.slide : (activeIndex + 1)) || 1) - 1;
+              if (window.SSNotes) window.SSNotes.set(_ni, cmd.notes != null ? cmd.notes : cmd.text);
+              break;
+            }
             case 'set_transition':
             case 'slide_transition': {
               // v48: butun slayd o'tish animatsiyasi: {"action":"set_transition","slide":N | "target":"all","transition":"fade|zoom|flip|up|blur|none"}
@@ -1306,7 +1312,7 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
               }
               const newCanvas = await createFabricCanvasFromElements(elements, _insBg || '#ffffff');
               const _insSlide = {
-                json: JSON.stringify(newCanvas.toJSON(SERIALIZE_PROPS)),
+                json: ssCarryNotes(JSON.stringify(newCanvas.toJSON(SERIALIZE_PROPS)), null, cmd.notes),
                 thumb: safeToDataURL(newCanvas, { format: 'png', multiplier: 0.3 }),
                 imageNumbers: extractImageNumbers(elements),
               };
@@ -1398,6 +1404,8 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
                 old.objects = (old.objects || []).filter(function (o) { return o && o.ssSlotId && !keep.has(o.ssSlotId); });
                 window.SSLazyMedia.forgetSlotsIn(old);
               } else if (window.SSLazyMedia && slides[idx] && slides[idx].json) window.SSLazyMedia.forgetSlotsIn(slides[idx].json); } catch (e) {}
+              const _oldJson131 = slides[idx] ? slides[idx].json : null;
+              jsonStr = ssCarryNotes(jsonStr, _oldJson131, cmd.notes);
               const _keepBgType = slides[idx] ? slides[idx].bgType : undefined;
               const _keepBgVal = slides[idx] ? slides[idx].bgVal : undefined;
               slides[idx] = {
@@ -1418,6 +1426,8 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
                   slides[idx].bgVal = _np2.background;
                 }
               } catch (e) {}
+              // v131: an edited slide keeps the theme of the deck (its art, fonts and colours)
+              try { if (window.SS_THEMES && SS_THEMES.keepTheme) await SS_THEMES.keepTheme(idx, _oldJson131); } catch (e) { console.warn('keepTheme:', e); }
               markSlideAsNew(slides[idx]);
               newCanvas.dispose();
               activeIndex = idx;
@@ -2452,4 +2462,16 @@ function _ssCropBg(src) {
     };
     im.src = src;
   });
+}
+
+// v131: speaker notes live in the slide's JSON (ssNotes): saved, undone and exported together with the slide.
+// A rewritten slide keeps its old notes when the AI gave no new ones.
+function ssCarryNotes(json, oldJson, notes) {
+  try {
+    let t = notes != null ? String(notes) : null;
+    if (t == null && oldJson && oldJson.indexOf('"ssNotes"') >= 0) t = JSON.parse(oldJson).ssNotes || null;
+    if (!t) return json;
+    const d = JSON.parse(json); d.ssNotes = t.trim().slice(0, 4000);
+    return JSON.stringify(d);
+  } catch (e) { return json; }
 }

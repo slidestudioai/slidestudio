@@ -73,8 +73,9 @@ def deck_json(full: Dict[str, Any], active: Any = None) -> str:
     slim = json.loads(out)
     for sl in slim.get("slides") or []:
         for o in sl.get("objects") or []:
-            if isinstance(o.get("text"), str) and len(o["text"]) > 160:
-                o["text"] = o["text"][:160] + "…"
+            for q in [o, *(o.get("parts") or [])]:              # a design block carries its texts in "parts" (v131)
+                if isinstance(q, dict) and isinstance(q.get("text"), str) and len(q["text"]) > 160:
+                    q["text"] = q["text"][:160] + "…"
     out = json.dumps(slim, ensure_ascii=False)
     if len(out) <= DECK_JSON_MAX:
         return out
@@ -142,7 +143,7 @@ _DEEP_MODE_NOTE = (
     "conclusion), what EACH slide must say and show. No two slides repeat the same point.\n"
     "2. CONTENT: accurate, specific, expert-level facts (names, numbers, dates, causes, examples) in the user's language; "
     "short clear bullet sentences, no filler, no invented statistics. University / professional level when the topic is academic.\n"
-    "3. PICTURES: use the server's [TAYYOR RASMLAR] list fully — give every content slide a picture that matches ITS subject "
+    "3. PICTURES: when a [TAQDIMOT REJASI] is given, only its slides get a picture; else give the slides that show a thing, place or person a picture that matches ITS subject "
     "(read each result's title), never the same URL twice, never a picture that does not fit. If the list has no fitting "
     "picture for a slide, design it with cards and shapes instead (never invent a URL).\n"
     "4. DESIGN: one consistent style for the whole deck (same palette, title position, card radius); a strong title slide "
@@ -594,6 +595,8 @@ def build_turn_messages(*, base_prompt: str, data: Dict[str, Any], usage: dict, 
                         if o.get("gifUrl"):
                             brief["gifUrl"] = (o.get("gifUrl") or "")[:120]
                     cw = _crossword_brief(o)
+                    if o.get("kitRole") or o.get("ssRole"):
+                        brief["role"] = str(o.get("ssRole") or o.get("kitRole"))[:20]
                     if cw:                    # v71: krossvord to'ri AI'ga o'z element ko'rinishida (kataklar ro'yxati emas)
                         brief.update(cw)
                     elif o.get("partOf") == "crossword" or (o.get("ssKitItem") == "crossword" and o.get("ssRole") in ("cw_head", "cw_clue")):
@@ -605,15 +608,32 @@ def build_turn_messages(*, base_prompt: str, data: Dict[str, Any], usage: dict, 
                     out, theme = [], None
                     for zi, o in enumerate(objs if isinstance(objs, list) else []):
                         if isinstance(o, dict) and o.get("ssRole") == "bgdecor":
-                            m = re.match(r"theme_([a-z_]+)$", str(o.get("ssKitItem") or ""))
+                            m = _re.match(r"theme_([a-z_]+)$", str(o.get("ssKitItem") or ""))
                             theme = theme or (m.group(1) if m else None)
                             continue
-                        if len(out) >= 50:
+                        if sum(1 for q in out if q) >= 50:
                             break
                         b = _obj_brief(o, z_index=zi)
                         if b:
-                            out.append(b)
-                    return out, theme
+                            out.append(_kit_part(o, b, out))
+                    return [x for x in out if x], theme
+
+                def _kit_part(o, b, out):
+                    """v131: the parts of one design block are told as ONE block ({"type":"kit","item":…,"parts":[…]}).
+                    Before, the AI got 20 loose texts, dots and lines, rebuilt them by hand and a line lay on the text."""
+                    kid, item = o.get("kit") or o.get("ssKit"), str(o.get("ssKitItem") or "")
+                    if not (isinstance(kid, str) and _re.match(r"[a-z_0-9]+$", item) and o.get("ssKitStyle")) or item.startswith(("theme_", "bg_", "sticker_", "crossword")):
+                        return b
+                    x, y = float(b.get("left") or 0), float(b.get("top") or 0)
+                    x2, y2 = x + float(b.get("width") or 0), y + float(b.get("height") or 0)
+                    g = next((q for q in out if q and q.get("_kit") == kid), None)
+                    new = g is None
+                    if new:
+                        g = {"type": "kit", "item": item, "style": str(o.get("ssKitStyle"))[:30], "left": x, "top": y, "_r": x2, "_b": y2, "_kit": kid, "parts": []}
+                    g["left"], g["top"], g["_r"], g["_b"] = min(g["left"], x), min(g["top"], y), max(g["_r"], x2), max(g["_b"], y2)
+                    if b.get("text") or b.get("type") in ("image", "icon", "gif"):          # frames, dots and lines are the block's own drawing
+                        g["parts"].append({k: b[k] for k in ("id", "role", "type", "text", "fontSize", "icon", "src", "imageNumber", "animation") if b.get(k) not in (None, "", 0)})
+                    return g if new else None
 
                 full = {
                     "active_slide": d.get("active_slide") or d.get("active_slide_index"),   # v59: yon AI panel active_slide_index yuboradi
@@ -646,6 +666,11 @@ def build_turn_messages(*, base_prompt: str, data: Dict[str, Any], usage: dict, 
                         entry["objects"], _theme = _objs_brief(s.get("objects") or s.get("elements") or [])
                         if _theme:
                             entry["theme"] = _theme
+                        if isinstance(s.get("notes"), str) and s.get("notes"):
+                            entry["notes"] = sanitize_inline(s.get("notes"), 600)
+                        for _g in entry["objects"]:
+                            if _g.pop("_kit", None):
+                                _g["width"], _g["height"] = round(_g.pop("_r") - _g["left"]), round(_g.pop("_b") - _g["top"])
                         slides_out.append(entry)
                 else:
 

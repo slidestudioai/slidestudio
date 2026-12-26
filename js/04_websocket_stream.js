@@ -141,7 +141,7 @@
             const ic = r.querySelector('.material-symbols-outlined');
             if (ic) { ic.textContent = 'block'; ic.classList.remove('spin'); }
             const tx = r.querySelector('.asr-text');
-            if (tx) tx.textContent = '«' + (r.dataset.q || '') + '» — qidiruv to\'xtatildi';
+            if (tx) tx.textContent = r.dataset.step ? String(tx.textContent || '').replace(/…$/, '') : '«' + (r.dataset.q || '') + '» — qidiruv to\'xtatildi';
           });
           try { setMediaSearchStatus(null); } catch (e) {}
           finishThink(true);
@@ -347,7 +347,7 @@
               } catch (e) {}
               return;
             }
-            if (/^(chunk|thinking|search_start|search_done|search_request|queue|image_pool|reset|gif_fix|vision_start|vision_notes|vision_request)$/.test(data.type || '')) return;
+            if (/^(chunk|thinking|search_start|search_done|search_request|queue|stage|image_pool|reset|gif_fix|vision_start|vision_notes|vision_request)$/.test(data.type || '')) return;
           }
           if (data.type === 'error' &&
               (data.code === 'invalid_token' ||
@@ -411,6 +411,9 @@
             try { if (window._ssPoolDropOld && window._ssPoolOld) window._ssImagePool = window._ssImagePool.filter(function (x) { return !(x && window._ssPoolOld.has(x.url)); }); } catch (e) {}
             // v101: pictures the picture model said do not fit: never placed (treated like a dead link -> replaced)
             if (Array.isArray(data.rejected)) { window._ssRejected = window._ssRejected || new Set(); data.rejected.forEach(function (u) { window._ssRejected.add(String(u)); }); }
+          } else if (data.type === 'stage') {
+            try { if (typeof bumpAiWatchdog === 'function') bumpAiWatchdog(); } catch (e) {}
+            try { if (isAiStreaming && window.SSStage) window.SSStage.set(data.n, data.total); } catch (e) {}
           } else if (data.type === 'thinking') {
             try { if (typeof bumpAiWatchdog === 'function') bumpAiWatchdog(); } catch (e) {}
             try { AiSearchUI.thinking(data.sec); } catch (e) {}

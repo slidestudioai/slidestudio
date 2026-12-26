@@ -273,9 +273,31 @@
   }
   function str(v) { return v == null ? '' : String(v); }
 
+  // v131: every theme has its own «look» of the head and of the list — two decks never share one skeleton only because
+  // they use the same blocks. «look»:0..3 on an element overrides it.
+  function lookOf(o, n) {
+    if (o.look != null && isFinite(+o.look)) return Math.abs(Math.round(+o.look)) % n;
+    var i = ids.indexOf(KIT.styleKey(o.style) || KIT.style);
+    return i < 0 ? 0 : i % n;
+  }
   // small accent word + big title + page number: the same head on every content slide
   KIT.addItem('header', 'cards', 'Slayd sarlavhasi', [864, 96], function (o, S) {
-    var out = [], y = o.top, right = o.number != null && o.number !== '' ? 60 : 0;
+    var out = [], y = o.top, right = o.number != null && o.number !== '' ? 60 : 0, look = lookOf(o, 4);
+    if (look === 3 && !right) look = 1;
+    if (look === 2) {                                    // the title first, a short thick stroke under it
+      var h2 = o.height - (o.text || o.subtitle ? 40 : 16), t2 = T(o.title || 'Slayd sarlavhasi', o.left, y, o.width - right, h2, 36, { fontFamily: S.fontTitle, fontWeight: 'bold', fill: S.ink, lineHeight: 1.08, role: 'title', minFs: 22 });
+      out.push(t2);
+      if (o.text || o.subtitle) out.push(T(o.text || o.subtitle, o.left, t2.top + t2.height + 2, o.width - right, 24, 17, { fontFamily: S.fontBody, fill: S.muted, role: 'body', minFs: 13 }));
+      out.push(R(o.left, Math.min(o.top + o.height - 5, t2.top + t2.height + (o.text || o.subtitle ? 30 : 8)), 64, 5, { fill: S.accent, rx: 2, role: 'accent' }));
+      if (right) out.push(T(('0' + str(o.number)).slice(-2), o.left + o.width - 50, o.top, 50, 20, 13, { fontFamily: S.fontBody, fill: S.muted, textAlign: 'right', role: 'page' }));
+      return out;
+    }
+    if (look === 1) { out.push(R(o.left, y + 2, 6, o.height - 12, { fill: S.accent, rx: 3, role: 'accent' })); o = Object.assign({}, o, { left: o.left + 24, width: o.width - 24 }); }
+    if (look === 3) {                                    // the page number is a coloured square in front of the title
+      out.push(R(o.left, y + 4, 60, 60, { fill: S.accent, rx: S.radius, role: 'accent' }));
+      out.push(T(('0' + str(o.number)).slice(-2), o.left + 4, y + 4, 52, 60, 26, { fontFamily: S.fontTitle, fontWeight: 'bold', fill: S.onAccent, textAlign: 'center', valign: 'middle', role: 'page' }));
+      o = Object.assign({}, o, { left: o.left + 80, width: o.width - 80, number: null }); right = 0;
+    }
     if (o.eyebrow || o.tag) { var e = T(str(o.eyebrow || o.tag).toUpperCase(), o.left, y, o.width - right, 20, 13, { fontFamily: S.fontBody, fontWeight: 'bold', fill: S.accent, role: 'eyebrow' }); e.charSpacing = 180; out.push(e); y += 24; }
     if (right) out.push(T(('0' + str(o.number)).slice(-2), o.left + o.width - 50, o.top, 50, 20, 13, { fontFamily: S.fontBody, fill: S.muted, textAlign: 'right', role: 'page' }));
     var h = o.top + o.height - y, sub = o.text || o.subtitle;
@@ -329,6 +351,13 @@
   KIT.addItem('flow', 'cards', 'Jarayon sxemasi', [864, 300], function (o, S) {
     var it = list(o, ['Reja', 'Loyiha', 'Sinov', 'Natija']).slice(0, 8), k = it.length, rows = k > 4 ? 2 : 1, per = Math.ceil(k / rows), out = [];
     var ga = 40, gy = 26, w = (o.width - ga * (per - 1)) / per, h = (o.height - gy * (rows - 1)) / rows;
+    var need = 0;                                        // v131: the boxes are as high as the longest text, not half empty
+    it.forEach(function (e) {
+      var t = typeof e === 'object' && e ? e : { title: e }, iw = w - 2 * Math.min(18, w * 0.1);
+      var a = T(t.title || t.text || '', 0, 0, iw, (h - 52) * (t.title && t.text ? 0.42 : 1), 20, { fontFamily: S.fontTitle, fontWeight: 'bold', minFs: 12 });
+      need = Math.max(need, 40 + a.height + (t.title && t.text ? 6 + T(t.text, 0, 0, iw, h - 58 - a.height, 16, { fontFamily: S.fontBody, lineHeight: 1.25 }).height : 0) + 22);
+    });
+    if (need < h) { var h0 = h; h = Math.min(h0, Math.max(120, need)); o = Object.assign({}, o, { top: o.top + (h0 - h) * rows / 2 }); }
     it.forEach(function (e, i) {
       var t = typeof e === 'object' && e ? e : { title: e }, row = Math.floor(i / per), col = i % per, x = o.left + col * (w + ga), y = o.top + row * (h + gy), q = Math.min(18, w * 0.1);
       out.push(R(x, y, w, h, { fill: S.card, rx: S.radius, stroke: S.accent, strokeWidth: 1.5, role: 'node' }));
@@ -336,7 +365,7 @@
       var a = T(t.title || t.text || '', x + q, y + 40, w - 2 * q, t.title && t.text ? (h - 52) * 0.42 : h - 52, 20, { fontFamily: S.fontTitle, fontWeight: 'bold', fill: S.ink, role: 'title', minFs: 12 });
       out.push(a);
       if (t.title && t.text) out.push(T(t.text, x + q, a.top + a.height + 6, w - 2 * q, y + h - 12 - a.top - a.height - 6, 16, { fontFamily: S.fontBody, fill: S.muted, lineHeight: 1.25, role: 'body' }));
-      if (col < per - 1 && i < k - 1) out.push({ type: 'arrow', left: x + w + 7, top: y + h / 2 - 10, width: 26, height: 20, fill: S.accent2, ssRole: 'dot' });
+      if (col < per - 1 && i < k - 1) out.push({ type: 'arrow', left: x + w + 7, top: y + h / 2 - 10, width: 26, height: 20, fill: S.accent, ssRole: 'dot' });
     });
     return out;
   });
@@ -367,14 +396,24 @@
   function row2(out, e, x, y, w, h, S, big) {            // title + text under it, both open
     var t = T(e.title || e.text || '', x, y, w, e.title && e.text ? h * 0.48 : h, big || 22, { fontFamily: S.fontTitle, fontWeight: 'bold', fill: S.ink, valign: e.title && e.text ? 'top' : 'middle', role: 'title', minFs: 13 });
     out.push(t);
-    if (e.title && e.text) out.push(T(e.text, x, t.top + t.height + 5, w, y + h - t.top - t.height - 5, 17, { fontFamily: S.fontBody, fill: S.muted, lineHeight: 1.25, role: 'body' }));
+    if (e.title && e.text) out.push(T(e.text, x, t.top + t.height + 5, w, y + h - t.top - t.height - 5, w > 560 && h > 80 ? 20 : 18, { fontFamily: S.fontBody, fill: S.muted, lineHeight: 1.25, role: 'body' }));
   }
   // numbered / icon rows with thin lines between them; more than 4 rows -> two columns
   KIT.addItem('open_list', 'cards', 'Ochiq ro\'yxat', [864, 330], function (o, S) {
-    var it = list(o, ['Birinchi mavzu', 'Ikkinchi mavzu', 'Uchinchi mavzu', 'To\'rtinchi mavzu']).slice(0, 8).map(obj), k = it.length, cols = k > 4 && o.width > 560 ? 2 : 1, per = Math.ceil(k / cols);
+    var it = list(o, ['Birinchi mavzu', 'Ikkinchi mavzu', 'Uchinchi mavzu', 'To\'rtinchi mavzu']).slice(0, 8).map(obj), k = it.length, look = lookOf(o, 4), cols = (k > 4 || (look === 3 && k === 4)) && o.width > 560 ? 2 : 1, per = Math.ceil(k / cols);
     var gx = 48, w = (o.width - gx * (cols - 1)) / cols, h = Math.min(120, o.height / per), out = [];
     it.forEach(function (e, i) {
       var x = o.left + Math.floor(i / per) * (w + gx), y = o.top + (i % per) * h, nw = 66;
+      if (look === 1 && !e.icon) {                       // the number in a coloured circle, no lines
+        var d = Math.min(46, h - 14);
+        out.push(C(x, y + (h - d) / 2, d, { fill: S.accent, role: 'dot' }));
+        out.push(T(str(e.number || i + 1), x, y + (h - d) / 2, d, d, 20, { fontFamily: S.fontTitle, fontWeight: 'bold', fill: S.onAccent, textAlign: 'center', valign: 'middle', role: 'number', minFs: 11 }));
+        row2(out, e, x + nw, y + 9, w - nw, h - 18, S); return;
+      }
+      if (look === 2 && !e.icon) {                       // a thick stroke at the left of every row
+        out.push(R(x, y + 8, 5, h - 20, { fill: i % 2 ? S.accent2 : S.accent, rx: 2, role: 'accent' }));
+        row2(out, e, x + 24, y + 7, w - 24, h - 16, S, 24); return;
+      }
       if (i % per) out.push(R(x, y, w, 1.5, { fill: S.border, role: 'bar' }));
       if (e.icon) out.push({ type: 'icon', icon: e.icon, left: x + 4, top: y + h / 2 - 20, width: 40, height: 40, fill: S.accent, ssRole: 'icon' });
       else out.push(T(('0' + str(e.number || i + 1)).slice(-2), x, y + 6, nw - 8, h - 12, 36, { fontFamily: S.fontTitle, fontWeight: 'bold', fill: S.accent, valign: 'middle', role: 'number', minFs: 18 }));
@@ -454,7 +493,9 @@
       out.push(R(x, o.top, half, o.height, { fill: bg, rx: 0, role: i ? 'side' : 'accent' }));
       out.push(T(e.title || '', x + m, o.top + 32, w, 48, 30, { fontFamily: S.fontTitle, fontWeight: 'bold', fill: ink, role: 'title', minFs: 18 }));
       var rows = (Array.isArray(e.items) ? e.items : str(e.text).split(/\n+/)).slice(0, 6), h = Math.min(64, (o.height - 124) / Math.max(1, rows.length));
-      rows.forEach(function (t, j) { out.push(T(str(t && t.text || t), x + m, o.top + 96 + j * h, w, h - 8, 20, { fontFamily: S.fontBody, fill: ink, role: 'body', minFs: 13 })); });
+      var made = rows.map(function (t) { return T(str(t && t.text || t), x + m, 0, w, h - 8, 20, { fontFamily: S.fontBody, fill: ink, role: 'body', minFs: 13 }); });
+      var free = o.height - 124 - made.reduce(function (a, q) { return a + q.height; }, 0), gap = Math.max(6, Math.min(26, free / Math.max(1, made.length))), ry = o.top + 96;
+      made.forEach(function (q) { q.top = n(ry); ry += q.height + gap; out.push(q); });       // equal gaps, also under a two-line row
     });
     out.push(C(o.left + half - 34, o.top + o.height / 2 - 34, 68, { fill: S.bg, role: 'badge' }));
     out.push(T(o.badge || 'VS', o.left + half - 30, o.top + o.height / 2 - 20, 60, 40, 22, { fontFamily: S.fontTitle, fontWeight: 'bold', fill: S.ink, textAlign: 'center', valign: 'middle', role: 'title' }));
@@ -605,5 +646,5 @@
     var T = deckTheme(), im = m.querySelectorAll('img[data-lay]');
     for (var i = 0; i < im.length; i++) { if (!im[i].isConnected) return; var u = await preview(im[i].getAttribute('data-lay'), T); if (u) im[i].src = u; }
   }
-  window.SS_PRO = { ids: ids, ART: ART, LAYOUTS: LAYOUTS, morph: morph, html: html, bind: bind, insertSlide: insertSlide, layoutParts: layoutParts };
+  window.SS_PRO = { u: { str: str, obj: obj, list: list, row2: row2, pathEl: pathEl, poly: poly, mix: mix, lum: lum, lookOf: lookOf }, ids: ids, ART: ART, LAYOUTS: LAYOUTS, morph: morph, html: html, bind: bind, insertSlide: insertSlide, layoutParts: layoutParts };
 })();

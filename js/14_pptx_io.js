@@ -474,6 +474,35 @@
     } catch (e) { return null; }
   }
 
+  // letter widths (1/1000 em) of Arial and Georgia, taken from the free fonts made with the same widths (Arimo, Gelasio):
+  // a phone has neither Arial nor Georgia, so measuring them there gives the width of another font. ASCII, then А-я (Arial).
+  var FACE_W = {
+    'Arial': '278278355556556889667191333333389584278333278278556556556556556556556556556556278278584584584556999667667722722667611778722278500667556833722778667778722667611722667944667667611278278278469556333556556500556556278556556222222500222833556556556556333500278556500722500500500334260334584667656667542677667923604719719583656833722778719667722611635760667740667917938792885656719999722556573531365583556669458559559438583688552556542556500458500823500573521802823625719521510750542',
+    'Arialb': '278333474556556889722238333333389584278333278278556556556556556556556556556556333333584584584611975722722722722667611778722278556722611833722778667778722667611722667944667667611333278333584556333556611556611556333611611278278556278889611611611611389556333611556778556556500389280389584722719722567712667904626719719610702833722778719667722611622854667730703999999870979719711999719556618615417635556709497615615500635740604611604611556490556875556615581833844729854615552854583',
+    'Georgia': '241331412643610817710215375375472643270374270469614430559552565528566502596566312312643643643479929671654642749653599725815390518694604927767744610744702561619756667976710615602375469375643643500504560454574483325509582293292536286881591539571560410432345575497737505492444430375430643',
+    'Georgiab': '254376510703641879799269447447482703328379328472701490626625649599648554676648367367703703703548967758757715834721671807913446595817686999839820701820797649684833762999809732689447472447703703500596646531663572393577680354346632344999690636658648520513397677567863588562525500388500703'};
+  function faceWidth(txt, face, bold) {                      // em; a letter that is not in the table -> null (measured)
+    var t = FACE_W[face + (bold ? 'b' : '')], sum = 0;
+    if (!t) return null;
+    for (var i = 0; i < txt.length; i++) {
+      var c = txt.charCodeAt(i), k = c >= 0x2018 && c <= 0x201B ? 7 : c >= 32 && c < 127 ? c - 32 : c >= 0x410 && c < 0x450 ? 95 + c - 0x410 : -1, v = k < 0 ? 0 : +t.substr(k * 3, 3);
+      if (!v) return null;
+      sum += v;
+    }
+    return sum / 1000;
+  }
+  var fitCtx = null;
+  function fontFitK(lines, el, face, fsPx, bold, italic, room) {
+    try {
+      if (!lines || !lines.length || String(el.fontFamily || 'Arial').split(',')[0].replace(/["']/g, '').trim().toLowerCase() === face.toLowerCase()) return 1;
+      fitCtx = fitCtx || document.createElement('canvas').getContext('2d');
+      fitCtx.font = (italic ? 'italic ' : '') + (bold ? 'bold ' : '') + '100px "' + face + '"';
+      var sp = num(el.charSpacing, 0) / 1000, mx = 0;
+      lines.forEach(function (l) { mx = Math.max(mx, ((faceWidth(l, face, bold) || fitCtx.measureText(l).width / 100) + sp * l.length) * fsPx); });
+      room *= 0.98;                                          // PowerPoint rounds letter widths a little
+      return mx > room ? Math.max(0.7, room / mx) : 1;
+    } catch (e) { return 1; }
+  }
   function addTextEl(slide, el) {
     var text = String(el.text == null ? '' : el.text).replace(/\r\n?/g, '\n').replace(/[​-‍﻿­]/g, '');
     var bg = parseColor(el.backgroundColor);
@@ -495,6 +524,10 @@
     var n = lines ? lines.length : (text.split('\n').length || 1);
     // shrift metrikasi biroz farq qilsa ham qator buzilmasin — kenglik zaxirasi faqat matn OQADIGAN tomonga
     var pad = Math.min(0.15, Math.max(0.04, b.w * 0.025));
+    // v131: the site's font (Montserrat, Poppins …) is written as Arial / Georgia, which may be wider: a line went over its box
+    // and broke once more. The lines are measured in the PowerPoint font and the text gets a little smaller when needed.
+    var kf = fontFitK(lines, el, cleanFont(el.fontFamily), fsPx, bold, italic, w0 * Math.abs(num(el.scaleX, 1) || 1) + pad / SX);
+    if (kf < 1) pt = Math.max(1, Math.round(pt * kf * 100) / 100);
     var x = b.x;
     if (align === 'center' || align === 'justify' || b.rotate) x = b.x - pad / 2;
     else if (align === 'right') x = b.x - pad;
@@ -539,7 +572,7 @@
         ln.chars.forEach(function (c) {
           var st = c.st, cc = parseColor(st.fill) || col;
           var ro = {
-            fontSize: Math.max(1, Math.round(st.fontSize * sAvg * 0.75 * 100) / 100), fontFace: cleanFont(st.fontFamily),
+            fontSize: Math.max(1, Math.round(st.fontSize * sAvg * 0.75 * kf * 100) / 100), fontFace: cleanFont(st.fontFamily),
             bold: st.fontWeight === 'bold' || st.fontWeight === 'bolder' || num(st.fontWeight, 400) >= 600,
             italic: st.fontStyle === 'italic' || st.fontStyle === 'oblique', color: cc.hex, lineSpacing: lnPt
           };
@@ -1115,7 +1148,10 @@
     // v101: a photo cut to its box (cropX/cropY, no rounded/circle clip) is written ONCE as its own JPEG and PowerPoint
     // crops it (<a:srcRect>). Before, the cut picture was drawn again as a PNG at x2 — 1.4 MB per photo, and the
     // project copy could not point to it (a 5 MB file for 8 slides).
-    if (cropped && !el.clipPath && !isGif) {
+    // v131: a rounded / round photo is a normal JPEG too, PowerPoint itself rounds it (a:prstGeom) — before: a big PNG
+    var rad = !isGif && el.clipPath && el.ssRadius ? el.ssRadius : 0, geo = null;
+    if (rad) geo = rad === 'round' ? 'ellipse' : 'roundRect:' + Math.round(Math.min(50000, 100000 * num(rad, 16) / Math.max(1, Math.min(Math.abs(w), Math.abs(h)))));
+    if ((cropped && !el.clipPath || geo) && !isGif) {
       try {
         var raw0 = await pTimeout(getImageData(src, false), 25000, null);
         var im0 = raw0 ? await pTimeout(loadImg(raw0), 15000, null) : null;
@@ -1132,6 +1168,7 @@
           var op2 = num(el.opacity, 1);
           if (op2 < 1) co2.transparency = Math.round((1 - op2) * 100);
           if (lk) co2.hyperlink = lk;
+          if (geo) { co2.objectName = 'SS_P' + (gradSeq++); picGeo[co2.objectName] = geo; }
           slide.addImage(co2);
           return true;
         }
@@ -1160,7 +1197,7 @@
 
   /* v67: Fabric gradienti → PowerPoint <a:gradFill> (PptxGenJS gradient bermaydi — XML keyin almashtiriladi).
      Rang to'xtash nuqtalari shakl qutisi bo'ylab qayta hisoblanadi — Fabric koordinatalari qutini to'liq qoplamasa ham aynan mos. */
-  var gradByName = {}, avByName = {}, gradSeq = 1;
+  var gradByName = {}, avByName = {}, gradSeq = 1, picGeo = {};
   function gradientXml(el, gw, gh) {
     var g = el.fill;
     if (!g || typeof g !== 'object' || !Array.isArray(g.colorStops) || g.colorStops.length < 2) return null;
@@ -1549,6 +1586,7 @@
           }
         } catch (e) { stats.errors++; console.warn('PPTX fon video:', e); }
 
+        if (parsed.ssNotes) { try { slide.addNotes(String(parsed.ssNotes)); } catch (e) { console.warn('PPTX notes:', e); } }   // v131
         var objs = parsed.objects || [];
         var ctx = { idx: i, total: slides.length };
         animBySlide[i] = [];
@@ -1590,6 +1628,7 @@
                 var oldNm = soNow[soBefore].options.objectName;
                 if (oldNm && gradByName[oldNm]) gradByName[atag] = gradByName[oldNm];   // gradient nomi animatsiya nomiga o'tadi
                 if (oldNm && avByName[oldNm]) avByName[atag] = avByName[oldNm];
+                if (oldNm && picGeo[oldNm]) picGeo[atag] = picGeo[oldNm];
                 soNow[soBefore].options.objectName = atag;
                 animInfo.tag = atag;
                 animBySlide[i].push(animInfo);
@@ -1643,6 +1682,16 @@
               return blk.replace(/(<\/a:prstGeom>|<\/a:custGeom>)<a:solidFill>[\s\S]*?<\/a:solidFill>/, function (_, g1) { return g1 + gradByName[m[1]]; });
             });
             if (gxml2 !== gxml) zip.file(slideNames[gn], gxml2);
+          }
+          if (Object.keys(picGeo).length) for (var pg = 0; pg < slideNames.length; pg++) {
+            var pxml = await zip.file(slideNames[pg]).async('string'), pxml2 = pxml.replace(/<p:pic>[\s\S]*?<\/p:pic>/g, function (blk) {
+              var m = /<p:cNvPr id="\d+" name="([^"]+)"/.exec(blk), g = m && picGeo[m[1]];
+              if (!g) return blk;
+              var q = g.split(':');
+              return blk.replace(/<a:prstGeom prst="[a-zA-Z]+">\s*<a:avLst\s*\/>\s*<\/a:prstGeom>|<a:prstGeom prst="[a-zA-Z]+">\s*<a:avLst>[\s\S]*?<\/a:avLst>\s*<\/a:prstGeom>/,
+                '<a:prstGeom prst="' + q[0] + '"><a:avLst>' + (q[1] ? '<a:gd name="adj" fmla="val ' + q[1] + '"/>' : '') + '</a:avLst></a:prstGeom>');
+            });
+            if (pxml2 !== pxml) zip.file(slideNames[pg], pxml2);
           }
           for (var sn = 0; sn < slideNames.length; sn++) {
             var sxml = await zip.file(slideNames[sn]).async('string');
@@ -2793,6 +2842,18 @@
       try { importTiming(sdoc, spidMap); } catch (e) { console.warn('PPTX animatsiya:', e); }
       var trn = null;
       try { trn = importTransition(sdoc); } catch (e) { console.warn('PPTX o\'tish:', e); }
+      try {                                               // v131: the speaker notes of the file
+        var nr = Object.keys(srels).map(function (k) { return srels[k]; }).filter(function (r) { return r && /notesSlide\d*\.xml$/.test(r.target || ''); })[0];
+        if (nr && zip.file(nr.target)) {
+          var nd = parseXml(await zip.file(nr.target).async('string')), nt = '';
+          Array.prototype.forEach.call(nd.getElementsByTagNameNS(NS_P, 'sp'), function (sp1) {
+            var ph1 = sp1.getElementsByTagNameNS(NS_P, 'ph')[0];
+            if (!ph1 || ph1.getAttribute('type') !== 'body') return;
+            nt = Array.prototype.map.call(sp1.getElementsByTagNameNS(NS_A, 'p'), function (q) { return Array.prototype.map.call(q.getElementsByTagNameNS(NS_A, 't'), function (z) { return z.textContent; }).join(''); }).join('\n');
+          });
+          if (nt.trim()) out.ssNotes = nt.trim().slice(0, 4000);
+        }
+      } catch (e) { console.warn('PPTX notes:', e); }
       result.push(Object.assign({ json: JSON.stringify(out), thumb: '', imageNumbers: [] }, trn || {}));
     }
     return { slides: result, title: title, skipped: skipped };

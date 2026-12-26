@@ -174,6 +174,12 @@
   var seq = 0;
   /** cover = true: the title slide — Pro art is bright there and faint on the other slides */
   function decorParts(T, decorKey, cover) {
+    // v131: on the cover the photo is seen: strong colour under the title at the left, almost clear at the right
+    if (decorKey === 'veil' && cover && window.SS_PHOTO) {
+      var v = SS_PHOTO.fade(0, 0, SW, SH, T.bg, 'right', [[0, 0.94], [0.45, 0.82], [0.78, 0.38], [1, 0.22]]);
+      v.ssRole = 'bgdecor'; v.ssKit = 'theme_' + Date.now().toString(36) + '_' + (seq++); v.ssKitItem = 'theme_' + T.id;
+      return [v];
+    }
     var d = DECOR[decorKey || T.decor] || DECOR.plain;
     // 'veil': the slide has a photo behind — a sheet of the theme colour lies on it, so the letters stay readable
     var parts = decorKey === 'veil' ? [{ d: 'M 0 0 L 960 0 L 960 540 L 0 540 Z', fill: T.bg, opacity: cover ? 0.7 : 0.82 }] : (d.build(T, !!cover) || []);
@@ -262,6 +268,8 @@
     objs.forEach(function (o) {
       var A = o && o.ssKitStyle && ST[o.ssKitStyle];
       if (!A || A === B || o.ssRole === 'bgdecor') return;
+      if (o.ssRole === 'photo' || o.ssRole === 'photo_sheet') { o.ssKitStyle = T.kit; return; }        // v131: a photo keeps its colours
+      if (o.ssRole === 'fade' && window.SS_PHOTO) { SS_PHOTO.recolorFade(o, T.bg); o.ssKitStyle = T.kit; return; }
       if (o.ssIcon) {                                    // the card's icon
         var ic = swap(A, o.ssIconColor, ['accent', 'accent2', 'accent3', 'ink']);
         if (ic) {
@@ -464,6 +472,21 @@
     else scope = 'all';
     return apply(id, scope, { ai: true, silent: true });
   }
+  /** v131: the theme id a slide's JSON carries */
+  function themeOfJson(js) {
+    var id = null;
+    try { (JSON.parse(js || '{}').objects || []).some(function (o) { var m = o && o.ssRole === 'bgdecor' && /^theme_(.+)$/.exec(String(o.ssKitItem || '')); if (m && THEMES[m[1]]) id = m[1]; return !!id; }); } catch (e) {}
+    return id;
+  }
+  /** v131: the AI wrote a slide again («3-slaydni qisqartir») — its theme art and fonts used to vanish. They come back. */
+  async function keepTheme(idx, oldJson) {
+    var id = themeOfJson(oldJson), s = slides[idx];
+    if (!id || !s || themeOfJson(s.json)) return false;
+    var bg = ''; try { bg = String(JSON.parse(s.json).background || ''); } catch (e) {}
+    var white = /^#?f{3}(f{3})?$/i.test(bg.replace('#', ''));
+    if (bg && !white && bg.toUpperCase() !== String(THEMES[id].bg).toUpperCase()) return false;       // another colour was asked for
+    return applyToSlideJson(idx, THEMES[id], true);
+  }
   /** a background photo came to a slide that already has a theme: the art gives its place to the veil */
   async function afterBackMedia(idx) {
     var id = null;
@@ -617,7 +640,7 @@
 
   window.SS_THEMES = {
     THEMES: THEMES, ORDER: ORDER, DECOR: DECOR,
-    apply: apply, applyToCanvas: applyToCanvas, applyToSlideJson: applyToSlideJson, aiSetTheme: aiSetTheme, afterBackMedia: afterBackMedia, currentThemeOf: currentThemeOf, themeKey: themeKey, current: currentThemeOf,
+    apply: apply, applyToCanvas: applyToCanvas, applyToSlideJson: applyToSlideJson, aiSetTheme: aiSetTheme, afterBackMedia: afterBackMedia, keepTheme: keepTheme, themeOfJson: themeOfJson, currentThemeOf: currentThemeOf, themeKey: themeKey, current: currentThemeOf,
     html: html, bind: bind, onClick: onClick, preview: preview
   };
 })();
