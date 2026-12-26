@@ -229,7 +229,13 @@
           }
           if (o.flipX) entry.flipX = true;
           if (o.flipY) entry.flipY = true;
-          if (o.ssKit) { entry.kit = o.ssKit; entry.kitRole = o.ssRole || 'part'; }
+          if (o.ssKit) {
+            entry.kit = o.ssKit; entry.kitRole = o.ssRole || 'part';
+            // v131: the block's name and style — before, the AI saw 20 loose texts and lines and rebuilt them by hand
+            if (o.ssRole) entry.ssRole = o.ssRole;
+            if (o.ssKitItem) entry.ssKitItem = o.ssKitItem;
+            if (o.ssKitStyle) entry.ssKitStyle = o.ssKitStyle;
+          }
           if (o.ssIcon) { entry.type = 'icon'; entry.kind = 'icon'; entry.icon = o.ssIcon; entry.fill = o.ssIconColor || null; delete entry.shape; }   // v104   // v67: dizayn to'plami (kartochka/ramka) qismi
           if (o.ssKitItem === 'crossword') {                     // v71: krossvord — AI uni element sifatida ko'radi
             if (o.cwData) {
@@ -278,6 +284,7 @@
         // v104: the slide's place in the story (cover / agenda / body / conclusion), title and layout — the AI plans with it
         try { if (window.SSDeck) Object.assign(slideEntry, SSDeck.describe(parsed.objects || [], idx, slides.length)); } catch (e) {}
         if (s.transition) slideEntry.transition = s.transition;
+        if (parsed.ssNotes) slideEntry.notes = String(parsed.ssNotes).slice(0, 600);
         try {
           const bi = parsed.backgroundImage;
           const bu = bi && (bi.src || bi.url);

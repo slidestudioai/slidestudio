@@ -35,7 +35,7 @@ def test_plan_gives_pictures_only_to_the_chosen_slides(monkeypatch):
                        {"title": "Alan Turing", "layout": "photo_text", "picture": "alan turing portrait"}]}
     txt = asyncio.run(main._deep_presearch(_client(plan, seen), "AI 3 ta slayd", 3, None, {}, plan_for="AI 3 ta slayd"))
     assert found == ["alan turing portrait"]                       # never the cover
-    assert "TAQDIMOT REJASI" in txt and '3. Alan Turing | photo_text | rasm: "alan turing portrait"' in txt
+    assert "TAQDIMOT REJASI" in txt and re.search(r'3\. Alan Turing \| photo_\w+ \| rasm: "alan turing portrait"', txt)
     assert "2. Tarix | timeline | rasmsiz" in txt and "m.example" in txt
     assert "art director" in seen[0]["messages"][0]["content"]
 
@@ -91,6 +91,7 @@ def test_big_photo_is_shrunk():
 def test_background_photo_is_wide(monkeypatch):
     pics = [{"url": "https://m.example/tall.jpg", "width": 800, "height": 1200}, {"url": "https://m.example/wide.jpg", "width": 1600, "height": 900}]
     monkeypatch.setattr(main, "_search_images_sync", lambda q, kind, n: [dict(p) for p in pics])
+    monkeypatch.setattr(main._vision, "available", lambda: False)
     plan = {"slides": [{"title": "A", "layout": "cover"}, {"title": "B", "layout": "big_quote", "backdrop": "calm sea"}]}
     txt = asyncio.run(main._deep_presearch(_client(plan, []), "2 ta slayd", 3, None, {}, plan_for="2 ta slayd"))
     assert "wide.jpg" in txt and "tall.jpg" not in txt

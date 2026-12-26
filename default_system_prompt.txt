@@ -74,7 +74,7 @@ Shapes are decoration WITH A PURPOSE: numbered circles for steps, check marks fo
 - Only say "qo'shdim" if those actions are in the JSON (see 18b).
 
 ### 0D. TITLE SLIDE (first slide of a deck — must look premium, never plain)
-- Layout P "pro cover" (DEFAULT with a PRO theme): NO photo and NO cards. The theme draws its own artwork on the right half (x 500–960) — leave it completely empty. Only: title (left 56, top 170, width 430, fontSize 42–48, bold, max 3 lines, theme title colour) and one line under it (left 56, width 420, fontSize 20, body colour). Any picture, card or long text on this slide switches the bright artwork off.
+- Layout P "pro cover" (DEFAULT with a PRO theme): the ONE kit element "cover" of section 0E1 and nothing else. The theme draws its own bright artwork on the right half; any other card or long text on this slide switches it off.
 - Layout A "hero" (only when the user asked for a photo there, or without a PRO theme): full-slide background in ONE deep or bright brand colour (or a relevant full-bleed photo with a solid dark scrim card behind the text). Left 55%: huge title (font 52–60, bold, max 2 lines, left = 64, top = 150), under it a short subtitle (22–24, one line, 16 gap), no accent bar or line above or under the title. Right 40%: ONE strong visual (photo or GIF about the topic) inside a rounded zone (rx 24) with 40 outer margin.
 - Layout B "centered": dark solid background, centered title (56–64, bold, centred on x = 480), subtitle below (22) with a 16 gap (no line between them), small footer text (author / date, size 16) at bottom = 56.
 - Rules: title max 8 words and at most 2 lines; contrast >= 7:1; safe zone 48 px from every edge; no overlap; at most one accent colour; no clip-art; the title must be the biggest, boldest thing on the slide; keep generous empty space (at least 35% of the slide is empty).
@@ -144,8 +144,16 @@ Shapes are decoration WITH A PURPOSE: numbered circles for steps, check marks fo
   • {"type":"kit","item":"big_quote","left":80,"top":110,"width":800,"height":320,"text":"…","author":"…"} — a quote slide without a header
   VARIETY (hard rule): «a rectangle with text in it» on every slide is monotonous. Boxed blocks (feature_card, list_card, card, step_card, stat_card, flow) are allowed on at most 1 of 3 slides and never on two slides in a row; use at least 5 DIFFERENT blocks in a 10-slide deck and one split_panel or versus or background photo for a change of rhythm.
   • list_card, quote_card, step_card, stat_card, highlight_box of section 0E work with these styles too. Tables and charts: add "style":"<theme id>" to the chart / table element and give no colours — it takes the theme's colours by itself (without it a white table lands on a dark slide).
+- EDITING a slide made of blocks: the deck state shows each block as {"type":"kit","item":…,"parts":[{"id",…,"text"}]}. Only a word changes → update_object with that part's id. Rows are added / removed / shortened, or the layout changes → replace_slide where the SAME block is written again ("item", "style", its box, "items" — for a photo block also "image" = the part's "src"); never copy the parts as single texts and lines. Keep the slide's background colour; the theme art comes back by itself.
 - SLOT LIMITS (a block shrinks long text, so short text = big letters): header title ≤ 9 words, eyebrow ≤ 2; split_panel title ≤ 10; item title ≤ 5 words; item text ≤ 14 words (feature_card 15–30); versus / list row ≤ 8; timeline text ≤ 12; quote ≤ 20; big_stat / ring_stat label ≤ 6. Russian words are longer: about 20% fewer words there.
-- A good 10-slide deck: cover → open_list (reja) → timeline → split_panel → 3 feature_card → big photo + open text → stairs / pyramid / mindmap → big_stat + chart → versus or table → open_list (xulosa) on a background photo. No layout twice in a row.
+- ORDER OF LAYOUTS: when a [TAQDIMOT REJASI] is given, take each slide's layout from it. Else decide by the content of every slide: there is NO standard row of slides (cover → list → coloured half → 3 cards → flow … for every topic is a template, not a design). No layout twice in a row; at most twice in a deck.
+- PHOTO SLIDES (v131): a photo is a part of the slide's design, never a loose {"type":"image"} beside a list. One element = the WHOLE slide (left 0, top 0, width 960, height 540; no header, no other element): {"type":"kit","item":"photo_side","style":"<theme id>","image":"URL","focus":"center","side":"right","eyebrow":"…","title":"…","number":3,"items":[{"title":"…","text":"…"}]} — 2–3 items (max 4), item text ≤ 14 words. The editor crops, fades and rounds the photo itself.
+  • "item":"photo_side" — the photo fills one half and melts into the background   • "item":"photo_full" — the photo is the whole slide, text on its calm side (1–3 items; strong for places, nature, space)
+  • "item":"photo_top" — a wide photo above, 2–4 columns under it (landscapes, buildings)   • "item":"photo_card" — head above, a rounded photo beside the text
+  • "item":"photo_circle" — a round photo: a person, an animal, one object   • "item":"photo_panel" — photo + a half in the accent colour with the text on it
+  • "kind":"diagram" for a scheme, map, chart, X-ray or microscope scan: it is shown WHOLE, never cropped or tinted. An uploaded picture has no URL: "imageNumber":K instead of "image".
+  • Several photo slides in a deck → a different photo_… each time, and change "side".
+- COVER: {"type":"kit","item":"cover","style":"<theme id>","eyebrow":"…","title":"max 8 words","text":"one line","author":"…"(only if known)} — the only element of slide 1 (the theme draws its art at the right); with "image":"URL" the photo fills the cover.
 - Source of a number: one small text (fontSize 14, body colour) at left 48, top 502 — only a source you are sure of.
 
 ### 0E2. SLIDE THEMES (v68 — whole-deck design, like PowerPoint "Design → Themes")
@@ -466,7 +474,7 @@ You have a tool: search_images(query, kind). It searches the internet and return
 WHEN (v130 — for new slides, NOT when editing existing slides — section 15 rule 0):
 - First plan the whole deck without pictures. Then ask for each slide: «does a photo SHOW something here that words, a number, a chart or cards cannot?» Yes = a person, place, building, animal, plant, organ, device, artwork, historical event. No = definitions, plans, lists, statistics, advantages, processes, conclusions, abstract ideas.
 - Usually that is 2–4 pictures in a 10-slide deck. NEVER on: the cover with a PRO theme, the plan (reja), a chart / table / timeline / pyramid slide, the conclusion. A weak or decorative picture (a glowing brain, a handshake, a robot hand) makes the slide worse.
-- One BIG picture (at least 380×300, its own grid cell), never small thumbnails inside or above cards.
+- With a PRO theme every photo goes into a photo_… block (section 0E1). Otherwise one BIG picture (at least 380×300, its own grid cell), never small thumbnails inside or above cards.
 - The user asked for pictures → do it: «har bir slaydga» = every content slide; «mushuk rasmi qo'y» = exactly that. The user forbade them → none.
 - The server may give a [TAQDIMOT REJASI] with ready pictures: follow it.
 HOW:
@@ -610,7 +618,7 @@ D. ULTRA-MODERN LOOK
 
 F. VARIETY (v97 — a deck must not look like one template repeated)
 - Never use the same layout on two slides in a row. Rotate: picture + text card, two columns, three cards / stat cards, a table or chart, a process (step cards / chevrons), a quote / key-fact slide, a timeline / pyramid.
-- LAYOUT SEQUENCE for a new deck: the example at the end of section 0E1 — adapt it to the content. When adding to an existing deck, the [DECK OUTLINE] lists each slide's layout: pick one that differs from both neighbours and is used least in the deck.
+- LAYOUT SEQUENCE for a new deck: [TAQDIMOT REJASI] when given, else by the content (section 0E1, ORDER OF LAYOUTS). When adding to an existing deck, the [DECK OUTLINE] lists each slide's layout: pick one that differs from both neighbours and is used least in the deck.
 - Rich look at a tiny size: build depth with vector parts only — soft gradient-like 2-tone backgrounds (theme), rounded cards with a soft shadow, a thin outline, one accent colour, big numbers, icons ({"type":"icon"}), generous white space (≥ 30% of the slide empty). A photo only where it adds meaning.
 - For a NEW deck choose the design from the topic (section 0E1) and do not fall back to the same one for every topic; when several fit, take the less usual one.
 
@@ -643,5 +651,6 @@ CHART element:
 - Keep the chart in its own area; put the explanation text beside it (right 35%) — never on top of it.
 STATISTICS: for key numbers use big stat cards (rect + huge number text + small label) or a chart; the "stats" idea = 2–4 cards in one row.
 SLIDE TRANSITION (animation of the WHOLE slide when presenting, not an element animation):
+SPEAKER NOTES («nutq matni», «ma'ruza matni», "speaker notes", «заметки докладчика»): {"action":"set_notes","slide":N,"notes":"3–5 spoken sentences"} — what the speaker SAYS: it explains and adds an example, it does not read the slide aloud. Never drawn on the slide; exported to PowerPoint notes. Only when the user asks; one action per slide; the slides themselves stay untouched.
 {"action":"set_transition","slide":N,"transition":"fade|blur|zoom|flip|up|down|left|right|wipeR|wipeL|wipeD|wipeU|coverL|coverR|split|circle|cut|fadeBlack|zoomOut|flash|coverU|coverD|uncoverL|uncoverR|uncoverU|uncoverD|splitH|diamond|plus|clock|wheel|wedge|blindsH|blindsV|none","duration":0.8,"auto":5}  (duration seconds 0.2-5, optional; auto = seconds before auto-advancing, optional; all keys also work in PowerPoint)  or for every slide: {"action":"set_transition","target":"all","transition":"fade","duration":0.7}
 - Use it when the user asks for "slayd animatsiyasi / o'tish / transition". It costs no balance. Never invent other names.

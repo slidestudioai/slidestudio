@@ -389,6 +389,7 @@
       ['table_chart', T('Jadval'), function () { try { ssInsertTable(); } catch (er) {} }],
       ['bar_chart', T('Grafik'), function () { try { ssInsertChart(); } catch (er) {} }],
       ['transition_slide', T("O'tish"), function (e) { try { ssToggleTrPanel(e); } catch (er) {} }],
+      ['speaker_notes', T('Nutq matni'), function (e) { try { SSNotes.toggle(e); } catch (er) {} }],
       ['wallpaper', T('Fon rasmi'), function () { try { triggerBackgroundImageUpload(); } catch (er) {} }]
     ];
     var ref = after ? after.nextSibling : null;

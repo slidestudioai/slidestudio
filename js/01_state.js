@@ -253,7 +253,7 @@ try { if (typeof fabric !== 'undefined' && fabric.Object) fabric.Object.NUM_FRAC
     let currentSat = 100;
     let currentVal = 100;
     let globalObjectIdCounter = 0;
-    const SERIALIZE_PROPS = ['id', 'imageNumber', 'imageHash', '_oid', 'src', 'crossOrigin', 'isGif', 'gifUrl', 'isFallback', 'isVideo', 'videoUrl', 'videoLoop', 'videoMuted', 'videoAutoplay', 'ssKind', 'ssSpec',
+    const SERIALIZE_PROPS = ['ssNotes', 'id', 'imageNumber', 'imageHash', '_oid', 'src', 'crossOrigin', 'isGif', 'gifUrl', 'isFallback', 'isVideo', 'videoUrl', 'videoLoop', 'videoMuted', 'videoAutoplay', 'ssKind', 'ssSpec',
       'ssSrcUrl', 'ssMediaSlot', 'ssSlotId', 'ssSlotEl'];   // lazy media (53_lazy_media.js): original URL + pending slot
     function nextObjectId() { globalObjectIdCounter += 1; return globalObjectIdCounter; }
     function ensureObjectId(obj) {

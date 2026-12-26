@@ -1104,3 +1104,19 @@ revoke all on function public.ai_turn_lock(text, text, int) from public, anon, a
 revoke all on function public.ai_turn_unlock(text, text) from public, anon, authenticated;
 grant execute on function public.ai_turn_lock(text, text, int) to service_role;
 grant execute on function public.ai_turn_unlock(text, text) to service_role;
+
+-- ============================================================================
+-- v131: topilgan rasmlar keshi (faqat havola va nom, 7 kun). Jadval bo'lmasa ham sayt ishlaydi (faqat xotira).
+-- filter_version — filtr qoidasi o'zgarganda eski natijalar o'qilmaydi. Kim qidirgani YOZILMAYDI.
+-- ============================================================================
+create table if not exists public.image_search_cache (
+  query_hash     text primary key,
+  filter_version int not null default 1,
+  kind           text not null default 'photo',
+  results        jsonb not null default '[]'::jsonb,
+  expires_at     timestamptz not null,
+  created_at     timestamptz not null default now()
+);
+create index if not exists image_search_cache_expires_idx on public.image_search_cache (expires_at);
+alter table public.image_search_cache enable row level security;
+revoke all on table public.image_search_cache from anon, authenticated;
