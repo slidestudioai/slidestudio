@@ -543,6 +543,7 @@
     '#ssKitMenu .kscope{display:flex;align-items:center;gap:6px;padding:10px 12px 0;flex-wrap:wrap;font-size:12px;color:#4b5563}',
     '#ssKitMenu .kscope button{border:1px solid #d1d5db;background:#fff;border-radius:999px;padding:5px 11px;cursor:pointer;font:12px inherit;font-family:inherit;color:#374151}',
     '#ssKitMenu .kscope button.on{background:#111827;color:#fff;border-color:#111827}',
+    '#ssKitMenu .kmorph{display:flex;flex-wrap:wrap;gap:8px;padding:8px 12px 4px}#ssKitMenu .kmorph button{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:6px 12px;border:1px solid #d1d5db;border-radius:20px;background:#fff;color:#111827;font-size:13px;cursor:pointer}#ssKitMenu .kmorph button:hover{border-color:#4f46e5;background:#eef2ff}#ssKitMenu .kmorph .material-symbols-outlined{font-size:18px;color:#4f46e5}',
     '#ssKitMenu .kcap.kpro{font-weight:700;color:#111827;font-size:12px;padding-top:10px}',
     '#ssKitMenu .kgrid.kthemes{grid-template-columns:repeat(3,1fr)}',
     '#ssKitMenu .kit.cur{border-color:#6366f1;box-shadow:0 0 0 2px #c7d2fe}',

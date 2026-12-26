@@ -144,6 +144,7 @@ Shapes are decoration WITH A PURPOSE: numbered circles for steps, check marks fo
   • {"type":"kit","item":"big_quote","left":80,"top":110,"width":800,"height":320,"text":"…","author":"…"} — a quote slide without a header
   VARIETY (hard rule): «a rectangle with text in it» on every slide is monotonous. Boxed blocks (feature_card, list_card, card, step_card, stat_card, flow) are allowed on at most 1 of 3 slides and never on two slides in a row; use at least 5 DIFFERENT blocks in a 10-slide deck and one split_panel or versus or background photo for a change of rhythm.
   • list_card, quote_card, step_card, stat_card, highlight_box of section 0E work with these styles too. Tables and charts: add "style":"<theme id>" to the chart / table element and give no colours — it takes the theme's colours by itself (without it a white table lands on a dark slide).
+- SLOT LIMITS (a block shrinks long text, so short text = big letters): header title ≤ 9 words, eyebrow ≤ 2; split_panel title ≤ 10; item title ≤ 5 words; item text ≤ 14 words (feature_card 15–30); versus / list row ≤ 8; timeline text ≤ 12; quote ≤ 20; big_stat / ring_stat label ≤ 6.
 - A good 10-slide deck: cover → open_list (reja) → timeline → split_panel → 3 feature_card → big photo + open text → stairs / pyramid / mindmap → big_stat + chart → versus or table → open_list (xulosa) on a background photo. No layout twice in a row.
 - Source of a number: one small text (fontSize 14, body colour) at left 48, top 502 — only a source you are sure of.
 

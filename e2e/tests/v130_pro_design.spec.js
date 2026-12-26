@@ -129,3 +129,18 @@ test('PowerPoint file: the art, the cards and the links are native shapes', asyn
   expect((xml.match(/<p:pic>/g) || []).length).toBe(0);
   expect(xml).toContain('Georgia');
 });
+
+test('one tap: the AI gets a request for the open slide only and the typed draft stays', async ({ page }) => {
+  await openEditor(page);
+  await page.evaluate(() => { document.getElementById('aiSidebarInput').value = 'mening matnim'; window.sent = []; window.__o = window.sendSidebarAiPrompt;
+    window.sendSidebarAiPrompt = async () => { const i = document.getElementById('aiSidebarInput'); window.sent.push(i.value); i.value = ''; }; });
+  await page.evaluate(() => SS_KIT.openMenu());
+  await page.locator('#ssKitMenu [data-tab="slides"]').click();
+  await expect(page.locator('#ssKitMenu [data-morph]')).toHaveCount(5);
+  await page.locator('#ssKitMenu [data-morph="table"]').click();
+  const r = await page.evaluate(() => ({ sent: window.sent, draft: document.getElementById('aiSidebarInput').value, open: document.getElementById('aiSidebar').classList.contains('open') }));
+  expect(r.sent.length).toBe(1);
+  expect(r.sent[0]).toMatch(/^1-slaydning .*jadval/);
+  expect(r.draft).toBe('mening matnim');
+  expect(r.open).toBe(true);
+});

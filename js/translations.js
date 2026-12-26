@@ -180,6 +180,13 @@ window.SS_I18N = {
 
     /* ---------- v68: Dizayn menyusi (mavzular) ---------- */
     "Mavzular": ["Темы", "Themes"],
+    "Rasm qo'sh": ["Добавить фото", "Add a picture"],
+    "Qisqartir": ["Сократить", "Shorten"],
+    "Sxemaga aylantir": ["Превратить в схему", "Turn into a diagram"],
+    "Jadvalga aylantir": ["Превратить в таблицу", "Turn into a table"],
+    "Kartochkalarga bo'l": ["Разбить на карточки", "Split into cards"],
+    "Tayyor slaydlar": ["Готовые слайды", "Ready slides"],
+    "Shu slaydni o'zgartirish (AI)": ["Изменить этот слайд (ИИ)", "Change this slide (AI)"],
     "Mavzuga kirish": ["Введение в тему", "Introduction"],
     "Tarixi va rivojlanishi": ["История и развитие", "History and development"],
     "Asosiy turlari": ["Основные виды", "Main types"],

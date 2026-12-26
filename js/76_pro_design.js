@@ -576,8 +576,28 @@
     try { sc.dispose(); } catch (e) {}
     return (pcache[key] = u);
   }
+  // one tap = the AI rebuilds ONLY the open slide (cheap and safe: the other slides are not touched)
+  var MORPH = [
+    ['cards', 'Kartochkalarga bo\'l', 'dashboard', "{n}-slaydning matnini kartochkalarga bo'lib qayta joylashtir (feature_card yoki open_columns). Ma'no va faktlar o'zgarmasin, yangi rasm qo'shma. Faqat shu slaydni o'zgartir."],
+    ['table', 'Jadvalga aylantir', 'table', "{n}-slaydning ma'lumotini jadvalga aylantir. Ma'no va faktlar o'zgarmasin, yangi rasm qo'shma. Faqat shu slaydni o'zgartir."],
+    ['flow', 'Sxemaga aylantir', 'account_tree', "{n}-slaydning matnini sxemaga aylantir (flow, mindmap yoki timeline — mazmuniga mosini tanla). Yangi rasm qo'shma. Faqat shu slaydni o'zgartir."],
+    ['short', 'Qisqartir', 'compress', "{n}-slaydning matnini ikki barobar qisqartir, asosiy fikr va raqamlar qolsin, dizayn o'zgarmasin. Faqat shu slaydni o'zgartir."],
+    ['photo', 'Rasm qo\'sh', 'add_photo_alternate', "{n}-slaydga mavzusiga aniq mos bitta katta yangi rasm qo'sh va matnni uning yoniga joylashtir. Faqat shu slaydni o'zgartir."]
+  ];
+  async function morph(id) {
+    var m = MORPH.filter(function (x) { return x[0] === id; })[0], inp = document.getElementById('aiSidebarInput');
+    if (!m || !inp || typeof sendSidebarAiPrompt !== 'function') return false;
+    if (typeof isAiStreaming !== 'undefined' && isAiStreaming) { try { showToast("AI hali javob bermoqda. Tugaguncha kuting yoki To'xtatishni bosing.", 'error'); } catch (e) {} return false; }
+    var draft = inp.value;                               // what the user was typing is kept
+    toggleAISidebar(true);
+    inp.value = m[3].replace('{n}', activeIndex + 1);
+    try { await sendSidebarAiPrompt(); } finally { if (draft && !inp.value) inp.value = draft; else if (inp.value === m[3].replace('{n}', activeIndex + 1)) inp.value = draft; }
+    return true;
+  }
   function html() {
-    return '<div class="kgrid kthemes">' + LAYOUTS.map(function (l) {
+    return '<div class="kcap kpro">Shu slaydni o\'zgartirish (AI)</div><div class="kmorph">' + MORPH.map(function (m) {
+      return '<button type="button" data-morph="' + m[0] + '"><span class="material-symbols-outlined" aria-hidden="true">' + m[2] + '</span><span>' + m[1] + '</span></button>';
+    }).join('') + '</div><div class="kcap kpro">Tayyor slaydlar</div><div class="kgrid kthemes">' + LAYOUTS.map(function (l) {
       return '<button type="button" class="kit" data-layout="' + l[0] + '" title="' + l[1].replace(/"/g, '&quot;') + '"><img alt="" data-lay="' + l[0] + '"><span>' + l[1] + '</span></button>';
     }).join('') + '</div>';
   }
@@ -585,5 +605,5 @@
     var T = deckTheme(), im = m.querySelectorAll('img[data-lay]');
     for (var i = 0; i < im.length; i++) { if (!im[i].isConnected) return; var u = await preview(im[i].getAttribute('data-lay'), T); if (u) im[i].src = u; }
   }
-  window.SS_PRO = { ids: ids, ART: ART, LAYOUTS: LAYOUTS, html: html, bind: bind, insertSlide: insertSlide, layoutParts: layoutParts };
+  window.SS_PRO = { ids: ids, ART: ART, LAYOUTS: LAYOUTS, morph: morph, html: html, bind: bind, insertSlide: insertSlide, layoutParts: layoutParts };
 })();

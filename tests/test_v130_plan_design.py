@@ -86,3 +86,22 @@ def test_big_photo_is_shrunk():
     out = image_shrink.shrink(buf.getvalue(), "image/jpeg")
     data = out[0] if isinstance(out, tuple) else out
     assert max(Image.open(io.BytesIO(data)).size) <= image_shrink.MAX_SIDE
+
+
+def test_background_photo_is_wide(monkeypatch):
+    pics = [{"url": "https://m.example/tall.jpg", "width": 800, "height": 1200}, {"url": "https://m.example/wide.jpg", "width": 1600, "height": 900}]
+    monkeypatch.setattr(main, "_search_images_sync", lambda q, kind, n: [dict(p) for p in pics])
+    plan = {"slides": [{"title": "A", "layout": "cover"}, {"title": "B", "layout": "big_quote", "backdrop": "calm sea"}]}
+    txt = asyncio.run(main._deep_presearch(_client(plan, []), "2 ta slayd", 3, None, {}, plan_for="2 ta slayd"))
+    assert "wide.jpg" in txt and "tall.jpg" not in txt
+    assert main._wide_only(pics[:1]) == pics[:1]
+
+
+def test_one_tap_changes_search_pictures_only_when_asked():
+    js = (ROOT / "js/76_pro_design.js").read_text(encoding="utf-8")
+    prompts = dict(re.findall(r"^    \['(\w+)', '.*?', '\w+', \"(\{n\}-slayd.*?)\"\]", js, re.M))
+    assert set(prompts) == {"cards", "table", "flow", "short", "photo"}
+    for k, p in prompts.items():
+        p = p.replace("{n}", "3")
+        assert not main._new_deck_topic(p, {"total_slides": 5, "presentation": [{"slide": 1, "objects": [{"text": "A"}]}]}), k
+        assert main._turn_may_search(p) == (k == "photo"), k

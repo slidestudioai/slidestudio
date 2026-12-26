@@ -695,7 +695,7 @@
     }
     if (tab === 'slides') {
       m.innerHTML = h + SS_PRO.html() + '</div>';
-      m.onclick = function (e) { var b = common(e); if (b && b.dataset.layout) { close(); SS_PRO.insertSlide(b.dataset.layout); } };
+      m.onclick = function (e) { var b = common(e); if (b && b.dataset.layout) { close(); SS_PRO.insertSlide(b.dataset.layout); } else if (b && b.dataset.morph) { close(); SS_PRO.morph(b.dataset.morph); } };
       SS_PRO.bind(m);
       try { if (window.SSI18n && SSI18n.apply) SSI18n.apply(m); } catch (e) {}
       return;

@@ -237,7 +237,7 @@ _PROMISED_EDIT_RE = _re.compile(
     r"|\b(?:i\s*(?:will|'ll)|let me|i(?:'ve| have))\s+(?:now\s+)?(?:fix|change|update|move|make|add|place|rebuild|redo|apply)"
     r"|(?:исправлю|исправил|сделаю|сделал|переделаю|поменяю|изменю|изменил|добавлю|размещу)", _re.I)
 from backend.services.prompt_builder import _NO_TOOLS_NOTE  # noqa: E402  (Audit M5: moved)
-_NO_IMG_RE = _re.compile(r"rasmsiz|rasm\s*(?:kerak\s*emas|qo'?yma|siz)|without\s+images?|no\s+images?|без\s+(?:картин|изображ|фото)", _re.I)
+_NO_IMG_RE = _re.compile(r"rasmsiz|rasm\s*(?:kerak\s*emas|qo'?yma|qo'?shma(?:ng|y)?\b|siz)|without\s+images?|no\s+images?|без\s+(?:картин|изображ|фото)", _re.I)
 _IMG_CTX_RE = _re.compile(r"slayd|slide|taqdimot|rasm|image|photo|foto|fon\b|banner|презент|слайд|изображ|картин", _re.I)
 _IMG_INTENT_RE = _re.compile(r"rasm|surat|image|photo|picture|foto|fon\b|banner|illyustr|gif|video|изображ|картин|фото|"
                              r"(?:yarat|tuz|qil|qo'?sh|ochib\s*ber|tayyorla|generate|create|make|build|добав|созда)\w*\s+.{0,40}?(?:slayd|slide|taqdimot|prezentats|презент|слайд)|"
@@ -475,6 +475,19 @@ def _deck_plan_block(plan: Any, quota: int = 30) -> tuple:
             "san'ati bilan (section 0E1). PART A foydalanuvchi YOZGAN TILDA bo'lsin.\n" + "\n".join(rows)), qs
 
 
+def _wide_only(found: Any) -> Any:
+    """Landscape pictures only (an unknown size stays); nothing wide -> the list as it was."""
+    if not isinstance(found, list):
+        return found
+    def ok(x):
+        try:
+            w, h = float(x.get("width") or 0), float(x.get("height") or 0)
+        except (AttributeError, TypeError, ValueError):
+            return True
+        return not (w and h) or w >= h * 1.2
+    return [x for x in found if ok(x)] or found
+
+
 async def _deep_presearch(client: Any, context: str, max_q: int = 3, websocket: Any = None, stats: Optional[dict] = None,
                           kind: str = "photo", show: int = 4, uid: Any = "", plan_for: Optional[str] = None) -> str:
     """Chuqur AI (deepseek-reasoner) tool chaqira olmaydi — shuning uchun rasmlarni OLDINDAN topib, tayyor URL ro'yxatini beramiz.
@@ -521,6 +534,8 @@ async def _deep_presearch(client: Any, context: str, max_q: int = 3, websocket: 
         except Exception as e:
             print(f"[DEEP-IMG] ko'rib bo'lmadi: {type(e).__name__}")
         res = [_seen_first(f) if isinstance(f, list) else f for f in res]
+        # a photo behind a whole slide must be a wide one (a tall portrait would be stretched / cut)
+        res = [_wide_only(f) if f'(set_background_url): "{q}"' in plan_block else f for q, f in zip(qs, res)]
     blocks = []
     for q, f in zip(qs, res):
         if isinstance(f, list):
