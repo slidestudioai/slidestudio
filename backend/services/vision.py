@@ -43,6 +43,7 @@ VISION_MAX_SIDE = _env_int("VISION_MAX_SIDE", 1536, 256, 2048)       # px, longe
 VISION_MAX_BYTES = _env_int("VISION_MAX_BYTES", 10 * 1024 * 1024, 100_000)   # one picture before shrinking
 from backend.monitoring import VISION_IMAGES_PER_UNIT  # noqa: E402  N new pictures = 1 «search» price
 VISION_TIMEOUT = float(_env_int("VISION_TIMEOUT", 60, 5, 300))
+VISION_RETRY_WAIT = 1.0
 VISION_NOTE_MAX = 1200             # chars of one note (a sheet of 9 slides: one short sentence per slide)
 VISION_ANSWER_MAX = 3000           # chars of the focused answer (OCR of a page fits)
 _CACHE_MAX = 4000
@@ -110,7 +111,7 @@ def cache_put(h: str, note: str) -> None:
 LOOK_RE = re.compile(
     r"(ko['‘’ʻ`]?r(ib|ing|gin|di|yap|chi|mi|asan|dingmi)?\b|\bkr\b|\bqra\b|tkshr|\bqara(ng|gin|sang)?\b|tekshir|o['‘’ʻ`]?qi(b|ng|gin)?\b|tasvirla|"
     r"solishtir|taqqosla|skrinshot|screenshot|rasm(da|dagi|ni)?\s+nima|nima\s+(bor|yozilgan|tasvirlangan)|mos\s+(kel|em)|"
-    r"chiroyli(mi)?|yoqdimi|xato(si|lar)?\b|tushuntir|izohla|tarjima|"
+    r"chiroyli(mi)?|yoqdimi|\bzo['‘’ʻ`]?r\s?mi\b|chiq(di|ibdi|qan)\s?mi\b|qanday\s+chiq|xato(si|lar)?\b|tushuntir|izohla|tarjima|"
     r"\b(look|see|check|review|read|describe|compare|fits?|match(es)?|explain|translate|what)\b|"
     r"посмотр|провер|прочит|опиши|сравни|подход|что\s+(на|в|тут|здесь)|объясн|переведи)", re.I)
 
@@ -384,6 +385,17 @@ def _reply_text(r: Any) -> Tuple[str, str]:
 
 async def analyze(client, items: List[Item], question: str, *, user_id: str = "", force: bool = False,
                   lang_hint: str = "") -> Tuple[str, int, str]:
+    """v134: one short failure of the picture model (an error, an empty reply) is tried once more; a timeout is not
+    (the user has already waited a minute), nor is a model that is switched off."""
+    r = await _analyze_once(client, items, question, user_id=user_id, force=force, lang_hint=lang_hint)
+    if r[2] in ("error", "empty") and available():
+        await asyncio.sleep(VISION_RETRY_WAIT)
+        r = await _analyze_once(client, items, question, user_id=user_id, force=force, lang_hint=lang_hint)
+    return r
+
+
+async def _analyze_once(client, items: List[Item], question: str, *, user_id: str = "", force: bool = False,
+                        lang_hint: str = "") -> Tuple[str, int, str]:
     """Fills item.note for every item (one model call for all NEW pictures).
     Returns (answer, new_images_analysed, error). Cached pictures cost nothing; `force` re-looks at them too
     (only when there is a question that needs fresh eyes on them — the result is cached again)."""

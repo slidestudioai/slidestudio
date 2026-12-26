@@ -1,5 +1,6 @@
 """v61: system prompt — til qoidasi eng boshida, bo'lim raqamlari takrorlanmaydi, ziddiyatli qoidalar yo'q."""
 import re
+from pathlib import Path
 
 import main
 
@@ -10,9 +11,12 @@ def _prompt() -> str:
 
 def test_language_rule_is_first():
     p = _prompt()
-    assert p.find("RULE #1 — REPLY LANGUAGE") < 1500
-    assert "NEVER answer in Uzbek unless the user wrote in Uzbek" in p
-    assert '"hello"' in p and '"привет"' in p
+    assert p.find("RULE #1 — LANGUAGE") < 1500
+    # v134: one short rule; every turn also carries its own language note (prompt_builder)
+    assert "Reply in the language of the user's latest message (if unclear, match the previous turn)." in p
+    assert "NEVER answer in Uzbek" not in p
+    src = (Path(main.__file__).parent / "backend/services/prompt_builder.py").read_text(encoding="utf-8")
+    assert src.count("[LANGUAGE RULE] Reply in the language of the user's latest message") == 1 and "NEVER answer in Uzbek" not in src
 
 
 def test_section_numbers_unique():

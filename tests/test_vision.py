@@ -221,6 +221,8 @@ def test_typo_look_request_gets_the_eyes(eyes, client):
     names = [t["function"]["name"] for c in eyes["calls"] for t in (c.get("tools") or [])]
     assert "view_images" in names
     assert vz.wants_eyes("hmma vrqni kr")
+    for t in ("slaydlar zormi?", "zo'rmi?", "chiqdimi", "qanday chiqibdi"):
+        assert vz.wants_eyes(t), t
 
 
 def test_tool_accepts_slide_ranges_and_sheets_are_explained():
@@ -258,3 +260,22 @@ def test_thinking_vision_model_answer_is_read(eyes, client, monkeypatch):
     ans, n, err = asyncio.run(vz.analyze(None, [it], "ko'r"))
     assert err == "" and n == 1 and it.note == "green slide"
     assert calls[1] > calls[0]
+
+
+@pytest.mark.parametrize("fails,ok", [(1, True), (2, False)])
+def test_one_short_failure_of_the_picture_model_is_tried_again(monkeypatch, fails, ok):
+    # v134: the user saw «rasm modeli javob bermadi» after one failed call
+    import asyncio
+    calls = []
+
+    class _C:
+        async def create(self, **kw):
+            calls.append(1)
+            if len(calls) <= fails:
+                raise RuntimeError("Error code: 503 - overloaded")
+            return NS(choices=[NS(finish_reason="stop", message=NS(content="I1 :: a heart"))])
+    monkeypatch.setattr(vz, "VISION_RETRY_WAIT", 0)
+    monkeypatch.setattr(vz, "_client_for", lambda c: NS(chat=NS(completions=_C())))
+    it = vz.Item("img:1", "Picture #1", b"retry-%d" % fails)
+    _ans, n, err = asyncio.run(vz.analyze(None, [it], "ko'r"))
+    assert len(calls) == 2 and (err == "") is ok and n == (1 if ok else 0)

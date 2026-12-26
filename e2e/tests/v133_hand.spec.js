@@ -8,13 +8,13 @@ async function build(page) {
   await page.evaluate(async (picCode) => {
     const src = eval(picCode), K = (item, d) => Object.assign({ type: 'kit', item, left: 0, top: 0, width: 960, height: 540 }, d);
     const S = [
-      [K('simple_cover', { title: 'Inson yuragi va qon aylanish tizimi', text: 'Tibbiyot talabalari uchun', author: 'Bajardi: Talaba' })],
-      [K('simple_blocks', { title: 'Yurakning 4 kamerasi', items: [{ title: "O'ng bo'lmacha", text: "Tanadan kelgan venoz qonni yuqori va pastki kovak venalar orqali qabul qiladi. Devori yupqa bo'ladi." }, { title: "O'ng qorincha", text: "Venoz qonni o'pka arteriyasi orqali o'pkaga haydaydi. Kichik qon aylanish doirasi shu yerdan boshlanadi." }, { title: "Chap bo'lmacha", text: "O'pkadan kelgan arterial qonni o'pka venalari orqali qabul qiladi. Kichik doira shu yerda tugaydi." }, { title: 'Chap qorincha', text: "Arterial qonni aorta orqali butun tanaga haydaydi. Uning devori eng qalin, chunki bosim yuqori." }] })],
-      [K('simple_blocks', { title: 'Ikki qon aylanish doirasi', items: [{ title: 'Kichik doira', text: "O'ng qorinchadan boshlanadi va chap bo'lmachada tugaydi. Qon o'pkada karbonat angidridni beradi va kislorod bilan to'yinadi. Bu doirada arteriyada venoz qon, venada esa arterial qon oqadi." }, { title: 'Katta doira', text: "Chap qorinchadan boshlanadi va o'ng bo'lmachada tugaydi. Qon aorta orqali barcha a'zolarga boradi, kislorod va oziq moddalarni to'qimalarga beradi. Keyin kovak venalar orqali yurakka qaytadi." }] })],
-      [K('simple_text', { title: 'Yurak kameralari', items: ["Yurak ikki bo'lmacha va ikki qorinchadan iborat, ular orasida to'siq bor.", "O'ng bo'lmacha tanadan kelgan venoz qonni qabul qiladi.", "O'ng qorincha venoz qonni o'pkaga haydaydi.", "Chap bo'lmacha o'pkadan kelgan arterial qonni qabul qiladi.", "Chap qorincha arterial qonni aorta orqali butun tanaga haydaydi, shuning uchun uning devori eng qalin."] })],
-      [K('simple_photo', { title: 'Yurak anatomiyasi', items: ["Yurak ko'krak qafasida, ikki o'pka orasida joylashgan.", "Devori uch qavatdan iborat: endokard, miokard va epikard.", "Yurak perikard xaltasi ichida turadi."], image: src, kind: 'diagram' })],
-      [K('simple_text', { title: 'Tomirlarning farqi' }), { type: 'table', left: 48, top: 130, width: 864, height: 300, rows: [['Belgisi', 'Arteriya', 'Vena', 'Kapillyar'], ['Devori', 'Qalin', 'Yupqa', 'Bir qavat hujayra'], ['Bosimi', 'Yuqori', 'Eng past', "O'rtacha"]], header: true, stripe: false, fontSize: 24, headerFill: '#E7E6E6', headerColor: '#111111', bodyColor: '#111111' }],
-      [K('simple_text', { title: "Juda uzun sarlavha: yurak siklining barcha bosqichlari va ularning davomiyligi haqida batafsil ma'lumot", numbered: true, items: Array(8).fill("Bo'lmachalar qisqaradi va qon ochiq klapanlar orqali qorinchalarga o'tadi, bu taxminan 0,1 soniya davom etadi.") })],
+      [K('hand_cover', { title: 'Inson yuragi va qon aylanish tizimi', text: 'Tibbiyot talabalari uchun', author: 'Bajardi: Talaba' })],
+      [K('hand_blocks', { title: 'Yurakning 4 kamerasi', items: [{ title: "O'ng bo'lmacha", text: "Tanadan kelgan venoz qonni yuqori va pastki kovak venalar orqali qabul qiladi. Devori yupqa bo'ladi." }, { title: "O'ng qorincha", text: "Venoz qonni o'pka arteriyasi orqali o'pkaga haydaydi. Kichik qon aylanish doirasi shu yerdan boshlanadi." }, { title: "Chap bo'lmacha", text: "O'pkadan kelgan arterial qonni o'pka venalari orqali qabul qiladi. Kichik doira shu yerda tugaydi." }, { title: 'Chap qorincha', text: "Arterial qonni aorta orqali butun tanaga haydaydi. Uning devori eng qalin, chunki bosim yuqori." }] })],
+      [K('hand_blocks', { title: 'Ikki qon aylanish doirasi', items: [{ title: 'Kichik doira', text: "O'ng qorinchadan boshlanadi va chap bo'lmachada tugaydi. Qon o'pkada karbonat angidridni beradi va kislorod bilan to'yinadi. Bu doirada arteriyada venoz qon, venada esa arterial qon oqadi." }, { title: 'Katta doira', text: "Chap qorinchadan boshlanadi va o'ng bo'lmachada tugaydi. Qon aorta orqali barcha a'zolarga boradi, kislorod va oziq moddalarni to'qimalarga beradi. Keyin kovak venalar orqali yurakka qaytadi." }] })],
+      [K('hand_text', { title: 'Yurak kameralari', items: ["Yurak ikki bo'lmacha va ikki qorinchadan iborat, ular orasida to'siq bor.", "O'ng bo'lmacha tanadan kelgan venoz qonni qabul qiladi.", "O'ng qorincha venoz qonni o'pkaga haydaydi.", "Chap bo'lmacha o'pkadan kelgan arterial qonni qabul qiladi.", "Chap qorincha arterial qonni aorta orqali butun tanaga haydaydi, shuning uchun uning devori eng qalin."] })],
+      [K('hand_photo', { title: 'Yurak anatomiyasi', items: ["Yurak ko'krak qafasida, ikki o'pka orasida joylashgan.", "Devori uch qavatdan iborat: endokard, miokard va epikard.", "Yurak perikard xaltasi ichida turadi."], image: src, kind: 'diagram' })],
+      [K('hand_text', { title: 'Tomirlarning farqi' }), { type: 'table', left: 48, top: 130, width: 864, height: 300, rows: [['Belgisi', 'Arteriya', 'Vena', 'Kapillyar'], ['Devori', 'Qalin', 'Yupqa', 'Bir qavat hujayra'], ['Bosimi', 'Yuqori', 'Eng past', "O'rtacha"]], header: true, stripe: false, fontSize: 24, headerFill: '#E7E6E6', headerColor: '#111111', bodyColor: '#111111' }],
+      [K('hand_text', { title: "Juda uzun sarlavha: yurak siklining barcha bosqichlari va ularning davomiyligi haqida batafsil ma'lumot", numbered: true, items: Array(8).fill("Bo'lmachalar qisqaradi va qon ochiq klapanlar orqali qorinchalarga o'tadi, bu taxminan 0,1 soniya davom etadi.") })],
     ];
     await executeAiCommands([{ action: 'replace_slide', slide: 1, background: '#FFFFFF', elements: S[0] }]);
     for (let i = 1; i < S.length; i++) await executeAiCommands([{ action: 'insert_slide', after: i, background: '#FFFFFF', elements: S[i] }]);
@@ -53,6 +53,41 @@ test('simple slides are plain, readable and stay inside the page', async ({ page
   expect(body.r).toBeLessThanOrEqual(pic.l + 1);
   expect(r[6].objs[1].y).toBeGreaterThanOrEqual(r[6].objs[0].b);      // a long title pushes the text down
   expect(errors).toEqual([]);
+});
+
+test('the first names of the hand-made items (decks of v133) still work', async ({ page }) => {
+  await openEditor(page);
+  const n = await page.evaluate(() => ['cover', 'text', 'blocks', 'photo'].map((k) => {
+    const f = (item) => JSON.stringify(ssFixCardLayout([{ type: 'kit', item, left: 0, top: 0, width: 960, height: 540, title: 'Mavzu', items: ['Bir', 'Ikki'] }]).map((o) => [o.text, o.left, o.top, o.fontSize]));
+    return f('simple_' + k) === f('hand_' + k) && f('hand_' + k).includes('Mavzu');
+  }));
+  expect(n).toEqual([true, true, true, true]);
+});
+
+test('the user picks a dark design for hand-made slides: every text can be read, also in a deck saved with black letters', async ({ page }) => {
+  test.setTimeout(120000);
+  await openEditor(page);
+  await build(page);
+  const run = (id, black) => page.evaluate(async ([id, black]) => {
+    if (black) {                                        // a deck saved before the fix: dark page, black letters
+      slides.forEach((s) => { const j = JSON.parse(s.json); j.objects.forEach((o) => { if (/text/i.test(o.type) && o.ssKit) o.fill = '#111111'; }); s.json = JSON.stringify(j); });
+      await loadSlideCanvasAsync(activeIndex);
+    }
+    await SS_THEMES.apply(id, 'all');
+    return slides.map((s) => JSON.parse(s.json).objects.filter((o) => /text/i.test(o.type) && /^hand_/.test(o.ssKitItem || '')).map((o) => o.ssRole + ' ' + o.fill));
+  }, [id, black]);
+  for (const black of [false, true]) {
+    const r = await run('city', black);
+    expect(r.length).toBe(7);
+    for (const x of r) { expect(x.length).toBeGreaterThan(0); for (const t of x) expect(['title #FFFFFF', 'body #BAC4D4']).toContain(t); }
+  }
+  if (process.env.SHOW) for (let i = 0; i < 7; i++) {
+    await page.evaluate(async (i) => { switchSlide(i); await new Promise((k) => setTimeout(k, 900)); }, i);
+    const png = await page.evaluate(() => canvas.toDataURL({ format: 'png', multiplier: 1 / canvas.getZoom() }));
+    require('fs').writeFileSync(process.env.SHOW + '/dark' + i + '.png', Buffer.from(png.split(',')[1], 'base64'));
+  }
+  const w = await run('clean', false);
+  for (const t of w.flat()) expect(['title #1F1F1F', 'body #444746']).toContain(t);
 });
 
 test('a dark photo on a light theme has a clean edge, no grey fog; a dark theme keeps the soft edge', async ({ page }) => {

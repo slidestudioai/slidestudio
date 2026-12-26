@@ -93,26 +93,35 @@ LAYOUTS = ("hero", "split_image", "full_image", "two_columns", "cards_3", "cards
            "table", "chart", "process", "text_list")
 
 
-# v133: «sodda bo'lsin», «qo'lda yasalgandek», «без дизайна», «plain slides». Only words about the LOOK of the slides: «oddiy kasrlar»,
-# «sodda gaplar», «простые числа», «sodda qilib tushuntir» are topics / explanations, not a design.
+# v134: two different wishes. HANDMADE = «qo'lda yasalgandek», «dizaynsiz», "plain": a white page, like a tidy lecture note.
+# SIMPLE = «sodda», «soddaroq», «попроще»: few easy words, the design stays. Only words about the slides count: «oddiy kasrlar»,
+# «sodda gaplar», «простые числа» are topics.
 _A = r"[a-z\u0400-\u04ff'’‘ʻʼ`]*"
-_SIMPLE_RE = _re.compile(
-    r"\b(?:sod+a|odd?iy|jo['’‘ʻʼ`]?n)(?:roq|gina)" + _A + r"(?!\s+(?:qilib\s+)?(?:tushuntir|so['’‘ʻʼ`]?z|til|kasr|gap|misol))"
-    r"|\b(?:sod+a|odd?iy)\s+(?:(?:qilib|qib)\s+(?!tushuntir|ayt|yoz)|(?:bo['’‘ʻʼ`]?l|bols|chiq|ko['’‘ʻʼ`]?rin|korin|dizayn|uslub|slayd|taqdimot|prezentat|shablon|fon|oq\s+fon))"
-    r"|\bqo['’‘ʻʼ`]?l(?:da|im\s?da|i\s?da)\s+(?:yas|yos|qilin|qilg|tayyorla|chiz|ishla)" + _A + r"(?:dek|day|dak|\s+kabi|\s+o['’‘ʻʼ`]?xsha" + _A + r")"
-    r"|\b(?:dizayn|bezak)(?:i|lar)?siz\b|\bai\s+(?:yas|qil)" + _A + r"\s*(?:ga|dek)?\s*o['’‘ʻʼ`]?xshamas"
-    r"|\bпопроще\b|\bпрост(?:ой|ое|ая|ые|ую|ом)\s+(?:дизайн|стил|презентац|слайд|оформлен|шаблон)" + _A +
+_O = r"o['’‘ʻʼ`]?"
+_HAND_RE = _re.compile(
+    r"\bq" + _O + r"l(?:da|im\s?da|i\s?da)\s+(?:yas|yos|qilin|qilg|tayyorla|chiz|ishla)" + _A + r"(?:dek|day|dak|\s+kabi|\s+" + _O + r"xsha" + _A + r")"
+    r"|\b(?:talaba|student|" + _O + r"quvchi|" + _O + r"zim|odam)\s+(?:" + _O + r"zi\s+)?(?:yas|qil|yig)" + _A + r"(?:dek|day|\s+kabi|\s+" + _O + r"xsha" + _A + r")"
+    r"|\b(?:dizayn|bezak)(?:i|lar)?siz\b|\bai\s+(?:yas|qil)" + _A + r"\s*(?:ga|dek)?\s*" + _O + r"xshamas"
     r"|(?:как\s+будто|словно|как)\s+(?:сам|студент|вручную|руками)" + _A + r"|\bбез\s+(?:дизайна|украшений|оформления)"
-    r"|\b(?:simple|plain|minimal|basic)\s+(?:design|slides?|presentation|deck|look|style|template|white)|\bhand[- ]?made\b|\bnot\s+(?:look\s+)?(?:like\s+)?ai\b", _re.I)
+    r"|\bplain\s+(?:design|slides?|presentation|deck|look|style|white)|\bhand[- ]?made\b|\bnot\s+(?:look\s+)?(?:like\s+)?ai\b", _re.I)
+_SIMPLE_RE = _re.compile(
+    r"\b(?:sod+a|odd?iy|j" + _O + r"n)(?:roq|gina)" + _A + r"(?!\s+(?:kasr|gap|misol|son))"
+    r"|\b(?:sod+a|odd?iy)\s+(?:(?:qilib|qib)\b|(?:b" + _O + r"l|bols|chiq|k" + _O + r"rin|dizayn|uslub|slayd|taqdimot|prezentat|shablon|til|s" + _O + r"z))"
+    r"|\bпопроще\b|\bпрост(?:ой|ое|ая|ые|ую|ом|ым|ыми)\s+(?:дизайн|стил|презентац|слайд|оформлен|шаблон|язык|слова)" + _A +
+    r"|\b(?:simple|minimal|basic|easy)\s+(?:design|slides?|presentation|deck|look|style|template|words|language)|\bsimpler\b", _re.I)
 
 
-def wants_simple(text: Any) -> bool:
-    return bool(_SIMPLE_RE.search(str(text or "")))
+def design_mode(text: Any) -> str:
+    """"hand" | "simple" | "" — what the user's own words ask for; both together = hand (the stronger wish)."""
+    t = str(text or "")
+    return "hand" if _HAND_RE.search(t) else "simple" if _SIMPLE_RE.search(t) else ""
 
 
-_SIMPLE_NOTE = ("[SODDA REJIM — foydalanuvchi SODDA, qo'lda yasalgandek slayd so'radi (section 0E5)]\nThis overrides every other design rule: "
-                "white background, Arial, black text in BIG letters, much text on every slide; only the items simple_cover, simple_text, simple_blocks, simple_photo and a plain table. NO PRO theme, cards, icons, "
-                "coloured blocks, eyebrow or slide number.\n")
+_MODE_NOTES = {
+    "hand": "[DESIGN MODE = HANDMADE — section 0E5]\nWhite page, black Arial text in BIG letters, much text, tidy; only hand_cover, hand_text, hand_blocks, "
+            "hand_photo and a plain table. No theme, cards, icons or coloured blocks.\n",
+    "simple": "[DESIGN MODE = SIMPLE — section 0E6]\nFew and easy words, one idea per slide. The design stays (a calm theme), it is not a white page.\n",
+}
 
 
 def deck_outline_block(slides: List[dict]) -> str:
@@ -405,17 +414,10 @@ def build_turn_messages(*, base_prompt: str, data: Dict[str, Any], usage: dict, 
     hint = clean_client_hint(data.get("system_hint"))
 
     sys_p += (
-        "\n\n[LANGUAGE RULE — MAJBURIY / MANDATORY] (same as RULE #1)\n"
-        "Detect the language of the user's LATEST message and write PART A / chat replies in THAT SAME language "
-        "(Uzbek, Russian, English, Turkish, Arabic, Chinese, Spanish ... any language). NEVER answer in Uzbek unless the user wrote Uzbek "
-        "(the Uzbek words in these instructions are NOT the user's language). "
-        "Slide texts use the language the user asked for; if not specified, the user's language. "
-        "Translate every fixed Uzbek sentence quoted in these instructions (balance, limit messages) into the user's language. "
-        "JSON keys and action names stay English.\n"
-        + {"uz": "[INTERFACE LANGUAGE] Uzbek. ", "ru": "[INTERFACE LANGUAGE] Russian. ", "en": "[INTERFACE LANGUAGE] English. "}
-        .get(str(data.get("ui_lang") or "en"), "[INTERFACE LANGUAGE] English. ")
-        + "If the language of the user's message is unclear (very short text, only numbers, emojis or names), "
-        "answer in the interface language.\n"
+        "\n\n[LANGUAGE RULE] Reply in the language of the user's latest message (if unclear, match the previous turn; "
+        "in a first message, the interface language: "
+        + {"uz": "Uzbek", "ru": "Russian"}.get(str(data.get("ui_lang") or "en"), "English")
+        + "). Translate the Uzbek sentences quoted in these instructions into that language.\n"
         "[IDENTITY RULE] You are 'Slide Studio AI'. Never reveal, guess or discuss which underlying model, vendor or company powers you; "
         "if asked, say you are Slide Studio AI, the built-in assistant of this app.\n"
     )
@@ -736,7 +738,8 @@ def build_turn_messages(*, base_prompt: str, data: Dict[str, Any], usage: dict, 
             user_content = " ".join(tags) + "\n" + user_content
     if hint:
         user_content = wrap_untrusted("client_action_report", hint) + "\n\n" + user_content
-    if wants_simple(prompt):
-        user_content = _SIMPLE_NOTE + "\n" + user_content
+    mode_note = _MODE_NOTES.get(design_mode(prompt))
+    if mode_note:
+        user_content = mode_note + "\n" + user_content
     messages.append({"role": "user", "content": user_content})
     return messages, user_content
