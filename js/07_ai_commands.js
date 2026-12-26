@@ -1148,6 +1148,11 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
                   }), 6000, null);
                 }
 
+                // v130: the photo is cut to the slide's 16:9 (before it was stretched: people and buildings got wider)
+                if (dims && Math.abs(dims.w / dims.h - 16 / 9) > 0.03) {
+                  const cut = await _ssCropBg(safeBg);
+                  if (cut) { safeBg = cut.src; dims = { w: cut.w, h: cut.h }; }
+                }
                 parsed.backgroundImage = {
                   type: 'image',
                   src: safeBg,
@@ -2430,3 +2435,21 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
       }
       return null;
     }
+
+// v130: the middle 16:9 part of a picture as a new data URL (null = could not be read, the caller keeps the original)
+function _ssCropBg(src) {
+  return new Promise(function (res) {
+    const t = setTimeout(function () { res(null); }, 6000), im = new Image();
+    im.onerror = function () { clearTimeout(t); res(null); };
+    im.onload = function () {
+      clearTimeout(t);
+      try {
+        const W = im.naturalWidth, H = im.naturalHeight, w = Math.min(W, H * 16 / 9), h = w * 9 / 16, k = Math.min(1, 1600 / w);
+        const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+        c.getContext('2d').drawImage(im, (W - w) / 2, (H - h) / 2, w, h, 0, 0, c.width, c.height);
+        res({ src: c.toDataURL('image/jpeg', 0.86), w: c.width, h: c.height });
+      } catch (e) { res(null); }
+    };
+    im.src = src;
+  });
+}

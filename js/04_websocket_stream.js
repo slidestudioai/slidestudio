@@ -279,7 +279,13 @@
       const r = _ssResume;
       if (!r || data.request_id !== r.id) return;
       if (data.type === 'resume_pending') { setTimeout(_ssSendResume, 2500); return; }
-      if (data.type === 'resume_none' && !isAiStreaming && _ssResendLost(r)) return;
+      if (data.type === 'resume_none' && !data.code && !isAiStreaming && !String(currentAiStreamBuffer || '').trim()) {
+        // another worker may still be writing this answer and has not told it to the others yet: ask twice more,
+        // then the question is really lost (else it would run — and cost — two times)
+        r.none = (r.none || 0) + 1;
+        if (r.none < 3) { setTimeout(_ssSendResume, 3000); return; }
+        if (_ssResendLost(r)) return;
+      }
       if (data.type === 'resume_none' || isAiStreaming) { _ssResume = null; return; }
       const full = String(data.stream_text || '');
       const got = String(currentAiStreamBuffer || '');

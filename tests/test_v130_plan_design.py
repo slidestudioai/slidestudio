@@ -105,3 +105,12 @@ def test_one_tap_changes_search_pictures_only_when_asked():
         p = p.replace("{n}", "3")
         assert not main._new_deck_topic(p, {"total_slides": 5, "presentation": [{"slide": 1, "objects": [{"text": "A"}]}]}), k
         assert main._turn_may_search(p) == (k == "photo"), k
+
+
+def test_a_picture_that_is_not_found_leaves_no_hole(monkeypatch):
+    monkeypatch.setattr(main, "_search_images_sync", lambda q, kind, n: [{"url": "https://m.example/a.jpg"}] if "turing" in q else [])
+    plan = {"slides": [{"title": "A", "layout": "cover"}, {"title": "B", "layout": "photo_text", "picture": "alan turing"},
+                       {"title": "C", "layout": "photo_text", "picture": "zzz qqq"}, {"title": "D", "layout": "big_quote", "backdrop": "xxx yyy"}]}
+    txt = asyncio.run(main._deep_presearch(_client(plan, []), "10 ta slayd", 3, None, {}, plan_for="10 ta slayd"))
+    assert 'rasm: "alan turing"' in txt and "a.jpg" in txt
+    assert "zzz qqq" not in txt and "rasm topilmadi" in txt and "xxx yyy" not in txt

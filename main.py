@@ -438,9 +438,14 @@ _PLAN_LAYOUTS = ("cover, open_list, open_columns, split_panel, timeline, feature
 
 def _deck_plan_system(quota: int, slides: int) -> str:
     return ("You are the art director of a presentation. Plan the deck, then decide where a PHOTO is really needed. Return only JSON (json): "
-            '{"slides":[{"title":"...","layout":"...","picture":"","backdrop":""}]}. '
+            '{"slides":[{"title":"...","idea":"...","layout":"...","picture":"","backdrop":""}]}. '
             + (f"Exactly {slides} slides. " if slides else "Use the number of slides the user asks for, else 7-10. ")
-            + f"title: in the user's language, says the point of the slide. layout: one of {_PLAN_LAYOUTS}; never the same one twice in a row, at least 5 different ones, feature_cards / flow (text in boxes) on at most a third of the slides. "
+            + "First think who the audience is (a 2nd-grade pupil, a student, a manager …) and fit the depth and words to it. "
+            "title: in the user's language, a conclusion, not a label (not «Tarix» but «Uch kashfiyot sohani o'zgartirdi»); never put a number you are not sure of in it. "
+            "idea: one sentence, the single thing the listener must remember from this slide. The slides follow one logical line; the last one = takeaways. "
+            "Every 3-4 slides one with real evidence (chart, table, big_stat, ring_stat) IF you are sure of the figures; never invent figures. "
+            "Process -> flow / stairs, comparison -> versus / table, dates -> timeline, parts -> mindmap / pyramid. "
+            f"layout: one of {_PLAN_LAYOUTS}; never the same one twice in a row, at least 5 different ones, feature_cards / flow (text in boxes) on at most a third of the slides. "
             "picture: an ENGLISH photo search query of 2-4 words naming ONE concrete visible thing that is part of the topic (a person, place, building, "
             'device, organ, animal, artwork, historical event), or "" when a photo would only decorate. '
             f"At most {quota} slides may have a picture. Always \"\" for: cover, plan, chart, table, timeline, pyramid, conclusion"
@@ -462,6 +467,7 @@ def _deck_plan_block(plan: Any, quota: int = 30) -> tuple:
         else:
             q = ""
         rows.append(f"{i}. {_pb.sanitize_inline(str(x.get('title') or ''), 110)} | {_pb.sanitize_inline(str(x.get('layout') or ''), 24)} | "
+                    + (f"g'oya: {_pb.sanitize_inline(str(x.get('idea')), 160)} | " if x.get("idea") else "")
                     + (f'rasm: "{q}"' if q else "rasmsiz"))
         b = "" if q else _pb.sanitize_inline(str(x.get("backdrop") or ""), 60).strip()
         if b and backs < 2 and quota > 0 and b not in qs:
@@ -507,13 +513,13 @@ async def _deep_presearch(client: Any, context: str, max_q: int = 3, websocket: 
     plan_block = ""
     try:
         r = await asyncio.wait_for(client.chat.completions.create(
-            model="deepseek-chat", temperature=0, max_tokens=1800 if planning else 400, response_format={"type": "json_object"},
+            model="deepseek-chat", temperature=0, max_tokens=2600 if planning else 400, response_format={"type": "json_object"},
             messages=[{"role": "system", "content": _deck_plan_system(min(max_q, _picture_quota(plan_for or "", n_slides)), n_slides)},
                       {"role": "user", "content": context[:3000]}] if planning else
                      [{"role": "system", "content": f"You write {'animated GIF' if kind == 'gif' else ('short video clip' if kind == 'video' else 'photo')} search queries for slides. Return only JSON (json): {{\"queries\": [\"2-4 word ENGLISH query\", ...]}}. "
                                                     f"Cover EVERY topic, sub-topic and slide the user mentions (one query each, in slide order) — do not skip any. "
                                                     f"At most {max_q} queries, each a concrete photographable subject. If the request needs no pictures return an empty list."},
-                      {"role": "user", "content": context[:1500]}]), timeout=30 if planning else 20)
+                      {"role": "user", "content": context[:1500]}]), timeout=45 if planning else 20)
         _pj = json.loads(r.choices[0].message.content or "{}")
         qs = _pj.get("queries") or []
         if planning and _pj.get("slides"):
@@ -550,6 +556,10 @@ async def _deep_presearch(client: Any, context: str, max_q: int = 3, websocket: 
                 lines.append(f"  - {x['url']}" + (f'  ("{title}"{size})' if title or size else "") + tag)
             if lines:
                 blocks.append(f'"{q}":\n' + "\n".join(lines))
+    for q, f in zip(qs, res):                       # a planned picture was not found: the slide gets a layout without a hole
+        if not (isinstance(f, list) and any(isinstance(x, dict) and x.get("url") for x in f)):
+            plan_block = (plan_block.replace(f'rasm: "{q}"', "rasmsiz (rasm topilmadi: photo_text o'rniga open_columns / split_panel va ikonka)")
+                          .replace(f' | ORQA FON (set_background_url): "{q}"', ""))
     if not blocks:
         return plan_block
     print(f"[DEEP-IMG] {len(blocks)} ta so'rov uchun rasm topildi")

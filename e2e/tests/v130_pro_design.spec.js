@@ -104,15 +104,18 @@ test('the server restarts before the first word: the question is sent again once
     const spin = document.querySelectorAll('.ai-search-row.searching').length, st = !!window._ssResumeState();
     const real = socket;
     socket = { readyState: 1, send: (s) => sent.push(JSON.parse(s)), close() {} };
-    _ssOnResumeMessage({ type: 'resume_none', request_id: 'r9' });
+    const none = () => _ssOnResumeMessage({ type: 'resume_none', request_id: 'r9' });
+    none(); none();                                          // another worker may still know it: asked again, not sent again
+    const early = sent.filter((x) => x.type === 'chat').length;
+    none();
     const streaming = isAiStreaming;
     socket.onclose = real.onclose; real.onclose = null;
     socket.onclose();                                       // it goes down again: no second automatic try
     socket = { readyState: 1, send: (s) => sent.push(JSON.parse(s)), close() {} };
-    _ssOnResumeMessage({ type: 'resume_none', request_id: 'r9' });
-    return { spin, st, streaming, chats: sent.filter((x) => x.type === 'chat').length };
+    none(); none(); none();
+    return { early, spin, st, streaming, chats: sent.filter((x) => x.type === 'chat').length };
   });
-  expect(r).toEqual({ spin: 0, st: true, streaming: true, chats: 1 });
+  expect(r).toEqual({ early: 0, spin: 0, st: true, streaming: true, chats: 1 });
 });
 
 test('PowerPoint file: the art, the cards and the links are native shapes', async ({ page }) => {
@@ -143,4 +146,17 @@ test('one tap: the AI gets a request for the open slide only and the typed draft
   expect(r.sent[0]).toMatch(/^1-slaydning .*jadval/);
   expect(r.draft).toBe('mening matnim');
   expect(r.open).toBe(true);
+});
+
+test('a 4:3 background photo is cut to the slide, not stretched', async ({ page }) => {
+  await openEditor(page);
+  const r = await page.evaluate(async () => {
+    const c = document.createElement('canvas'); c.width = 400; c.height = 300; const x = c.getContext('2d');
+    x.fillStyle = '#ffffff'; x.fillRect(0, 0, 400, 300); x.fillStyle = '#ff0000'; x.fillRect(150, 100, 100, 100);       // a square
+    await executeAiCommands([{ action: 'set_background_url', slide: 1, url: c.toDataURL('image/png') }]);
+    const b = JSON.parse(slides[0].json).backgroundImage;
+    return { ratio: b.scaleX / b.scaleY };
+  });
+  expect(r.ratio).toBeGreaterThan(0.97);
+  expect(r.ratio).toBeLessThan(1.03);
 });
