@@ -69,6 +69,8 @@ window.SS_I18N = {
     "Tugma (interaktiv)": ["Кнопка (интерактивная)", "Button (interactive)"],
     "Animatsiya": ["Анимация", "Animation"],
     "O'tish": ["Переход", "Transition"],
+    "Hamma slaydlarga nutq matni yoz (set_notes): har biriga 3–5 jumla. Slaydlarning o'zini o'zgartirma.": ["Напиши текст выступления для всех слайдов (set_notes): по 3–5 предложений. Сами слайды не меняй.", "Write speaker notes for all slides (set_notes): 3–5 sentences each. Do not change the slides themselves."],
+    "{n}-slaydga nutq matni yoz (set_notes): 3–5 jumla. Slaydning o'zini o'zgartirma.": ["Напиши текст выступления для слайда {n} (set_notes): 3–5 предложений. Сам слайд не меняй.", "Write speaker notes for slide {n} (set_notes): 3–5 sentences. Do not change the slide itself."],
     "Nutq matni": ["Текст выступления", "Speaker notes"],
     "Faqat so'zlovchi uchun: slaydda ko'rinmaydi, PowerPoint faylida «Заметки / Notes» bo'limiga tushadi.": ["Только для выступающего: на слайде не видно, в файле PowerPoint попадёт в раздел «Заметки».", "For the speaker only: not visible on the slide, goes to “Notes” in the PowerPoint file."],
     "Bu slaydda nima deyman…": ["Что я скажу на этом слайде…", "What I will say on this slide…"],

@@ -38,7 +38,7 @@
     '#ssNotesPanel h4{margin:0 0 4px;font-size:15px;display:flex;justify-content:space-between;align-items:center;color:#111827}#ssNotesPanel p{margin:0 0 8px;font-size:12.5px;color:#5f6368}' +
     '#ssNotesPanel textarea{width:100%;box-sizing:border-box;min-height:140px;max-height:40vh;resize:vertical;border:1px solid #dadce0;border-radius:10px;padding:10px;font:14px/1.5 inherit;font-family:inherit;color:#111827;background:#fff}' +
     '#ssNotesPanel .acts{display:flex;gap:8px;margin-top:10px}#ssNotesPanel .acts button{flex:1;min-height:40px;border:0;border-radius:10px;font-size:13px;cursor:pointer;background:#1a73e8;color:#fff}#ssNotesPanel .acts button.g{background:#f1f3f4;color:#1f2937}' +
-    '#ssNotesPanel .x{border:0;background:transparent;font-size:22px;min-width:40px;min-height:36px;cursor:pointer;color:#5f6368}@media (max-width:640px){#ssNotesPanel{right:12px;bottom:76px}}';
+    '#ssNotesPanel .x{border:0;background:transparent;font-size:22px;min-width:40px;min-height:36px;cursor:pointer;color:#5f6368}@media (min-width:1000px){#ssNotesPanel{right:320px}}@media (max-width:640px){#ssNotesPanel{right:12px;bottom:76px}}';
   document.head.appendChild(css);
   var shown = -1, timer = null;
   function flush() {
@@ -62,8 +62,9 @@
     if (typeof isAiStreaming !== 'undefined' && isAiStreaming) { showToast("AI hali javob bermoqda. Tugaguncha kuting yoki To'xtatishni bosing.", 'error'); return; }
     var draft = inp.value;
     toggleAISidebar(true);
-    inp.value = all ? 'Hamma slaydlarga nutq matni yoz (set_notes): har biriga 3–5 jumla. Slaydlarning o\'zini o\'zgartirma.'
-      : (activeIndex + 1) + '-slaydga nutq matni yoz (set_notes): 3–5 jumla. Slaydning o\'zini o\'zgartirma.';
+    inp.value = (all ? tr("Hamma slaydlarga nutq matni yoz (set_notes): har biriga 3–5 jumla. Slaydlarning o'zini o'zgartirma.")
+      : tr("{n}-slaydga nutq matni yoz (set_notes): 3–5 jumla. Slaydning o'zini o'zgartirma.")).replace('{n}', activeIndex + 1);   // in the user's own language: the AI answers in it
+    if (window.innerWidth <= 900 && document.getElementById('ssNotesPanel')) toggle();
     var sent = inp.value;
     Promise.resolve(sendSidebarAiPrompt()).then(function () { if (draft && (!inp.value || inp.value === sent)) inp.value = draft; });
   }

@@ -166,3 +166,15 @@ def test_table_is_closed_for_the_browser():
     sql = (ROOT / "SUPABASE_SCHEMA.sql").read_text(encoding="utf-8")
     assert "alter table public.image_search_cache enable row level security" in sql
     assert "revoke all on table public.image_search_cache from anon, authenticated" in sql
+
+
+def test_a_notes_request_is_not_a_deck_and_searches_nothing():
+    js = (ROOT / "js/translations.js").read_text(encoding="utf-8")
+    rows = re.findall(r'^    ("[^"]*set_notes[^"]*"): (\[.*\]),$', js, re.M)
+    assert len(rows) == 2
+    deck = {"total_slides": 5, "presentation": [{"slide": 1, "objects": [{"text": "A"}]}]}
+    for k, v in rows:
+        for p in (json.loads(k), *json.loads(v)):
+            p = p.replace("{n}", "3")
+            assert not main._new_deck_topic(p, deck), p
+            assert not main._turn_may_search(p), p

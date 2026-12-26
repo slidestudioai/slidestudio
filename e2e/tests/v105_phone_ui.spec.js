@@ -9,7 +9,7 @@ test('phone: no ribbon, its tools are in the bottom bar', async ({ page }) => {
   const errors = await openEditor(page);
   await expect(page.locator('.btn-ribbon-toggle')).toBeHidden();
   await expect(page.locator('#ribbonToolbar')).toBeHidden();
-  expect(await page.locator('#mobileActionBar .ss-mab-x').count()).toBe(5);
+  expect(await page.locator('#mobileActionBar .ss-mab-x').count()).toBe(6);
   expect(errors).toEqual([]);
 });
 
