@@ -421,7 +421,7 @@ def build_turn_messages(*, base_prompt: str, data: Dict[str, Any], usage: dict, 
             '"summary":"<1 jumla mazmun>","has_image":true|false}, ...]}\n'
             "QOIDALAR:\n"
             "- `plan` massivida foydalanuvchi so'ragan ANIQ sondagi slayd bo'lsin.\n"
-            "- Har bir elementda faqat `title`, `summary`, `has_image` bo'lsin. `has_image` — foydalanuvchi rasmni taqiqlamagan bo'lsa va rasm slaydga foyda beradigan bo'lsa true (titul va mavzuni ko'rsatadigan slaydlarda odatda true); taqiqlagan bo'lsa hammasi false.\n"
+            "- Har bir elementda faqat `title`, `summary`, `has_image` bo'lsin. `has_image` — foydalanuvchi rasmni taqiqlamagan bo'lsa va rasm aniq narsa / joy / odamni KO'RSATADIGAN slaydda true; titul, reja, statistika, jarayon, ta'rif va xulosada false. Foydalanuvchi har slaydga rasm so'rasa — hammasi true; taqiqlagan bo'lsa hammasi false.\n"
             "- `actions` massivini YOZMANg (rejada kerak emas).\n"
             "- Hech qanday `replace_slide`/`insert_slide` chiqarmang.\n"
         )
@@ -445,7 +445,7 @@ def build_turn_messages(*, base_prompt: str, data: Dict[str, Any], usage: dict, 
             "- `elements` massivida sarlavha + matn/kartalar bo'lsin (reja mazmuniga mos).\n"
             "- RASM: foydalanuvchi rasm/GIF'ni TAQIQLAMAGAN bo'lsa va reja `has_image` true bo'lsa — AVVAL search_images tool bilan mavzuga 100% mos rasm toping va {\"type\":\"image\",\"src\":URL,...} element qiling. Rasm taqiqlangan bo'lsa — rasm QO'SHMANG.\n"
             "- Rang mavzusi barcha slaydlarda BIR XIL: 1-slayddagi `background` va ranglarni (deck state'dan) takrorlang.\n"
-            "- Professional ko'rinish uchun maqsadli shakllardan foydalaning: sarlavha ostida chiziq/aksent, raqamli doira, galochka (check), strelka/chevron, pill. Tasodifiy shakl sochmang.\n"
+            "- Professional ko'rinish uchun maqsadli shakllardan foydalaning: raqamli doira, galochka (check), strelka/chevron, pill. Tasodifiy shakl sochmang.\n"
             "- Jami actionlar soni 4 tadan OSHMASIN. Tool (search_images) chaqiruvlari bu hisobga kirmaydi.\n"
             "- JSON toza va to'liq bo'lsin (trailing comma yo'q, qo'shtirnoqlar yopilgan).\n"
         )
@@ -600,6 +600,21 @@ def build_turn_messages(*, base_prompt: str, data: Dict[str, Any], usage: dict, 
                         brief["partOf"] = "crossword"
                     return brief
 
+                def _objs_brief(objs):
+                    """v130: the theme's own decor is not content (the AI must not move / copy it): it is named instead."""
+                    out, theme = [], None
+                    for zi, o in enumerate(objs if isinstance(objs, list) else []):
+                        if isinstance(o, dict) and o.get("ssRole") == "bgdecor":
+                            m = re.match(r"theme_([a-z_]+)$", str(o.get("ssKitItem") or ""))
+                            theme = theme or (m.group(1) if m else None)
+                            continue
+                        if len(out) >= 50:
+                            break
+                        b = _obj_brief(o, z_index=zi)
+                        if b:
+                            out.append(b)
+                    return out, theme
+
                 full = {
                     "active_slide": d.get("active_slide") or d.get("active_slide_index"),   # v59: yon AI panel active_slide_index yuboradi
                     "total_slides": d.get("total_slides") or len(d.get("presentation") or []) or 1,
@@ -628,10 +643,9 @@ def build_turn_messages(*, base_prompt: str, data: Dict[str, Any], usage: dict, 
                             entry["backgroundGif"] = True
                         if s.get("backgroundImage"):
                             entry["backgroundImage"] = True
-                        for zi, o in enumerate((s.get("objects") or s.get("elements") or [])[:50]):
-                            b = _obj_brief(o, z_index=zi)
-                            if b:
-                                entry["objects"].append(b)
+                        entry["objects"], _theme = _objs_brief(s.get("objects") or s.get("elements") or [])
+                        if _theme:
+                            entry["theme"] = _theme
                         slides_out.append(entry)
                 else:
 

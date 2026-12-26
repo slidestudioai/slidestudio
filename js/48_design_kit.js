@@ -147,7 +147,8 @@
     return STYLE_ALIAS[s] || STYLE_ALIAS[s.replace(/_/g, '-')] || null;
   }
   var current = 'neo_brutalism';
-  try { var saved = styleKey(window.ssPref && ssPref.get('kitStyle')); if (saved) current = saved; } catch (e) {}
+  try { var saved0 = window.ssPref && ssPref.get('kitStyle'), saved = styleKey(saved0); if (saved) current = saved;
+    else if (saved0) setTimeout(function () { var k = styleKey(saved0); if (k) current = k; }, 0); } catch (e) {}
   function setStyle(k) { k = styleKey(k); if (!k) return; current = k; try { if (window.ssPref) ssPref.set('kitStyle', k); } catch (e) {} }
   function resolveStyle(el) {
     var base = STYLES[styleKey(el && el.style) || current] || STYLES.neo_brutalism;
@@ -396,7 +397,7 @@
     var parts = it.build(o, S) || [];
     var id = 'kit_' + Date.now().toString(36) + '_' + (seq++);
     parts.forEach(function (p) {
-      p.ssKit = id; p.ssKitItem = key;
+      p.ssKit = id; p.ssKitItem = key; p.ssKitStyle = styleKey(el.style) || current;   // v130: a new theme can recolour the card
       if (el.animation && p.ssRole !== 'bgdecor') { p.animation = el.animation; if (el.animDuration) p.animDuration = el.animDuration; if (el.animDelay) p.animDelay = el.animDelay; }
     });
     return parts;
@@ -415,12 +416,13 @@
   }
 
   /* ------------------------------------------------------------------ 6) AI ulanishi */
-  try { if (typeof SERIALIZE_PROPS !== 'undefined') ['ssKit', 'ssRole', 'ssKitItem'].forEach(function (k) { if (SERIALIZE_PROPS.indexOf(k) < 0) SERIALIZE_PROPS.push(k); }); } catch (e) {}
+  try { if (typeof SERIALIZE_PROPS !== 'undefined') ['ssKit', 'ssRole', 'ssKitItem', 'ssKitStyle'].forEach(function (k) { if (SERIALIZE_PROPS.indexOf(k) < 0) SERIALIZE_PROPS.push(k); }); } catch (e) {}
 
   function postProps(obj, el) {
     if (!obj || !el) return obj;
     try {
-      if (el.ssKit) { obj.ssKit = el.ssKit; obj.ssRole = el.ssRole || 'part'; obj.ssKitItem = el.ssKitItem || null; }
+      if (el.ssKit) { obj.ssKit = el.ssKit; obj.ssRole = el.ssRole || 'part'; obj.ssKitItem = el.ssKitItem || null; if (el.ssKitStyle) obj.ssKitStyle = el.ssKitStyle; }
+      if (el.charSpacing && el.type === 'text') obj.set('charSpacing', el.charSpacing);
       // eski xato: `el.left || 50` — 0 koordinata 50 ga aylanardi (to'liq ekran foni / chetdagi chiziq siljib ketardi)
       if (el.left === 0 && obj.type !== 'group') obj.set('left', 0);
       if (el.top === 0 && obj.type !== 'group') obj.set('top', 0);
@@ -456,7 +458,7 @@
     var w = async function (el) {
       if (isKitEl(el)) {
         // bitta element sifatida (add_element) kelsa — guruh; PPTX eksport guruhni baribir alohida tahrirlanadigan shakllarga yoyadi
-        var objs = await partsToObjects(expand(el), w);
+        var objs = await partsToObjects(expand(el), window.parseElementToFabric || w);
         if (!objs.length) return null;
         if (objs.length === 1) return objs[0];
         var g = new fabric.Group(objs, { subTargetCheck: false });
@@ -606,6 +608,7 @@
   // [id, nomi, ikonka, bitta jumlali izoh — foydalanuvchi nima bo'lishini darhol tushunsin]
   var TABS = [
     ['themes', 'Mavzular', 'palette', "Butun taqdimot ko'rinishi: fon, ranglar va shrift. Bosing — darhol qo'llanadi."],
+    ['slides', 'Slaydlar', 'view_carousel', "Tayyor slaydlar. Bosing — yangi slayd ochiladi, keyin matnini almashtiring."],
     ['cards', 'Kartochkalar', 'dashboard', "Tayyor matn bloklari. Bosing — slaydga qo'shiladi, keyin matnini o'zgartiring."],
     ['frames', 'Ramkalar', 'crop_free', "Rasm yoki muhim fikr uchun ramka va bloklar."],
     ['stickers', 'Stikerlar', 'star', "Bezak shakllari: yulduz, yurak, strelka va boshqalar."],
@@ -613,6 +616,8 @@
   ];
   var tab = 'themes', menu = null, previewCache = {};
 
+  // v130: header / timeline have no card behind them — white letters on a white preview were invisible
+  function lightInk(S) { return parseInt(String(S.ink).slice(1, 3), 16) > 160; }
   async function preview(key, styleK) {
     var ck = styleK + '|' + key;
     if (previewCache[ck]) return previewCache[ck];
@@ -622,7 +627,7 @@
     var el = document.createElement('canvas');
     var PW = 240, PH = 135;
     el.width = PW; el.height = PH;
-    var sc = new fabric.StaticCanvas(el, { enableRetinaScaling: false, renderOnAddRemove: false, backgroundColor: isBg ? STYLES[styleK].bg : '#ffffff' });
+    var sc = new fabric.StaticCanvas(el, { enableRetinaScaling: false, renderOnAddRemove: false, backgroundColor: isBg || lightInk(STYLES[styleK]) ? STYLES[styleK].bg : '#ffffff' });
     var pad = isBg ? 0 : 14, z = Math.min((PW - 2 * pad) / (w + 10), (PH - 2 * pad) / (h + 10));
     if (isBg) z = PW / SW;
     sc.setViewportTransform([z, 0, 0, z, isBg ? 0 : (PW - w * z) / 2, isBg ? 0 : (PH - h * z) / 2]);
@@ -654,14 +659,14 @@
     // rasm yuklash bu yerda yo'q — u uchun slayd burchagidagi «+» tugmasi bor
     var TH = window.SS_THEMES;
     if (tab === 'themes' && !TH) tab = 'cards';
-    var tabs = TABS.filter(function (t) { return t[0] !== 'themes' || TH; }), cur = tabs.filter(function (t) { return t[0] === tab; })[0] || tabs[0];
+    var tabs = TABS.filter(function (t) { return (t[0] !== 'themes' || TH) && (t[0] !== 'slides' || (TH && window.SS_PRO)); }), cur = tabs.filter(function (t) { return t[0] === tab; })[0] || tabs[0];
     var h = '<div class="khead"><b>Dizayn</b><button type="button" class="kx" data-close="1" aria-label="Yopish" title="Yopish">✕</button></div>';
     h += '<div class="ktb" role="tablist">' + tabs.map(function (t) {
       return '<button type="button" role="tab" aria-selected="' + (t[0] === tab) + '" data-tab="' + t[0] + '" class="' + (t[0] === tab ? 'on' : '') + '"><span class="material-symbols-outlined" aria-hidden="true">' + t[2] + '</span><span>' + t[1] + '</span></button>';
     }).join('') + '</div>';
     h += '<div class="khint">' + cur[3] + '</div>';
     h += '<div class="kbody">';
-    if (tab !== 'themes') {
+    if (tab !== 'themes' && tab !== 'slides') {
       h += '<label class="krow">Ranglar:<select class="kstyle" aria-label="Ranglar">' + Object.keys(STYLES).map(function (k) {
         return '<option value="' + k + '"' + (k === current ? ' selected' : '') + '>' + STYLES[k].label + ' — ' + STYLES[k].hint + '</option>';
       }).join('') + '</select></label>';
@@ -686,6 +691,13 @@
       m.innerHTML = h + TH.html() + '</div>';
       m.onclick = function (e) { var b = common(e); if (b) TH.onClick(b, render, close); };
       TH.bind(m, close);
+      return;
+    }
+    if (tab === 'slides') {
+      m.innerHTML = h + SS_PRO.html() + '</div>';
+      m.onclick = function (e) { var b = common(e); if (b && b.dataset.layout) { close(); SS_PRO.insertSlide(b.dataset.layout); } };
+      SS_PRO.bind(m);
+      try { if (window.SSI18n && SSI18n.apply) SSI18n.apply(m); } catch (e) {}
       return;
     }
     var keys = Object.keys(ITEMS).filter(function (k) { return ITEMS[k].cat === tab; });
@@ -723,6 +735,7 @@
   function toggle(anchor) { if (menu && menu.classList.contains('open')) close(); else open(anchor); }
 
   window.SS_KIT = {
+    parts: { T: T, R: R, C: C, SHP: SHP }, addItem: item, styleKey: styleKey,
     STYLES: STYLES, ITEMS: ITEMS, expand: expand, expandList: expandList, isKitEl: isKitEl,
     insert: insert, applyBackground: applyBackground, setStyle: setStyle,
     get style() { return current; },

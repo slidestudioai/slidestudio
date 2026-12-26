@@ -6,9 +6,15 @@ and heavy in the saved deck. Here a still photo larger than MAX_SIDE is resized 
 when it has transparency). GIF / SVG / WebP animations and small files are returned unchanged.
 """
 import io
+import threading
 
 MAX_SIDE = 1600
 MIN_BYTES = 350 * 1024          # smaller files are not worth the CPU
+MAX_PIXELS = 40_000_000         # a bigger PNG / WebP is passed on unchanged: one decode would need > 120 MB
+# v130: a 24 MP photo needs ~190 MB while it is made smaller. Search results are loaded 4 at a time, so one deck
+# with pictures used 630 MB on a 512 MB server: it was killed and every user got 503. Now one photo at a time, and a
+# JPEG is decoded straight at a reduced size.
+_ONE_AT_A_TIME = threading.Lock()
 
 
 def shrink(data: bytes, content_type: str):
@@ -18,6 +24,11 @@ def shrink(data: bytes, content_type: str):
         return data, content_type
     if any(k in ct for k in ("gif", "svg", "icon")):
         return data, content_type
+    with _ONE_AT_A_TIME:
+        return _shrink(data, content_type)
+
+
+def _shrink(data: bytes, content_type: str):
     try:
         from PIL import Image, ImageOps
         im = Image.open(io.BytesIO(data))
@@ -26,6 +37,10 @@ def shrink(data: bytes, content_type: str):
         w, h = im.size
         if max(w, h) <= MAX_SIDE:
             return data, content_type
+        if w * h > MAX_PIXELS and im.format != "JPEG":
+            return data, content_type
+        if im.format == "JPEG":
+            im.draft("RGB", (MAX_SIDE, MAX_SIDE))
         im = ImageOps.exif_transpose(im)
         im.thumbnail((MAX_SIDE, MAX_SIDE), Image.LANCZOS)
         alpha = im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info)

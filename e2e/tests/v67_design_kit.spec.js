@@ -46,7 +46,7 @@ test('«Dizayn» menyusi: uslub tanlanadi, retro oyna kartochkasi slaydga qo\'sh
   const menu = page.locator('#ssKitMenu.open');
   await expect(menu).toBeVisible();
   await expect(page.locator('#ssKitBtn')).toHaveAttribute('aria-expanded', 'true');
-  await expect(menu.locator('[data-tab]')).toHaveCount(5);            // v68: Mavzular + Kartochkalar/Ramkalar/Stikerlar/Fon
+  await expect(menu.locator('[data-tab]')).toHaveCount(6);            // v68: Mavzular + Kartochkalar/Ramkalar/Stikerlar/Fon; v130: Slaydlar
   await expect(menu.locator('[data-act="upload"]')).toHaveCount(0);   // rasm yuklash menyuda yo'q — u «+» tugmasida
   await menu.locator('[data-tab="cards"]').click();
   await menu.locator('select.kstyle').selectOption('neo_brutalism');   // v68: 10 ta tugma o'rniga bitta «Ranglar» tanlovi

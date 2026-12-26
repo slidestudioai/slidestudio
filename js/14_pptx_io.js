@@ -84,6 +84,8 @@
       'sans-serif': 'Arial', 'serif': 'Times New Roman', 'monospace': 'Courier New',
       'system-ui': 'Arial', 'cursive': 'Comic Sans MS', 'fantasy': 'Impact',
       'montserrat': 'Arial', 'roboto': 'Arial', 'inter': 'Arial', 'poppins': 'Arial',
+      'plus jakarta sans': 'Arial', 'dm sans': 'Arial', 'manrope': 'Arial', 'space grotesk': 'Arial',
+      'lora': 'Georgia', 'playfair display': 'Georgia',
       'opensans': 'Arial', 'open sans': 'Arial', 'nunito': 'Arial', 'lato': 'Arial',
       'source sans pro': 'Arial', 'helvetica': 'Arial', 'helvetica neue': 'Arial',
       // v67: tor (condensed) shriftlar Arial'da kengayib, qator ko'payib ketmasin

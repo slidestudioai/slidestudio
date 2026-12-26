@@ -172,19 +172,28 @@
 
   /* ------------------------------------------------------------------ 4) bezakni elementlarga aylantirish */
   var seq = 0;
-  function decorParts(T, decorKey) {
+  /** cover = true: the title slide — Pro art is bright there and faint on the other slides */
+  function decorParts(T, decorKey, cover) {
     var d = DECOR[decorKey || T.decor] || DECOR.plain;
-    var parts = d.build(T) || [];
+    // 'veil': the slide has a photo behind — a sheet of the theme colour lies on it, so the letters stay readable
+    var parts = decorKey === 'veil' ? [{ d: 'M 0 0 L 960 0 L 960 540 L 0 540 Z', fill: T.bg, opacity: cover ? 0.7 : 0.82 }] : (d.build(T, !!cover) || []);
     var gid = 'theme_' + Date.now().toString(36) + '_' + (seq++);
     parts.forEach(function (p) { p.ssRole = 'bgdecor'; p.ssKit = gid; p.ssKitItem = 'theme_' + T.id; });
     return parts;
+  }
+  /** v130: one layer of a Pro artwork: a path in slide pixels (it may go over the slide edge — that part is cut off) */
+  function artPath(q) {
+    var o = new fabric.Path(q.d, { fill: q.fill || '', stroke: q.stroke || null, strokeWidth: q.stroke ? q.strokeWidth : 0,
+      opacity: q.opacity, strokeLineCap: 'round', strokeLineJoin: 'round', objectCaching: true });
+    o.ssRole = q.ssRole; o.ssKit = q.ssKit; o.ssKitItem = q.ssKitItem;
+    return o;
   }
   async function toObjects(parts) {
     var out = [], parse = window.parseElementToFabric;
     if (typeof parse !== 'function') return out;
     for (var i = 0; i < parts.length; i++) {
       try {
-        var o = await parse(parts[i]);
+        var o = parts[i].d ? artPath(parts[i]) : await parse(parts[i]);
         if (!o) continue;
         if (parts[i].fill === '' && o.set) o.set('fill', '');
         out.push(o);
@@ -228,6 +237,63 @@
       });
     } catch (e) {}
   }
+  function hexOf(v) { var m = /^#([0-9a-f]{6})$/i.exec(String(v || '')); return m ? '#' + m[1].toUpperCase() : null; }
+  // v130: a key number / small label that already has an accent colour of this theme keeps it
+  function accentOf(T, fill) {
+    var h = hexOf(fill);
+    return h && T.pro && [T.a1, T.a2, T.a3].some(function (a) { return a.toUpperCase() === h; }) ? h : null;
+  }
+  var ROLE_FONT = { title: 'fontTitle', heading: 'fontTitle', number: 'fontTitle' };
+  var TXT_KEYS = ['ink', 'muted', 'accent', 'onAccent', 'barInk'];
+  var BOX_KEYS = { bar: ['bar', 'border', 'card'], frame: ['card', 'highlight', 'tag', 'accent'], accent: ['accent'], dot: ['accent', 'accent2', 'accent3'] };
+  var ALL_KEYS = ['card', 'accent', 'accent2', 'accent3', 'bar', 'highlight', 'tag', 'border', 'ink'];
+  /** v130: cards take the new theme's colours too (before, a dark theme's cards stayed dark on a white theme).
+   *  Works on canvas objects and on saved JSON: both have the same property names. */
+  function recolorCards(objs, T) {
+    var ST = window.SS_KIT && SS_KIT.STYLES, B = ST && ST[T.kit];
+    if (!B) return;
+    var put = function (o, k, v) { if (o.set) o.set(k, v); else o[k] = v; };
+    var swap = function (A, v, keys) {
+      var h = hexOf(v);
+      if (!h) return null;
+      for (var i = 0; i < keys.length; i++) if (hexOf(A[keys[i]]) === h) return B[keys[i]] || (keys[i] === 'barInk' ? B.ink : null);
+      return null;
+    };
+    objs.forEach(function (o) {
+      var A = o && o.ssKitStyle && ST[o.ssKitStyle];
+      if (!A || A === B || o.ssRole === 'bgdecor') return;
+      if (o.ssIcon) {                                    // the card's icon
+        var ic = swap(A, o.ssIconColor, ['accent', 'accent2', 'accent3', 'ink']);
+        if (ic) {
+          (o.getObjects ? o.getObjects() : o.objects || [o]).forEach(function (q) {
+            if (q.fill && q.fill !== 'none' && q.fill !== 'transparent') put(q, 'fill', ic);
+            if (q.stroke && q.stroke !== 'none') put(q, 'stroke', ic);
+          });
+          o.ssIconColor = ic; o.dirty = true;
+        }
+        o.ssKitStyle = T.kit; return;
+      }
+      if (o.type === 'group') {                          // a card added from the menu is one group: its parts are recoloured
+        recolorCards(o.getObjects ? o.getObjects() : o.objects || [], T);
+        o.ssKitStyle = T.kit; o.dirty = true; return;
+      }
+      if (isText(o)) {
+        var f = swap(A, o.fill, TXT_KEYS);
+        if (f) put(o, 'fill', f);
+        put(o, 'fontFamily', B[ROLE_FONT[o.ssRole] || 'fontBody']);
+        try { if (o.initDimensions) { o.initDimensions(); o.setCoords(); } } catch (e) {}
+      } else {
+        var g = swap(A, o.fill, (BOX_KEYS[o.ssRole] || []).concat(ALL_KEYS)), s = swap(A, o.stroke, ['border', 'accent', 'accent2', 'accent3', 'ink']);
+        if (g) put(o, 'fill', g);
+        if (s) put(o, 'stroke', s);
+        if (o.ssRole === 'frame') {
+          if (o.shadow || B.shadow) put(o, 'shadow', B.shadow ? (o.set ? new fabric.Shadow(B.shadow) : Object.assign({}, B.shadow)) : null);
+          if (o.stroke && B.borderW) put(o, 'strokeWidth', B.borderW);
+        }
+      }
+      o.ssKitStyle = T.kit;
+    });
+  }
   function restyleTexts(c, T) {
     var objs = c.getObjects(), texts = [];
     objs.forEach(function (o, i) { if (isText(o) && !o.ssKit && !o.ssKind && !o.isButton && !o.linkUrl) texts.push({ o: o, i: i }); });
@@ -239,16 +305,45 @@
       var fs = (o.fontSize || 0) * (o.scaleY || 1);
       var isTitle = fs >= 30 || (fs >= maxFs - 0.5 && (o.fontWeight === 'bold' || +o.fontWeight >= 600));
       clearStyleKeys(o, ['fill', 'fontFamily']);
-      o.set({ fill: isTitle ? T.title : T.body, fontFamily: isTitle ? T.fontTitle : T.fontBody });
+      o.set({ fill: accentOf(T, o.fill) || (isTitle ? T.title : T.body), fontFamily: isTitle ? T.fontTitle : T.fontBody });
       try { o.initDimensions && o.initDimensions(); o.setCoords(); } catch (e) {}
     });
   }
-  async function applyToCanvas(c, T) {
+  /** v130: is it a title slide? The first slide, with little text and no picture (Pro art is the picture there) */
+  function isCover(idx, objs) {
+    if (idx !== 0) return false;
+    var words = 0, busy = 0;
+    objs.forEach(function (o) {
+      if (!o || o.ssRole === 'bgdecor') return;
+      if (isText(o)) words += String(o.text || '').length;
+      else if (o.type === 'image' || o.isGif || o.isVideo || o.isEmbed || (o.type === 'group' && o.ssKit)) busy++;
+      else { var b = jbox(o); if (b.width > 150 && b.height > 90 && b.left + b.width > 560) busy++; }
+    });
+    return !busy && words < 260;
+  }
+  /** v130: does the slide have its own picture / GIF / video behind? The AI's set_theme (always the LAST command) used to
+   *  delete the background photo that the same answer had just put there: «the AI never uses a background picture». */
+  function hasBackMedia(idx) {
+    try { var j = JSON.parse(slides[idx].json || '{}'); return !!(j.backgroundImage || j.backgroundGif || j.backgroundVideo); } catch (e) { return false; }
+  }
+  async function applyToCanvas(c, T, idx, keepMedia) {
     c.getObjects().filter(function (o) { return o.ssRole === 'bgdecor'; }).forEach(function (o) { c.remove(o); });
-    try { if (c.backgroundImage) c.setBackgroundImage(null, function () {}); } catch (e) {}
-    try { if (typeof GifBackground !== 'undefined' && GifBackground.clear) GifBackground.clear(); } catch (e) {}
-    await new Promise(function (r) { c.setBackgroundColor(T.bg, r); });
-    var objs = await toObjects(decorParts(T));
+    if (idx == null) idx = typeof activeIndex !== 'undefined' ? activeIndex : -1;
+    var media = !!keepMedia && hasBackMedia(idx);
+    if (!media) {
+      try { if (c.backgroundImage) c.setBackgroundImage(null, function () {}); } catch (e) {}
+      try { if (typeof GifBackground !== 'undefined' && GifBackground.clear) GifBackground.clear(); } catch (e) {}
+      await new Promise(function (r) { c.setBackgroundColor(T.bg, r); });
+      try {                                              // else the next save puts the old photo back from the slide's JSON
+        if (hasBackMedia(idx)) {
+          var j = JSON.parse(slides[idx].json);
+          delete j.backgroundImage; delete j.backgroundGif; delete j.backgroundVideo; j.background = T.bg;
+          slides[idx].json = JSON.stringify(j); slides[idx].bgType = null; slides[idx].bgVal = null;
+        }
+      } catch (e) {}
+    }
+    recolorCards(c.getObjects(), T);
+    var objs = await toObjects(decorParts(T, media ? 'veil' : null, isCover(idx, c.getObjects())));
     for (var i = objs.length - 1; i >= 0; i--) {
       try { if (typeof ensureObjectId === 'function') ensureObjectId(objs[i]); } catch (e) {}
       lockDecor(objs[i]);
@@ -282,17 +377,20 @@
     if (typeof f === 'string' && /rgba\([^)]*,\s*0(\.0+)?\s*\)$/.test(f)) return false;
     return true;
   }
-  async function decorJson(T) {
-    var objs = await toObjects(decorParts(T)), out = [];
+  async function decorJson(T, cover, key) {
+    var objs = await toObjects(decorParts(T, key || null, cover)), out = [];
     var props = (typeof SERIALIZE_PROPS !== 'undefined') ? SERIALIZE_PROPS : ['ssKit', 'ssRole', 'ssKitItem'];
     objs.forEach(function (o) { try { if (typeof ensureObjectId === 'function') ensureObjectId(o); } catch (e) {} out.push(o.toObject(props)); });
     return out;
   }
-  async function applyToSlideJson(idx, T) {
+  async function applyToSlideJson(idx, T, keepMedia) {
     var s = slides[idx]; if (!s) return false;
     var j; try { j = JSON.parse(s.json || '{}'); } catch (e) { j = {}; }
     var objs = (j.objects || []).filter(function (o) { return o && o.ssRole !== 'bgdecor'; });
-    j.background = T.bg; delete j.backgroundImage; delete j.backgroundGif; delete j.backgroundVideo;
+    var media = !!keepMedia && !!(j.backgroundImage || j.backgroundGif || j.backgroundVideo);
+    j.background = T.bg;
+    if (!media) { delete j.backgroundImage; delete j.backgroundGif; delete j.backgroundVideo; }
+    recolorCards(objs, T);
     var texts = [];
     objs.forEach(function (o, i) { if (isText(o) && !o.ssKit && !o.ssKind && !o.isButton && !o.linkUrl) texts.push(i); });
     var maxFs = Math.max.apply(null, [0].concat(texts.map(function (i) { return (objs[i].fontSize || 0) * (objs[i].scaleY || 1); })));
@@ -307,10 +405,10 @@
       var fs = (o.fontSize || 0) * (o.scaleY || 1);
       var isTitle = fs >= 30 || (fs >= maxFs - 0.5 && (o.fontWeight === 'bold' || +o.fontWeight >= 600));
       clearStyleKeys(o, ['fill', 'fontFamily']);
-      o.fill = isTitle ? T.title : T.body; o.fontFamily = isTitle ? T.fontTitle : T.fontBody;
+      o.fill = accentOf(T, o.fill) || (isTitle ? T.title : T.body); o.fontFamily = isTitle ? T.fontTitle : T.fontBody;
     });
     try { if (window.SS_CROSSWORD) SS_CROSSWORD.recolorJson(objs, T); } catch (e) {}   // v71
-    j.objects = (await decorJson(T)).concat(objs);
+    j.objects = (await decorJson(T, isCover(idx, objs), media ? 'veil' : null)).concat(objs);
     s.json = JSON.stringify(j);
     try { if (typeof refreshSlideThumb === 'function') refreshSlideThumb(idx); } catch (e) {}
     return true;
@@ -342,8 +440,13 @@
       else if (scope === 'all') list = Array.from({ length: n }, function (_, i) { return i; });
       else list = [activeIndex];
       for (var x = 0; x < list.length; x++) {
-        if (list[x] === activeIndex) { await applyToCanvas(c, T); saveState(); }
-        else await applyToSlideJson(list[x], T);
+        if (list[x] === activeIndex) {
+          // v130: while the AI works saveCurrentSlideState() does nothing, so the open slide lost its theme when it was
+          // loaded again — its JSON is themed directly
+          if (opts.ai && aiBusy()) await applyToSlideJson(list[x], T, true);
+          await applyToCanvas(c, T, null, opts.ai); saveState();
+        }
+        else await applyToSlideJson(list[x], T, opts.ai);
       }
       try { if (!opts.ai && typeof recordGlobalState === 'function') recordGlobalState(); } catch (e) {}
       try { if (typeof renderSidebar === 'function') renderSidebar(); } catch (e) {}
@@ -360,6 +463,18 @@
     else if (cmd.slide != null && cmd.target !== 'all') scope = [(parseInt(cmd.slide, 10) || 1) - 1];
     else scope = 'all';
     return apply(id, scope, { ai: true, silent: true });
+  }
+  /** a background photo came to a slide that already has a theme: the art gives its place to the veil */
+  async function afterBackMedia(idx) {
+    var id = null;
+    try {
+      (JSON.parse(slides[idx].json || '{}').objects || []).some(function (o) {
+        var m = o && o.ssRole === 'bgdecor' && /^theme_(.+)$/.exec(String(o.ssKitItem || ''));
+        if (m && THEMES[m[1]]) id = m[1];
+        return !!id;
+      });
+    } catch (e) {}
+    return id ? apply(id, [idx], { ai: true, silent: true }) : false;
   }
   function currentThemeOf(c) {
     c = c || cv(); if (!c) return null;
@@ -391,7 +506,7 @@
       var r = orig.apply(this, arguments);
       if (th && THEMES[th]) {
         var idx = typeof activeIndex !== 'undefined' ? activeIndex : -1;
-        Promise.resolve().then(function () { return applyToCanvas(cv(), THEMES[th]); }).then(function () {
+        Promise.resolve().then(function () { return applyToCanvas(cv(), THEMES[th], idx); }).then(function () {
           saveState();
           // yuklanish oynasi hali tugamagan bo'lsa saqlash o'tkazib yuboriladi — bir oz keyin yana
           setTimeout(function () { if (typeof activeIndex === 'undefined' || activeIndex === idx) saveState(); }, 700);
@@ -428,6 +543,7 @@
     '#ssKitMenu .kscope{display:flex;align-items:center;gap:6px;padding:10px 12px 0;flex-wrap:wrap;font-size:12px;color:#4b5563}',
     '#ssKitMenu .kscope button{border:1px solid #d1d5db;background:#fff;border-radius:999px;padding:5px 11px;cursor:pointer;font:12px inherit;font-family:inherit;color:#374151}',
     '#ssKitMenu .kscope button.on{background:#111827;color:#fff;border-color:#111827}',
+    '#ssKitMenu .kcap.kpro{font-weight:700;color:#111827;font-size:12px;padding-top:10px}',
     '#ssKitMenu .kgrid.kthemes{grid-template-columns:repeat(3,1fr)}',
     '#ssKitMenu .kit.cur{border-color:#6366f1;box-shadow:0 0 0 2px #c7d2fe}',
     '#ssKitMenu .kit[disabled]{opacity:.6;cursor:progress}'
@@ -441,10 +557,13 @@
     var h = '<div class="kscope"><span>Qo\'llash:</span>' +
       '<button type="button" data-scope="all" class="' + (scope === 'all' ? 'on' : '') + '">Hamma slaydlarga</button>' +
       '<button type="button" data-scope="one" class="' + (scope === 'one' ? 'on' : '') + '">Faqat shu slaydga</button></div>';
-    h += '<div class="kgrid kthemes">' + ORDER.map(function (k) {
+    h += '';
+    var grid = function (keys) { return '<div class="kgrid kthemes">' + keys.map(function (k) {
       return '<button type="button" class="kit' + (k === cur ? ' cur' : '') + '" data-theme="' + k + '" title="' + THEMES[k].label + '"><img alt="" data-tprev="' + k + '"><span>' + THEMES[k].label + '</span></button>';
-    }).join('') + '</div>';
-    return h;
+    }).join('') + '</div>'; };
+    var pro = ORDER.filter(function (k) { return THEMES[k].pro; }), old = ORDER.filter(function (k) { return !THEMES[k].pro; });
+    if (pro.length) h += '<div class="kcap kpro">Pro dizaynlar</div>' + grid(pro) + '<div class="kcap kpro">Oddiy mavzular</div>';
+    return h + grid(old);
   }
   var prevCache = {};
   async function preview(id) {
@@ -453,7 +572,7 @@
     var el = document.createElement('canvas'); el.width = PW; el.height = PH;
     var sc = new fabric.StaticCanvas(el, { enableRetinaScaling: false, renderOnAddRemove: false, backgroundColor: T.bg });
     sc.setViewportTransform([z, 0, 0, z, 0, 0]);
-    var objs = await toObjects(decorParts(T));
+    var objs = await toObjects(decorParts(T, null, true));
     objs.forEach(function (o) { sc.add(o); });
     sc.add(new fabric.Textbox('Sarlavha', { left: 90, top: 150, width: 780, fontSize: 64, fontWeight: 'bold', fill: T.title, fontFamily: T.fontTitle }));
     sc.add(new fabric.Rect({ left: 92, top: 262, width: 560, height: 16, rx: 8, ry: 8, fill: T.body, opacity: 0.55 }));
@@ -497,7 +616,7 @@
 
   window.SS_THEMES = {
     THEMES: THEMES, ORDER: ORDER, DECOR: DECOR,
-    apply: apply, applyToCanvas: applyToCanvas, applyToSlideJson: applyToSlideJson, aiSetTheme: aiSetTheme, themeKey: themeKey, current: currentThemeOf,
+    apply: apply, applyToCanvas: applyToCanvas, applyToSlideJson: applyToSlideJson, aiSetTheme: aiSetTheme, afterBackMedia: afterBackMedia, currentThemeOf: currentThemeOf, themeKey: themeKey, current: currentThemeOf,
     html: html, bind: bind, onClick: onClick, preview: preview
   };
 })();

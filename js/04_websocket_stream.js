@@ -249,10 +249,37 @@
       r.tries++;
       try { socket.send(JSON.stringify({ type: 'resume', request_id: r.id, token: supabaseToken })); } catch (e) {}
     }
+    // v130: the server restarted in the middle of the turn (it has no trace of it) and NOTHING was written yet: the
+    // same question is sent again by itself, once. Before, the user saw «Javob boshlanmasdan uzildi» and had to retry.
+    function _ssResendLost(r) {
+      const p = window._ssLastAiPayload;
+      if (!p || p.request_id !== r.id || p._lostRetried || window._userStoppedAi || !isSocketReady()) return false;
+      if (String(currentAiStreamBuffer || '').trim() || !document.getElementById(r.botId)) return false;
+      p._lostRetried = true;
+      p.token = supabaseToken;
+      _ssResume = null;
+      _streamCtx = r.ctx;
+      currentBotMsgId = r.botId;
+      isAiStreaming = true;
+      aiSessionActive = true;
+      window._ssAiReq = { id: r.id, at: Date.now() };
+      try { clearInterrupted(r.ctx.id); } catch (e) {}
+      try {
+        const el = document.getElementById(r.botId), sp = el && el.querySelector('.msg-text');
+        if (sp) sp.innerText = '';
+        el.querySelectorAll('.ai-search-row').forEach(function (x) { x.remove(); });
+      } catch (e) {}
+      try { updateSendButtons(true); } catch (e) {}
+      try { socket.send(JSON.stringify(p)); } catch (e) { isAiStreaming = false; aiSessionActive = false; updateSendButtons(false); return false; }
+      if (typeof bumpAiWatchdog === 'function') bumpAiWatchdog();
+      showToast("Server qayta ishga tushdi — savolingiz qayta yuborildi.", 'info');
+      return true;
+    }
     async function _ssOnResumeMessage(data) {
       const r = _ssResume;
       if (!r || data.request_id !== r.id) return;
       if (data.type === 'resume_pending') { setTimeout(_ssSendResume, 2500); return; }
+      if (data.type === 'resume_none' && !isAiStreaming && _ssResendLost(r)) return;
       if (data.type === 'resume_none' || isAiStreaming) { _ssResume = null; return; }
       const full = String(data.stream_text || '');
       const got = String(currentAiStreamBuffer || '');
@@ -456,6 +483,7 @@
             showToast("Ulanish uzildi, lekin slaydlar qo'llangan. Kerak bo'lsa qayta ulang.", 'info');
           } else {
             try { _ssCaptureResume(); } catch (e) {}
+            try { _ssSearchUiQ.length = 0; AiSearchUI.stopAll(); } catch (e) {}   // v130: no row keeps spinning «qidirilmoqda…»
             try { markStreamInterrupted('connection_lost'); } catch (e) {}
             isAiStreaming = false;
             aiSessionActive = false;
@@ -470,7 +498,7 @@
           }
         }
         // v107: the first tries come quickly (a waking server / a blink in the network), then every 3 s
-        const _delay = _manualSocketClose ? 150 : [400, 1000, 2000][_wsFails] || 3000;
+        const _delay = _manualSocketClose ? 150 : [400, 1000, 2000, 3000, 3000, 5000][_wsFails] || 10000;   // v130: a server that is down is not flooded (429)
         _wsFails++;
         _manualSocketClose = false;
         setTimeout(initWebSocket, _delay);

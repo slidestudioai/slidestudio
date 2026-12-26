@@ -1,0 +1,88 @@
+"""v130: the deck is planned first, pictures only where they are needed; Pro designs; small memory for big photos."""
+import asyncio
+import io
+import json
+import re
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+import main
+from backend.services import image_shrink, prompt_builder as pb
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _client(answer, seen):
+    class _C:
+        async def create(self, **kw):
+            seen.append(kw)
+            return NS(choices=[NS(message=NS(content=json.dumps(answer)))])
+    return NS(chat=NS(completions=_C()))
+
+
+def test_picture_quota():
+    assert main._picture_quota("Sun'iy intellekt haqida 10 ta slayd", 10) == 3
+    assert main._picture_quota("Kosmos haqida 10 ta slayd, har bir slaydga rasm qo'y", 10) == 10
+    assert main._picture_quota("Kosmos haqida 10 ta slayd rasm bilan", 10) == 5
+    assert main._picture_quota("10 ta slayd, 2 ta rasm", 10) == 2
+
+
+def test_plan_gives_pictures_only_to_the_chosen_slides(monkeypatch):
+    found, seen = [], []
+    monkeypatch.setattr(main, "_search_images_sync", lambda q, kind, n: found.append(q) or [{"url": f"https://m.example/{q}.jpg"}])
+    plan = {"slides": [{"title": "Muqova", "layout": "cover", "picture": "robot hand"},
+                       {"title": "Tarix", "layout": "timeline", "picture": ""},
+                       {"title": "Alan Turing", "layout": "photo_text", "picture": "alan turing portrait"}]}
+    txt = asyncio.run(main._deep_presearch(_client(plan, seen), "AI 3 ta slayd", 3, None, {}, plan_for="AI 3 ta slayd"))
+    assert found == ["alan turing portrait"]                       # never the cover
+    assert "TAQDIMOT REJASI" in txt and '3. Alan Turing | photo_text | rasm: "alan turing portrait"' in txt
+    assert "2. Tarix | timeline | rasmsiz" in txt and "m.example" in txt
+    assert "art director" in seen[0]["messages"][0]["content"]
+
+
+def test_plan_without_pictures_still_reaches_the_writer(monkeypatch):
+    monkeypatch.setattr(main, "_search_images_sync", lambda *a: (_ for _ in ()).throw(AssertionError("no search")))
+    plan = {"slides": [{"title": "A", "layout": "cover", "picture": ""}, {"title": "B", "layout": "pyramid", "picture": ""}]}
+    txt = asyncio.run(main._deep_presearch(_client(plan, []), "2 ta slayd", 3, None, {}, plan_for="2 ta slayd"))
+    assert "TAQDIMOT REJASI" in txt and "TAYYOR" not in txt
+
+
+def test_too_many_pictures_are_cut(monkeypatch):
+    found = []
+    monkeypatch.setattr(main, "_search_images_sync", lambda q, kind, n: found.append(q) or [{"url": f"https://m.example/{q}.jpg"}])
+    plan = {"slides": [{"title": str(i), "layout": "photo_text", "picture": f"thing {i}"} for i in range(1, 11)]}
+    asyncio.run(main._deep_presearch(_client(plan, []), "x", 10, None, {}, plan_for="Mavzu haqida 10 ta slayd"))
+    assert sorted(set(found)) == ["thing 2", "thing 3", "thing 4"]
+
+
+def test_backdrop_goes_behind_at_most_two_slides():
+    plan = [{"title": str(i), "layout": "quote", "picture": "", "backdrop": f"calm {i}"} for i in range(1, 5)]
+    txt, qs = main._deck_plan_block(plan, 3)
+    assert qs == ["calm 1", "calm 2"] and txt.count("ORQA FON (set_background_url)") == 2
+
+
+def test_prompt_and_js_have_the_same_pro_themes():
+    js = (ROOT / "js/76_pro_design.js").read_text(encoding="utf-8")
+    prompt = (ROOT / "default_system_prompt.txt").read_text(encoding="utf-8")
+    rows = re.findall(r"^    \['([a-z]+)', '.*?', '(#\w{6})', '(#\w{6})', '(#\w{6})', '(#\w{6})', '(#\w{6})', '#\w{6}', '(#\w{6})'", js, re.M)
+    rows += re.findall(r"^    \['(aurora)', 'Shimol yog\\'dusi', '(#\w{6})', '(#\w{6})', '(#\w{6})', '(#\w{6})', '(#\w{6})', '#\w{6}', '(#\w{6})'", js, re.M)
+    assert len({r[0] for r in rows}) == 16
+    for tid, bg, title, body, a1, a2, card in rows:
+        assert re.search(rf'"{tid}" — .*: bg {bg}, title {title}, body {body}, accents {a1} {a2}, card {card}', prompt), tid
+    for item in re.findall(r"KIT\.addItem\('(\w+)'", js):
+        assert f'"item":"{item}"' in prompt, item
+    assert "DEFAULT for NEW slides / presentations = include real" not in prompt
+
+
+def test_theme_art_is_not_sent_as_content():
+    src = (ROOT / "backend/services/prompt_builder.py").read_text(encoding="utf-8")
+    assert 'o.get("ssRole") == "bgdecor"' in src and hasattr(pb, "sanitize_inline")
+
+
+def test_big_photo_is_shrunk():
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (6000, 4000), (200, 80, 20)).save(buf, "JPEG", quality=95)
+    out = image_shrink.shrink(buf.getvalue(), "image/jpeg")
+    data = out[0] if isinstance(out, tuple) else out
+    assert max(Image.open(io.BytesIO(data)).size) <= image_shrink.MAX_SIDE

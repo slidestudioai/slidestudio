@@ -1195,6 +1195,7 @@ window.ssCoverFit = function (img, boxW, boxH, focus, mode, cropPct) {
                   canvas.requestRenderAll();
                 } catch (e) { console.warn('set_background_url apply:', e); }
               }
+              try { if (window.SS_THEMES && SS_THEMES.afterBackMedia) await SS_THEMES.afterBackMedia(dest); } catch (e) { console.warn('bg veil:', e); }
               break;
             }
             case 'duplicate_slide': {
