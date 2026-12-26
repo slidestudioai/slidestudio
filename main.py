@@ -516,6 +516,7 @@ def _simple_plan_system(quota: int, slides: int) -> str:
             + (f"Exactly {slides} slides. " if slides else "Use the number of slides the user asks for, else 8-10. ")
             + "title: in the user's language, short and plain (2-6 words, a label like «Yurak klapanlari»), no slogans, no colons with a second half. "
             "idea: one sentence, the facts this slide must tell. Every slide has its OWN content: no two slides about the same thing. "
+            "For a university / college lesson: slide 2 = the plan («Reja»), slide 3 = the introduction («Kirish»). "
             "Cover EVERY item the user listed. A closed, well-known set is listed COMPLETE. "
             "layout: simple_cover for slide 1; simple_text (title + much text); simple_blocks (2 or 4 texts, each with its own heading: use it wherever the content has 2 or 4 parts); "
             "simple_photo (text + one picture); table only for a real comparison. "

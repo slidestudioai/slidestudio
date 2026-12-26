@@ -49,3 +49,16 @@ def test_a_scheme_is_kept_when_the_looked_at_ones_failed():
 def test_a_labelled_drawing_is_never_a_background():
     _t, qs = main._deck_plan_block([{"title": "A", "layout": "cover"}, {"title": "B", "layout": "big_quote", "backdrop": "human heart anatomy illustration"}], 3, "labor")
     assert qs == []
+
+
+def test_the_prompt_agrees_with_itself():
+    p = (ROOT / "default_system_prompt.txt").read_text(encoding="utf-8")
+    js = "".join(f.read_text(encoding="utf-8") for f in (ROOT / "js").glob("*.js"))
+    listed = p[p.index("### 13. ACTIONS"):p.index("Action semantics")]
+    for a in set(re.findall(r'"action":"([a-z_]+)"', p)):
+        assert a in listed, f"{a}: used in the prompt, not in the list of actions"
+        assert f"'{a}'" in js, f"{a}: the editor does not know it"
+    heads = set(re.findall(r"^#{3,4} (\d+[A-Z]?\d?[a-z]?)\.", p, re.M))
+    assert not set(re.findall(r"[Ss]ections? (\d+[A-Z]?\d?[a-z]?)\b", p)) - heads
+    assert p.index("### DESIGN MODE") < p.index("### 0A.") and p.count("### 0E5.") == 1
+    assert "≥ 30% of the slide empty" not in p and "update_object" not in p

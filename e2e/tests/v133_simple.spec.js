@@ -96,3 +96,21 @@ test('a dark photo on a light theme has a clean edge, no grey fog; a dark theme 
     await dl.saveAs(`${process.env.SHOW}/edge.pptx`);
   }
 });
+
+test('the example of the AI prompt is drawn in big letters; one word of a block can be changed', async ({ page }) => {
+  const txt = require('fs').readFileSync(require('path').join(__dirname, '../../default_system_prompt.txt'), 'utf8');
+  const sec = txt.slice(txt.indexOf('### 0E5.'), txt.indexOf('### 0F.')), i = sec.indexOf('{"action":"insert_slide"');
+  const cmd = JSON.parse(sec.slice(i, sec.indexOf('\n', i)));
+  await openEditor(page);
+  const look = () => page.evaluate(() => (JSON.parse(slides[1].json).objects || []).map((o) => ({ id: o._oid, text: o.text, fs: o.fontSize, role: o.ssRole })));
+  await page.evaluate(async (c) => { await executeAiCommands([Object.assign({}, c, { after: 1 })]); await new Promise((k) => setTimeout(k, 600)); }, cmd);
+  const a = await look();
+  expect(a.length).toBe(9);
+  for (const o of a.filter((x) => x.role === 'body')) expect(o.fs).toBeGreaterThanOrEqual(20);
+  const id = a.find((o) => o.text === "Chap qorincha").id;
+  await page.evaluate(async (d) => { executedActionSignatures.clear(); await executeAiCommands([{ action: 'update_element', slide: 2, id: d, props: { text: 'Chap qorincha (LV)' } }]); await new Promise((k) => setTimeout(k, 500)); }, id);
+  const b = await look();
+  expect(b.filter((o) => o.text === 'Chap qorincha (LV)').length).toBe(1);
+  expect(b.length).toBe(9);
+  expect(await page.evaluate(() => canvas.getObjects().filter((o) => o.text === 'Chap qorincha (LV)').length)).toBe(1);
+});
