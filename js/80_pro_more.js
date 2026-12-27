@@ -88,14 +88,15 @@
     }],
     ikat: ['Atlas', function (T, c) {
       var a = '', b = '', d = '', i, j, w = c ? 118 : 160, h = 196, x0 = c ? 552 : 50;
-      function drop(x, y, rx, ry) {                      // a lozenge with the feathered (stepped) edge of ikat silk
-        var R = [], Z = [], k, m = 9;
+      function drop(x, y, rx, ry, m) {                      // a lozenge with the feathered (stepped) edge of ikat silk
+        var R = [], Z = [], k;
         for (k = 0; k <= m; k++) { var u = k / m, v = Math.sin(u * PI), q = rx * v * (k % 2 ? 0.8 : 1.08), yy = y - ry + 2 * ry * u; R.push([x + q, yy - 7], [x + q, yy + 7]); Z.unshift([x - q, yy + 7], [x - q, yy - 7]); }
-        return poly(R.concat(Z.map(function (z, t) { return t % 2 ? [z[0], z[1]] : z; })), true);
+        return poly(R.concat(Z), true);
       }
       for (i = 0; i < (c ? 4 : 6); i++) for (j = -1; j < 4; j++) {
         var x = x0 + i * w, y = j * h + (i % 2 ? h / 2 : 0) + 20;
-        a += drop(x, y + h / 2, w * 0.44, h * 0.46); b += drop(x, y + h / 2, w * 0.27, h * 0.3); d += drop(x, y + h / 2, w * 0.12, h * 0.15);
+        if (y > 540 || y + h < 0) continue;              // outside the slide: it would only make the file heavier
+        a += drop(x, y + h / 2, w * 0.44, h * 0.46, 10); b += drop(x, y + h / 2, w * 0.27, h * 0.3, 6); d += drop(x, y + h / 2, w * 0.12, h * 0.15, 4);
       }
       return [F(a, T.a1, 0.92, 0.06), F(b, T.a2, 0.98, 0.08), F(d, T.a3, 1, 0.1)];
     }],

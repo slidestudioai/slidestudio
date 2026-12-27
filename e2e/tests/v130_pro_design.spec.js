@@ -50,13 +50,13 @@ test("the AI's background photo stays when set_theme comes last, with a sheet of
 });
 
 test('ready slides: one tap adds a finished slide in the theme of the deck', async ({ page }) => {
-  test.setTimeout(150_000);                                // 25 slides are built one after another
+  test.setTimeout(150_000);                                // 34 slides are built one after another
   const errors = await openEditor(page);
   await page.evaluate(() => SS_THEMES.apply('chip', 'all'));
   const n = await page.evaluate(() => slides.length);
   await page.evaluate(() => SS_KIT.openMenu());
   await page.locator('#ssKitMenu [data-tab="slides"]').click();
-  await expect(page.locator('#ssKitMenu [data-layout]')).toHaveCount(25);
+  await expect(page.locator('#ssKitMenu [data-layout]')).toHaveCount(34);
   await page.locator('#ssKitMenu [data-layout="flow4"]').click();
   await page.waitForFunction((n) => slides.length === n + 1 && canvas.getObjects().length > 12, n);
   const all = await page.evaluate(async () => {
