@@ -23,9 +23,18 @@ def test_the_same_plan_gives_different_skeletons():
     rows = [_lays(SL, i) for i in range(20)]
     assert len({tuple(r) for r in rows}) >= 4
     for r in rows:
-        assert r[0] == "cover" and r[-1] == "conclusion" and r[5] == "versus"
+        assert r[0] == "cover" and r[-1] == "conclusion" and r[5] in ("versus", "table", "compare")
         assert all(a != b for a, b in zip(r, r[1:])), r
         assert all(r.count(x) <= 2 for x in r), r
+
+
+def test_half_coloured_pages_are_rare():
+    # v135: "har doim ishlatyapti" — the coloured half and the two sides were in every deck
+    plan = SL[:6] + [{"title": "P", "layout": "photo_panel", "picture": "red bridge"}] + SL[6:]
+    n = [sum(x in main._HALVES for x in _lays(plan, i)) for i in range(400)]
+    assert max(n) == 1 and 0.25 < sum(n) / len(n) < 0.45
+    p = (ROOT / "default_system_prompt.txt").read_text(encoding="utf-8")
+    assert "most decks have NONE" in p and "one split_panel or versus" not in p
 
 
 def test_photo_slides_go_through_different_compositions():
@@ -33,7 +42,7 @@ def test_photo_slides_go_through_different_compositions():
     for seed in range(10):
         r = _lays(ten, seed)
         assert r[0] == "cover" and set(r[1:]) <= set(main._PHOTO_LAYOUTS)
-        assert len(set(r[1:7])) == 6 and all(a != b for a, b in zip(r, r[1:]))
+        assert len(set(r[1:6])) == 5 and all(a != b for a, b in zip(r, r[1:]))
     d = main._vary_layouts([{"layout": "cover"}, {"layout": "photo_full", "picture": "heart anatomy", "kind": "diagram"}, {"layout": "photo_full"}])
     assert d[1]["layout"] == "photo_card" and d[2]["layout"] not in main._PHOTO_LAYOUTS
 

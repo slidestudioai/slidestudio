@@ -602,7 +602,7 @@
   ].join('');
   document.head.appendChild(css);
 
-  var scope = 'all';
+  var scope = 'all', section = '';
   try { if (window.ssPref && ssPref.get('themeScope') === 'one') scope = 'one'; } catch (e) {}
   function html() {
     var cur = currentThemeOf();
@@ -614,7 +614,14 @@
       return '<button type="button" class="kit' + (k === cur ? ' cur' : '') + '" data-theme="' + k + '" title="' + THEMES[k].label + '"><img alt="" data-tprev="' + k + '"><span>' + THEMES[k].label + '</span></button>';
     }).join('') + '</div>'; };
     var pro = ORDER.filter(function (k) { return THEMES[k].pro; }), old = ORDER.filter(function (k) { return !THEMES[k].pro; });
-    if (pro.length) h += '<div class="kcap kpro">Pro dizaynlar</div>' + grid(pro) + '<div class="kcap kpro">Oddiy mavzular</div>';
+    var G = (window.SS_PRO && SS_PRO.groups) || [], g0 = G.filter(function (g) { return g[0] === section; })[0];
+    if (g0) pro = g0[2].filter(function (k) { return THEMES[k]; });
+    if (pro.length) {                                    // v135: 32 designs are found by sections
+      h += '<div class="kcap kpro">Pro dizaynlar</div>';
+      if (G.length) h += '<div class="kscope ksec">' + [['', 'Hammasi']].concat(G).map(function (g) { return '<button type="button" data-section="' + g[0] + '" class="' + ((g0 ? g0[0] : '') === g[0] ? 'on' : '') + '">' + g[1] + '</button>'; }).join('') + '</div>';
+      h += grid(pro) + (g0 ? '' : '<div class="kcap kpro">Oddiy mavzular</div>');
+      if (g0) return h;
+    }
     return h + grid(old);
   }
   var prevCache = {};
@@ -648,6 +655,7 @@
     })();
   }
   function onClick(b, rerender, closeMenu) {
+    if (b.dataset.section != null) { section = b.dataset.section; rerender(); return true; }
     if (b.dataset.scope) {
       scope = b.dataset.scope === 'one' ? 'one' : 'all';
       try { if (window.ssPref) ssPref.set('themeScope', scope); } catch (e) {}

@@ -436,20 +436,26 @@ _PHOTO_LAYOUTS = ("photo_side", "photo_full", "photo_top", "photo_card", "photo_
 # v131: blocks that can tell the same thing. The server (not the AI) decides which of them this deck uses: the AI alone
 # always took the same row — plan, list, coloured half, 3 cards, boxes with arrows, two sides, stairs — for every topic.
 import random as _random
-_SAME_JOB = (("open_list", "open_columns", "split_panel", "mindmap", "feature_cards"), ("flow", "stairs", "timeline"))
-_PLAN_LAYOUTS = ("cover, open_list, open_columns, split_panel, timeline, feature_cards, stairs, pyramid, flow, mindmap, versus, ring_stat, "
+_SAME_JOB = (("open_list", "open_columns", "split_panel", "mindmap", "feature_cards", "bento"), ("flow", "stairs", "timeline", "roadmap"))
+# v135: half of the page in one strong colour. Nice once, but the AI put two or three of them into EVERY deck. Most decks get
+# none, some get one; the same content goes into a calm block.
+_HALVES = ("split_panel", "versus", "photo_panel")
+_HALF_SHARE = 0.35
+_PLAN_LAYOUTS = ("cover, open_list, open_columns, split_panel, timeline, feature_cards, stairs, pyramid, flow, mindmap, bento, roadmap, cycle, compare, versus, ring_stat, metrics, "
                  "big_stat, chart, table, big_quote, conclusion, " + ", ".join(_PHOTO_LAYOUTS))
 _KINDS = {"diagram": "diagram", "map": "diagram", "scan": "diagram", "diagram_or_map": "diagram", "medical_scan": "diagram"}
 _PRO_THEMES = ("neural", "chip", "aurora", "terrain", "world", "botanic", "labor", "market", "sunrise", "deco", "blueprint", "girih",
-               "orbit", "library", "city", "bauhaus")
-_DARK_THEMES = {"neural", "chip", "aurora", "terrain", "world", "deco", "blueprint", "orbit", "city"}
+               "orbit", "library", "city", "bauhaus",
+               "medic", "algebra", "atom", "reef", "summit", "vinyl", "arena", "citrus", "atlas", "swiss", "glass", "matrix", "justice", "origami", "energy", "arch")
+_DARK_THEMES = {"neural", "chip", "aurora", "terrain", "world", "deco", "blueprint", "orbit", "city", "atom", "reef", "vinyl", "arena", "matrix"}
 
 
 def _vary_layouts(slides: list, rnd: Any = _random) -> list:
     """The planner's slides with a mixed skeleton: no layout twice in a row, none more than twice in a deck, photo slides
     go through different compositions. Only blocks that do the same job are exchanged, so the content still fits."""
     out, used, prev = [], {}, ""
-    photo = list(_PHOTO_LAYOUTS)
+    halves = 1 if rnd.random() < _HALF_SHARE else 0             # how many half-coloured slides this deck may have
+    photo = [p for p in _PHOTO_LAYOUTS if p != "photo_panel"]
     rnd.shuffle(photo)
     first_list = rnd.choice(("open_list", "open_columns", "mindmap", "open_list"))
     turn = 0
@@ -464,17 +470,23 @@ def _vary_layouts(slides: list, rnd: Any = _random) -> list:
             if _KINDS.get(str(x.get("kind") or "").lower()):
                 lay = "photo_card"                              # a scheme is shown whole, never cropped or faded
             else:
-                lay = photo[turn % len(photo)]
-                turn += 1
+                if lay != "photo_panel" or not halves or prev in _HALVES:
+                    lay = photo[turn % len(photo)]
+                    turn += 1
         elif lay in _PHOTO_LAYOUTS:
             lay = "open_columns"
         elif i == 1 and lay == "open_list" and len(slides) > 4:
             lay = first_list
+        if lay in ("split_panel", "versus") and not halves:
+            calm = ("compare", "table") if lay == "versus" else ("open_list", "open_columns", "mindmap")
+            lay = min((c for c in calm if c != prev), key=lambda c: used.get(c, 0))
         group = next((g for g in _SAME_JOB if lay in g), None)
         if group and (lay == prev or used.get(lay, 0) >= (2 if len(slides) > 6 else 1)):
-            free = [g for g in group if g != prev]
+            free = [g for g in group if g != prev and (halves or g not in _HALVES)]
             low = min(used.get(g, 0) for g in free)
             lay = rnd.choice([g for g in free if used.get(g, 0) == low])
+        if lay in _HALVES:
+            halves = 0
         used[lay] = used.get(lay, 0) + 1
         prev = lay
         x["layout"] = lay
@@ -488,14 +500,17 @@ def _deck_plan_system(quota: int, slides: int) -> str:
             + "theme: the design that fits the topic best, one of " + ", ".join(_random.sample(_PRO_THEMES, len(_PRO_THEMES)))
             + " (neural AI/data, chip hardware/networks, aurora art/psychology, terrain geography/travel, world economy/languages, botanic biology/food, "
               "labor chemistry/medicine/physics, market business/reports, sunrise school/health/family, deco luxury/events, blueprint engineering/maths, girih "
-              "Uzbekistan/history/culture, orbit space, library literature/philosophy, city law/society/tourism, bauhaus design/children); when two fit, take the one named first here. "
+              "Uzbekistan/history/culture, orbit space, library literature/philosophy, city law/society/tourism, bauhaus design/children, "
+              "medic medicine/anatomy, algebra maths/statistics, atom physics/chemistry, reef oceans/water, summit goals/climate/mountains, vinyl music/media, arena sport, citrus food/vitamins, "
+              "atlas Uzbek crafts/traditions, swiss strict modern business, glass apps/start-ups, matrix programming/security, justice law/state/ancient history, origami school/creativity, "
+              "energy renewable energy/ecology, arch architecture/culture); when two fit, take the one named first here. "
             + (f"Exactly {slides} slides. " if slides else "Use the number of slides the user asks for, else 7-10. ")
             + "First think who the audience is (a 2nd-grade pupil, a student, a manager …) and fit the depth and words to it. "
             "title: in the user's language, a conclusion, not a label (not «Tarix» but «Uch kashfiyot sohani o'zgartirdi»); never put a number you are not sure of in it. "
             "idea: one sentence, the single thing the listener must remember from this slide. The slides follow one logical line; the last one = takeaways. "
             "Every 3-4 slides one with real evidence (chart, table, big_stat, ring_stat) IF you are sure of the figures; never invent figures. "
-            "Process -> flow / stairs, comparison -> versus / table, dates -> timeline, parts -> mindmap / pyramid. "
-            f"layout: one of {_PLAN_LAYOUTS}; never the same one twice in a row, at least 5 different ones, feature_cards / flow (text in boxes) on at most a third of the slides. "
+            "Process -> flow / stairs / roadmap, a process that returns to its start -> cycle, comparison -> compare / table, dates -> timeline, parts -> mindmap / pyramid / bento, 2-4 key numbers -> metrics. "
+            f"layout: one of {_PLAN_LAYOUTS}; never the same one twice in a row, at least 5 different ones, feature_cards / flow / bento (text in boxes) on at most a third of the slides; split_panel, versus, photo_panel (half of the page in one colour): at most ONE of them in a deck, usually none. "
             "picture: an ENGLISH photo search query of 2-4 words naming ONE concrete visible thing that is part of the topic (a person, place, building, "
             'device, organ, animal, artwork, historical event), or "" when a photo would only decorate. '
             f"At most {quota} slides may have a picture. Always \"\" for: cover, plan, chart, table, timeline, pyramid, conclusion"
@@ -508,9 +523,9 @@ def _deck_plan_system(quota: int, slides: int) -> str:
 
 # v134: SIMPLE = easy to understand. The planner keeps the design, but takes few words and calm layouts.
 _SIMPLE_PLAN = (" THE USER WANTS IT SIMPLE (easy to understand, few words): title = 2-6 everyday words; idea = one short sentence a school pupil understands; "
-                "theme = prefer a light calm one (labor, market, botanic, sunrise, library, girih) when it fits the topic; "
-                "layout only: cover, open_list, open_columns, feature_cards, flow, timeline, versus, big_stat, photo_side, photo_card, conclusion; one idea per slide.")
-_EASY = {"mindmap": "open_columns", "pyramid": "open_list", "stairs": "flow", "split_panel": "open_list", "ring_stat": "big_stat"}
+                "theme = prefer a light calm one (labor, market, botanic, sunrise, library, girih, medic, algebra, summit, energy) when it fits the topic; "
+                "layout only: cover, open_list, open_columns, feature_cards, flow, timeline, cycle, compare, big_stat, photo_side, photo_card, conclusion; one idea per slide.")
+_EASY = {"mindmap": "open_columns", "pyramid": "open_list", "stairs": "flow", "roadmap": "flow", "bento": "feature_cards", "versus": "compare", "metrics": "big_stat", "split_panel": "open_list", "ring_stat": "big_stat"}
 
 
 def _easy_layouts(slides: list) -> list:
@@ -711,7 +726,7 @@ async def _presearch_run(client: Any, context: str, max_q: int = 3, websocket: A
                 blocks.append(f'"{q}":\n' + "\n".join(lines))
     for q, f in zip(qs, res):                       # a planned picture was not found: the slide gets a layout without a hole
         if not (isinstance(f, list) and any(isinstance(x, dict) and x.get("url") for x in f)):
-            plan_block = (plan_block.replace(f'rasm: "{q}"', "rasmsiz (rasm topilmadi: " + ("hand_text qiling" if hand else "photo_… o'rniga open_columns / split_panel va ikonka") + "; PART A da shu rasm topilmaganini ayting)")
+            plan_block = (plan_block.replace(f'rasm: "{q}"', "rasmsiz (rasm topilmadi: " + ("hand_text qiling" if hand else "photo_… o'rniga open_columns va ikonka") + "; PART A da shu rasm topilmaganini ayting)")
                           .replace(f' | ORQA FON (set_background_url): "{q}"', ""))
     if not blocks:
         return plan_block

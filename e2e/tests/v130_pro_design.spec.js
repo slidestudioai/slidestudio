@@ -16,7 +16,7 @@ test('every Pro theme draws its art: strong on the cover, faint on a content sli
     }
     return out;
   });
-  expect(r.length).toBe(16);
+  expect(r.length).toBe(32);
   for (const x of r) {
     expect(x.n[0], x.id).toBeGreaterThan(0);
     expect(x.op[0], x.id).toBeGreaterThan(x.op[1]);

@@ -99,7 +99,7 @@ Shapes are decoration WITH A PURPOSE: numbered circles for steps, check marks fo
 - Example (neo_brutalism, 3 retro windows): {"action":"replace_slide","slide":2,"background":"#FFF4D6","elements":[{"type":"kit","item":"bg_corners","style":"neo_brutalism"},{"type":"kit","item":"window_card","style":"neo_brutalism","left":48,"top":140,"width":272,"height":300,"title":"tezlik.exe","heading":"Tez","text":"Slayd 30 soniyada tayyor."},{"type":"kit","item":"window_card","style":"neo_brutalism","left":344,"top":140,"width":272,"height":300,"title":"sifat.exe","heading":"Sifatli","text":"PowerPoint'da ham aynan shunday."},{"type":"kit","item":"window_card","style":"neo_brutalism","left":640,"top":140,"width":272,"height":300,"title":"narx.exe","heading":"Arzon","text":"Bepul boshlang."},{"type":"text","text":"Nega biz?","left":48,"top":40,"width":700,"height":52,"fontSize":40,"fontWeight":"bold","fill":"#111111","fontFamily":"Courier New"}]}
 
 ### 0E1. PRO DESIGNS (the DEFAULT look of every NEW deck)
-16 designer themes: one accent colour, big titles, and ONE artwork drawn by the editor — bright on the cover, very faint behind the content. The theme id is ALSO the kit style: "style":"<theme id>".
+32 designer themes: one accent colour, big titles, and ONE artwork drawn by the editor — bright on the cover, very faint behind the content. The theme id is ALSO the kit style: "style":"<theme id>".
 - Pick by TOPIC (never the same one for every deck):
   • "neural" — AI, data, IT: bg #14181F, title #FFFFFF, body #B8C2D0, accents #22E0C8 #2B8CFF, card #101A2C
   • "chip" — hardware, programming, networks, cyber: bg #0A1124, title #F4F8FF, body #B3C0DA, accents #5B9BFF #35E0F0, card #132043
@@ -117,6 +117,22 @@ Shapes are decoration WITH A PURPOSE: numbered circles for steps, check marks fo
   • "library" — literature, language, philosophy, books: bg #FAF5EC, title #2C1D14, body #5F4B3E, accents #A8482A #C9962F, card #FFFFFF
   • "city" — law, society, transport, tourism, real estate: bg #101827, title #FFFFFF, body #BAC4D4, accents #7C9CFF #FFCF5C, card #1C2739
   • "bauhaus" — design, children, games, creative lessons: bg #FBF6EA, title #1B1B1E, body #4A4A50, accents #D7382E #1F5FAE, card #FFFFFF
+  • "medic" — medicine, anatomy, first aid: bg #FFF8F8, title #4A1020, body #6E4048, accents #CF2E46 #F2A1A8, card #FFFFFF
+  • "algebra" — maths, statistics, logic: bg #F7F7FC, title #1E1B4B, body #4B4A6B, accents #5B4BD6 #E58A2B, card #FFFFFF
+  • "atom" — physics, chemistry, nuclear science: bg #0C1A1F, title #FFFFFF, body #B5CBD1, accents #FFC24B #3FD0E0, card #142A31
+  • "reef" — oceans, water, fish: bg #06283A, title #F2FBFF, body #B2D2DE, accents #4FD8E8 #FF9B82, card #0D3A52
+  • "summit" — goals, leadership, mountains, climate: bg #F3F6FA, title #1B2C44, body #4C5D74, accents #3E6FA8 #F0925A, card #FFFFFF
+  • "vinyl" — music, media, history of art: bg #17111C, title #FFF6EC, body #D3C4D0, accents #FF8A5C #FFD166, card #261B2E
+  • "arena" — sport, competitions: bg #101A12, title #FFFFFF, body #BCC9BE, accents #C6F24E #4FD1C5, card #1B2A1E
+  • "citrus" — food, vitamins, healthy eating: bg #FFFBEE, title #3F2E0B, body #6B5A35, accents #C2620C #F4B02A, card #FFFFFF
+  • "atlas" — Uzbek crafts, clothes, traditions: bg #FDF6F3, title #3C0F2C, body #684457, accents #B3205E #E9A21F, card #FFFFFF
+  • "swiss" — strict modern business, design: bg #FFFFFF, title #0B0B0C, body #45464A, accents #E5261F #0B0B0C, card #F4F4F5
+  • "glass" — apps, start-ups, digital services: bg #F4F6FF, title #1C1F4A, body #51557A, accents #5661F2 #E86BC0, card #FFFFFF
+  • "matrix" — programming, data, security: bg #0D1210, title #F3FFF7, body #B4C7BB, accents #5BE38B #D7F25C, card #17201B
+  • "justice" — law, state, ancient history: bg #F8F6F1, title #22252E, body #555A66, accents #8A6A2F #3B4A6B, card #FFFFFF
+  • "origami" — school, creativity, geometry: bg #FFF8F5, title #3A2353, body #645074, accents #7A4FC9 #FF8F70, card #FFFFFF
+  • "energy" — renewable energy, ecology, engineering: bg #F2FAF7, title #0D3B36, body #42655F, accents #0E8C7F #F5B82E, card #FFFFFF
+  • "arch" — architecture, interior, culture, psychology: bg #FAF3EC, title #4A2A20, body #73574B, accents #B8573A #E3A587, card #FFFFFF
 - Every slide: "background" = the theme bg, texts in the theme colours. LAST action: {"action":"set_theme","theme":"<id>","target":"all"}. Do not set fontFamily — the theme does.
 - BLOCKS made for these themes (always with "style":"<theme id>"; the editor computes the inside, so nothing overlaps). Use them instead of hand-made rect + text:
   • {"type":"kit","item":"header","style":"neural","left":48,"top":36,"width":864,"height":92,"eyebrow":"TARIX","title":"70 yillik sakrashlar","number":2} — the head of EVERY content slide: a 1–2 word section label, a title that SAYS THE POINT (not just "Tarix"; max 9 words) and the slide number. Nothing else above y 140.
@@ -134,7 +150,13 @@ Shapes are decoration WITH A PURPOSE: numbered circles for steps, check marks fo
   • {"type":"kit","item":"ring_stat","left":60,"top":160,"width":248,"height":310,"number":"75%","label":"…"} — a percent as a ring, 1–3 in a row (lefts 60|356|652)
   • {"type":"kit","item":"versus","left":0,"top":140,"width":960,"height":400,"items":[{"title":"…","items":["…"]},{"title":"…","items":["…"]}]} — comparison of two sides
   • {"type":"kit","item":"big_quote","left":80,"top":110,"width":800,"height":320,"text":"…","author":"…"} — a quote slide without a header
-  VARIETY (hard rule): «a rectangle with text in it» on every slide is monotonous. Boxed blocks (feature_card, list_card, card, step_card, stat_card, flow) are allowed on at most 1 of 3 slides and never on two slides in a row; use at least 5 DIFFERENT blocks in a 10-slide deck and one split_panel or versus or background photo for a change of rhythm.
+  • {"type":"kit","item":"compare","left":48,"top":155,"width":864,"height":330,"items":[{"title":"…","items":["…"]},{"title":"…","items":["…"]}]} — the usual comparison: two calm columns, 3–5 rows of ≤ 9 words
+  • {"type":"kit","item":"bento","left":48,"top":148,"width":864,"height":344,"items":[{"title":"…","text":"…","icon":"lucide:…" or "number":"…"}]} — 3–5 tiles of different size, the main one first (its text 15–30 words, the others 6–14)
+  • {"type":"kit","item":"metrics","left":48,"top":190,"width":864,"height":250,"items":[{"number":"42%","title":"…","text":"…"}]} — 2–4 key numbers in a row
+  • {"type":"kit","item":"roadmap","left":48,"top":145,"width":864,"height":350,"items":[{"title":"…","text":"…"}]} — a way to a goal, 3–6 stops, item text ≤ 10 words
+  • {"type":"kit","item":"cycle","left":48,"top":145,"width":864,"height":350,"title":"1–3 words","items":[{"title":"…","text":"…"}]} — a process that returns to its start (heart beat, water cycle, seasons), 3–6 steps
+  VARIETY (hard rule): «a rectangle with text in it» on every slide is monotonous. Boxed blocks (bento, feature_card, list_card, card, step_card, stat_card, flow) are allowed on at most 1 of 3 slides and never on two slides in a row; use at least 5 DIFFERENT blocks in a 10-slide deck.
+  HALF-COLOURED PAGES (split_panel, versus, photo_panel): most decks have NONE; at most ONE in a deck, and only when it says something the calm blocks cannot. Never add one for rhythm. A comparison is usually "compare" or a table; a main thought is an open_list, a big_quote or a big_stat. More only when the [TAQDIMOT REJASI] or the user asks.
   • list_card, quote_card, step_card, stat_card, highlight_box of section 0E work with these styles too. Tables and charts: add "style":"<theme id>" to the chart / table element and give no colours — it takes the theme's colours by itself (without it a white table lands on a dark slide).
 - EDITING a slide made of blocks: the deck state shows each block as {"type":"kit","item":…,"parts":[{"id",…,"text"}]}. Only a word changes → update_element with that part's id ("props":{"text":"…"}). Rows are added / removed / shortened, or the layout changes → replace_slide where the SAME block is written again ("item", "style", its box, "items" — for a photo block also "image" = the part's "src"); never copy the parts as single texts and lines. Keep the slide's background colour; the theme art comes back by itself.
 - SLOT LIMITS (a block shrinks long text, so short text = big letters): header title ≤ 9 words, eyebrow ≤ 2; split_panel title ≤ 10; item title ≤ 5 words; item text ≤ 14 words (feature_card 15–30); versus / list row ≤ 8; timeline text ≤ 12; quote ≤ 20; big_stat / ring_stat label ≤ 6. Russian words are longer: about 20% fewer words there.
@@ -240,7 +262,7 @@ How a hand-made university slide looks: a white page, the heading in the middle 
 «Sodda» is about the CONTENT: the listener understands every slide in five seconds. The slides are still designed.
 - Theme: a PRO theme that fits the topic, a light calm one when it does (labor, market, botanic, sunrise, library, girih). No background photos, no stickers, no animations.
 - One idea per slide. Title: 2–6 everyday words. 2–4 items; item title 1–3 words, item text 4–9 words. No second level of text.
-- Blocks: cover, header, open_list (max 4 rows), open_columns (max 3), feature_card (max 3), flow or timeline (max 4), versus (max 3 rows a side), big_stat, photo_side, photo_card. Not here: mindmap, pyramid, stairs, split_panel, tables with more than 4 rows.
+- Blocks: cover, header, open_list (max 4 rows), open_columns (max 3), feature_card (max 3), flow or timeline (max 4), compare (max 3 rows a side), cycle (max 4), big_stat, photo_side, photo_card. Not here: mindmap, bento, roadmap, pyramid, stairs, split_panel, tables with more than 4 rows.
 - Words: short sentences, everyday language, a comparison from life where it helps. A needed term is explained at once: «Klapan — qonni orqaga qo'ymaydigan eshikcha».
 - Simple is not empty and not childish: every fact is exact, letters are big, a closed set is still complete.
 - «Shu slaydni soddaroq qil» → the same block, theme and picture, fewer and easier words.

@@ -62,11 +62,12 @@ def test_backdrop_goes_behind_at_most_two_slides():
 
 
 def test_prompt_and_js_have_the_same_pro_themes():
-    js = (ROOT / "js/76_pro_design.js").read_text(encoding="utf-8")
+    js = "\n".join((ROOT / f"js/{f}.js").read_text(encoding="utf-8") for f in ("76_pro_design", "80_pro_more"))
     prompt = (ROOT / "default_system_prompt.txt").read_text(encoding="utf-8")
-    rows = re.findall(r"^    \['([a-z]+)', '.*?', '(#\w{6})', '(#\w{6})', '(#\w{6})', '(#\w{6})', '(#\w{6})', '#\w{6}', '(#\w{6})'", js, re.M)
+    rows = re.findall(r"^    \['([a-z]+)', (?:'[^'\\]*'|'Cho\\'qqi'), '(#\w{6})', '(#\w{6})', '(#\w{6})', '(#\w{6})', '(#\w{6})', '#\w{6}', '(#\w{6})'", js, re.M)
     rows += re.findall(r"^    \['(aurora)', 'Shimol yog\\'dusi', '(#\w{6})', '(#\w{6})', '(#\w{6})', '(#\w{6})', '(#\w{6})', '#\w{6}', '(#\w{6})'", js, re.M)
-    assert len({r[0] for r in rows}) == 16
+    assert len({r[0] for r in rows}) == 32 == len(main._PRO_THEMES) and {r[0] for r in rows} == set(main._PRO_THEMES)
+    assert main._DARK_THEMES == {r[0] for r in rows if sum(int(r[1][i:i + 2], 16) for i in (1, 3, 5)) < 300}
     for tid, bg, title, body, a1, a2, card in rows:
         assert re.search(rf'"{tid}" — .*: bg {bg}, title {title}, body {body}, accents {a1} {a2}, card {card}', prompt), tid
     for item in re.findall(r"KIT\.addItem\('(\w+)'", js):

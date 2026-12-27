@@ -102,6 +102,8 @@ _HAND_RE = _re.compile(
     r"\bq" + _O + r"l(?:da|im\s?da|i\s?da)\s+(?:yas|yos|qilin|qilg|tayyorla|chiz|ishla)" + _A + r"(?:dek|day|dak|\s+kabi|\s+" + _O + r"xsha" + _A + r")"
     r"|\b(?:talaba|student|" + _O + r"quvchi|" + _O + r"zim|odam)\s+(?:" + _O + r"zi\s+)?(?:yas|qil|yig)" + _A + r"(?:dek|day|\s+kabi|\s+" + _O + r"xsha" + _A + r")"
     r"|\b(?:dizayn|bezak)(?:i|lar)?siz\b|\bai\s+(?:yas|qil)" + _A + r"\s*(?:ga|dek)?\s*" + _O + r"xshamas"
+    r"|\bai\s+(?:yas|qil|yoz)" + _A + r"\s+(?:bili?n|sezil)" + _A + r"(?:\s+qol" + _A + r")?(?<=mas|asn|sin)"
+    r"|чтобы\s+не\s+(?:было\s+)?(?:видно|заметно|понятно)[^.\n]{0,30}\b(?:ии|ai|нейросет)"
     r"|(?:как\s+будто|словно|как)\s+(?:сам|студент|вручную|руками)" + _A + r"|\bбез\s+(?:дизайна|украшений|оформления)"
     r"|\bplain\s+(?:design|slides?|presentation|deck|look|style|white)|\bhand[- ]?made\b|\bnot\s+(?:look\s+)?(?:like\s+)?ai\b", _re.I)
 _SIMPLE_RE = _re.compile(

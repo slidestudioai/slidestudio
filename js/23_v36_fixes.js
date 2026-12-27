@@ -307,7 +307,7 @@
       var objs = cv.getObjects ? cv.getObjects() : [];
       var texts = objs.filter(function (o) { return isTB(o) && o.__aiTop != null && String(o.text || '').trim() && !o.angle; });
       if (!texts.length) return;
-      var cards = objs.filter(function (o) { if (!isShape(o)) return false; var bb = box(o); return (bb.w * bb.h >= 0.06 * SW * SH || (bb.w >= 160 && bb.h >= 90)) && !(bb.w >= SW * 0.95 && bb.h >= SH * 0.95); });
+      var cards = objs.filter(function (o) { if (!isShape(o) || o.ssRole === 'link') return false; /* v135: the road that joins the stops is not a card */ var bb = box(o); return (bb.w * bb.h >= 0.06 * SW * SH || (bb.w >= 160 && bb.h >= 90)) && !(bb.w >= SW * 0.95 && bb.h >= SH * 0.95); });
       var fixed = objs.filter(function (o) {
         if (texts.indexOf(o) >= 0 || !isItem(o) || isAnyText(o)) return false;
         var bb = box(o); return bb.w * bb.h < 0.5 * SW * SH;
