@@ -166,6 +166,10 @@
     var bodyFill = el.bodyFill || '#ffffff', stripeColor = el.stripeColor || '#f1f5f9', bodyColor = el.bodyColor || '#1f2937', borderColor = el.borderColor || '#dbe1ea';
     var cellStyles = (el.cellStyles && typeof el.cellStyles === 'object') ? el.cellStyles : {};
     var L = layoutTable(rows, width, maxH, fs0, header);
+    if (el.roomy && L.total < maxH) {                     // v136: the rows grow (not more than twice), the page is not half empty
+      var grow = Math.min(2, maxH / L.total);
+      L.rowH = L.rowH.map(function (h) { return Math.floor(h * grow); }); L.total = sum(L.rowH);
+    }
     var objs = [], y = 0;
     rows.forEach(function (r, ri) {
       var isH = header && ri === 0, rh = L.rowH[ri], x = 0;
@@ -189,7 +193,7 @@
     var g = new fabric.Group(objs, { left: left, top: top, subTargetCheck: false, objectCaching: false });
     g.ssKind = 'table';
     g.ssSpec = { v: LAYOUT_V, rows: rows, header: header, headerFill: hFill, headerColor: hCol, stripe: stripe,
-      bodyFill: bodyFill, stripeColor: stripeColor, bodyColor: bodyColor, borderColor: borderColor, cellStyles: cellStyles,
+      bodyFill: bodyFill, stripeColor: stripeColor, bodyColor: bodyColor, borderColor: borderColor, cellStyles: cellStyles, roomy: el.roomy ? true : undefined,
       fs: L.fs, fs0: fs0, w: width, h: L.total, maxH: maxH, colW: L.colW, rowHs: L.rowH, rowH: L.total / rows.length,
       padX: PAD_X, padY: PAD_Y, lh: CELL_LH, fontOk: fontReady() };
     try { if (el.id) g.set('id', el.id); } catch (e) {}

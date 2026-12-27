@@ -6,7 +6,7 @@ test('the sections show only their designs; one tap applies one', async ({ page 
   const errors = await openEditor(page);
   await page.evaluate(() => SS_KIT.openMenu());
   await page.locator('#ssKitMenu [data-tab="themes"]').click();
-  await expect(page.locator('#ssKitMenu [data-section]')).toHaveCount(8);
+  await expect(page.locator('#ssKitMenu [data-section]')).toHaveCount(9);
   const r = await page.evaluate(() => { const g = SS_PRO.groups.flatMap((x) => x[2]); return { lost: SS_PRO.ids.filter((i) => !g.includes(i)), bad: g.filter((i) => !SS_THEMES.THEMES[i]), lays: SS_PRO.LAYOUTS.map((l) => l[0]).filter((i) => SS_PRO.layoutGroups.filter((x) => x[1].includes(i)).length !== 1) }; });
   expect(r).toEqual({ lost: [], bad: [], lays: [] });
   await page.locator('#ssKitMenu [data-section="culture"]').click();

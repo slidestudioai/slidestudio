@@ -249,7 +249,7 @@
     var h = hexOf(fill);
     return h && T.pro && [T.a1, T.a2, T.a3].some(function (a) { return a.toUpperCase() === h; }) ? h : null;
   }
-  var ROLE_FONT = { title: 'fontTitle', heading: 'fontTitle', number: 'fontTitle' };
+  var ROLE_FONT = { title: 'fontTitle', hand_title: 'fontTitle', heading: 'fontTitle', number: 'fontTitle' };
   var TXT_KEYS = ['ink', 'muted', 'accent', 'onAccent', 'barInk'];
   var BOX_KEYS = { bar: ['bar', 'border', 'card'], frame: ['card', 'highlight', 'tag', 'accent'], accent: ['accent'], dot: ['accent', 'accent2', 'accent3'] };
   var ALL_KEYS = ['card', 'accent', 'accent2', 'accent3', 'bar', 'highlight', 'tag', 'border', 'ink'];
@@ -314,7 +314,7 @@
     var bg = hexOf(T.bg);
     objs.forEach(function (o, i) {
       if (!o || !isText(o) || !o.ssKit || o.ssRole === 'bgdecor') return;
-      var hand = /^(hand|simple)_/.test(String(o.ssKitItem || '')), f = hexOf(o.fill);
+      var hand = /^(hand|simple)_/.test(String(o.ssKitItem || '')) && /^(title|body)$/.test(String(o.ssRole || '')), f = hexOf(o.fill);   // v136: a coloured hand-made slide has the roles hand_…
       if (!hand) {
         if (!f || !bg || contrast(f, bg) >= 2.5) return;
         var b = jbox(o), cx = b.left + b.width / 2, cy = b.top + b.height / 2;
@@ -324,7 +324,7 @@
           if (r.width >= 24 && r.height >= 16 && cx >= r.left && cx <= r.left + r.width && cy >= r.top && cy <= r.top + r.height) return;
         }
       }
-      var v = o.ssRole === 'title' ? T.title : T.body;
+      var v = /title$/.test(o.ssRole || '') ? T.title : T.body;
       clearStyleKeys(o, ['fill']);
       if (o.set) o.set('fill', v); else o.fill = v;
     });
@@ -345,9 +345,9 @@
     });
   }
   /** v130: is it a title slide? The first slide, with little text and no picture (Pro art is the picture there) */
-  function isCover(idx, objs) {
+  function isCover(idx, objs, T) {
     if (idx !== 0) return false;
-    if (objs.some(function (o) { return o && /^(hand|simple)_/.test(String(o.ssKitItem || '')); })) return false;   // v134: its text is in the middle: faint art
+    if (!(T && T.tpl != null) && objs.some(function (o) { return o && /^(hand|simple)_/.test(String(o.ssKitItem || '')); })) return false;   // v134: its text is in the middle: faint art
     var words = 0, busy = 0;
     objs.forEach(function (o) {
       if (!o || o.ssRole === 'bgdecor') return;
@@ -379,7 +379,7 @@
       } catch (e) {}
     }
     recolorCards(c.getObjects(), T); readable(c.getObjects(), T);
-    var objs = await toObjects(decorParts(T, media ? 'veil' : null, isCover(idx, c.getObjects())));
+    var objs = await toObjects(decorParts(T, media ? 'veil' : null, isCover(idx, c.getObjects(), T)));
     for (var i = objs.length - 1; i >= 0; i--) {
       try { if (typeof ensureObjectId === 'function') ensureObjectId(objs[i]); } catch (e) {}
       lockDecor(objs[i]);
@@ -444,7 +444,7 @@
       o.fill = accentOf(T, o.fill) || (isTitle ? T.title : T.body); o.fontFamily = isTitle ? T.fontTitle : T.fontBody;
     });
     try { if (window.SS_CROSSWORD) SS_CROSSWORD.recolorJson(objs, T); } catch (e) {}   // v71
-    j.objects = (await decorJson(T, isCover(idx, objs), media ? 'veil' : null)).concat(objs);
+    j.objects = (await decorJson(T, isCover(idx, objs, T), media ? 'veil' : null)).concat(objs);
     s.json = JSON.stringify(j);
     try { if (typeof refreshSlideThumb === 'function') refreshSlideThumb(idx); } catch (e) {}
     return true;
@@ -614,12 +614,14 @@
       return '<button type="button" class="kit' + (k === cur ? ' cur' : '') + '" data-theme="' + k + '" title="' + THEMES[k].label + '"><img alt="" data-tprev="' + k + '"><span>' + THEMES[k].label + '</span></button>';
     }).join('') + '</div>'; };
     var pro = ORDER.filter(function (k) { return THEMES[k].pro; }), old = ORDER.filter(function (k) { return !THEMES[k].pro; });
-    var G = (window.SS_PRO && SS_PRO.groups) || [], g0 = G.filter(function (g) { return g[0] === section; })[0];
+    var tpl = old.filter(function (k) { return THEMES[k].tpl != null; });
+    old = old.filter(function (k) { return THEMES[k].tpl == null; });
+    var G = ((window.SS_PRO && SS_PRO.groups) || []).concat(tpl.length ? [['simple', 'Sodda shablonlar', tpl]] : []), g0 = G.filter(function (g) { return g[0] === section; })[0];
     if (g0) pro = g0[2].filter(function (k) { return THEMES[k]; });
     if (pro.length) {                                    // v135: 32 designs are found by sections
       h += '<div class="kcap kpro">Pro dizaynlar</div>';
       if (G.length) h += '<div class="kscope ksec">' + [['', 'Hammasi']].concat(G).map(function (g) { return '<button type="button" data-section="' + g[0] + '" class="' + ((g0 ? g0[0] : '') === g[0] ? 'on' : '') + '">' + g[1] + '</button>'; }).join('') + '</div>';
-      h += grid(pro) + (g0 ? '' : '<div class="kcap kpro">Oddiy mavzular</div>');
+      h += grid(pro) + (g0 ? '' : (tpl.length ? '<div class="kcap kpro">Sodda shablonlar</div>' + grid(tpl) : '') + '<div class="kcap kpro">Oddiy mavzular</div>');
       if (g0) return h;
     }
     return h + grid(old);

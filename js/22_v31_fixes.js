@@ -134,7 +134,7 @@
     var cb = bbox(card), res = [];
     for (var i = idx + 1; i < objs.length; i++) {
       var o = objs[i];
-      if (!isText(o) || o.angle || o.visible === false) continue;
+      if (!isText(o) || o.angle || o.visible === false || /^hand_/.test(o.ssRole || '')) continue;   // v136: js/79 has measured its text already
       var b = o.getBoundingRect(true, true);
       var cx = b.left + b.width / 2, cy = b.top + b.height / 2;
       var inCenter = cx >= cb.l && cx <= cb.r && cy >= cb.t && cy <= cb.b;

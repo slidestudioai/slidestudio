@@ -540,12 +540,16 @@ def _easy_layouts(slides: list) -> list:
 
 
 _HAND_LAYOUTS = ("hand_cover", "hand_text", "hand_blocks", "hand_photo", "table")
+_HAND_MORE = ("timeline", "flow", "compare")                  # v136: drawn in the colours of the template, at most two in a deck
+_TIDY = {"tidy_blue": "technology, IT, business", "tidy_green": "nature, ecology, biology", "tidy_red": "medicine, heart, safety", "tidy_teal": "chemistry, health, geography",
+         "tidy_violet": "psychology, art, literature", "tidy_orange": "school, food, economy", "tidy_navy": "law, state, official", "tidy_brown": "history, culture, religion",
+         "tidy_dark": "space, physics, cyber security", "tidy_pink": "children, family, languages"}
 
 
-def _hand_plan_system(quota: int, slides: int) -> str:
+def _hand_plan_system(quota: int, slides: int, plain: bool = False) -> str:
     """v133: the planner of a deck that must look like a student made it by hand."""
-    return ("You plan a presentation for a university lesson: it must look as if a student made it by hand in PowerPoint. Return only JSON (json): "
-            '{"slides":[{"title":"...","idea":"...","layout":"...","picture":"","kind":"photo"}]}. '
+    return ("You plan a presentation for a university lesson: it must look as if a student made it by hand in PowerPoint" + ("" if plain else ", with a ready template") + ". Return only JSON (json): "
+            + ('{' if plain else '{"theme":"...",') + '"slides":[{"title":"...","idea":"...","layout":"...","picture":"","kind":"photo"}]}. '
             + (f"Exactly {slides} slides. " if slides else "Use the number of slides the user asks for, else 8-10. ")
             + "title: in the user's language, short and plain (2-6 words, a label like «Yurak klapanlari»), no slogans, no colons with a second half. "
             "idea: one sentence, the facts this slide must tell. Every slide has its OWN content: no two slides about the same thing. "
@@ -553,26 +557,38 @@ def _hand_plan_system(quota: int, slides: int) -> str:
             "Cover EVERY item the user listed. A closed, well-known set is listed COMPLETE. "
             "layout: hand_cover for slide 1; hand_text (title + much text); hand_blocks (2 or 4 texts, each with its own heading: use it wherever the content has 2 or 4 parts); "
             "hand_photo (text + one picture); table only for a real comparison. "
+            + ("" if plain else "At most two slides in the whole deck may be: timeline (dates), flow (steps of a process), compare (two sides). "
+               "theme: the template whose colours fit the topic, one of: " + "; ".join(f"{k} ({v})" for k, v in _TIDY.items()) + ". ") +
             f"picture: an ENGLISH search query of 2-5 words for hand_photo slides, at most {quota}, always for a picture the user asked for; \"\" for the others. "
             "kind: photo, or diagram for a scheme, map or anatomy drawing. The last slide = conclusion (hand_text).")
 
 
-def _hand_layouts(slides: Any) -> list:
-    out = []
+def _hand_layouts(slides: Any, plain: bool = False) -> list:
+    out, more = [], 0
     for i, x in enumerate(slides if isinstance(slides, list) else []):
         if isinstance(x, dict):
             lay = str(x.get("layout") or "")
             lay = "hand_cover" if not i else "hand_photo" if x.get("picture") else lay if lay in ("table", "hand_blocks") else "hand_text"
+            if lay == "hand_text" and i and not plain and more < 2 and x.get("layout") in _HAND_MORE:
+                lay, more = str(x["layout"]), more + 1
             out.append(dict(x, layout=lay, backdrop=""))
     return out
 
 
-def _hand_plan_block(slides: Any, quota: int) -> tuple:
-    txt, qs = _deck_plan_block(_hand_layouts(slides), quota)
+def _hand_plan_block(slides: Any, quota: int, theme: Any = "", plain: bool = False) -> tuple:
+    txt, qs = _deck_plan_block(_hand_layouts(slides, plain), quota)
     if not txt:
         return txt, qs
     rows = [r.replace(" | hand_photo | ", " | hand_text | ") if r.endswith("rasmsiz") else r for r in txt.split("PART A foydalanuvchi YOZGAN TILDA bo'lsin.\n", 1)[-1].split("\n")]
-    return ("\n\n[TAQDIMOT REJASI — QO'LDA REJIM (section 0E5)]\nSlayd | maket | rasm. Shu tartib bilan yozing. Har slayd = BITTA hand_… kit element "
+    if not plain:
+        theme = str(theme or "").strip().lower()
+        if theme not in _TIDY:                                  # no answer: by the topic, so that not every deck is blue
+            theme = sorted(_TIDY)[sum(map(ord, rows[0])) % len(_TIDY)]
+        return (f"\n\n[TAQDIMOT REJASI — QO'LDA REJIM (section 0E5)]\nShablon: \"{theme}\" (foydalanuvchi boshqa rang yoki shablon aytmagan bo'lsa). Slayd | maket | rasm. Shu tartib bilan yozing. "
+                f"Har slayd = BITTA hand_… kit element, \"style\":\"{theme}\" bilan; maket table / timeline / flow / compare bo'lsa: faqat sarlavhali hand_text va o'sha element, unga ham "
+                f"\"style\":\"{theme}\". Rasm URL hand_photo ning \"image\" maydonida. OXIRGI buyruq: {{\"action\":\"set_theme\",\"theme\":\"{theme}\",\"target\":\"all\"}}. "
+                "PRO mavzu, ikonka, stiker YO'Q. PART A foydalanuvchi YOZGAN TILDA bo'lsin.\n" + "\n".join(rows)), qs
+    return ("\n\n[TAQDIMOT REJASI — QO'LDA REJIM (section 0E5), OQ SAHIFA]\nSlayd | maket | rasm. Shu tartib bilan yozing. Har slayd = BITTA hand_… kit element, \"plain\":true bilan "
             "(maket «table» bo'lsa: faqat sarlavhali hand_text va jadval), \"background\":\"#FFFFFF\". Rasm URL hand_photo ning \"image\" maydonida. set_theme, PRO mavzu, "
             "kartochka, ikonka, rangli blok YO'Q. PART A foydalanuvchi YOZGAN TILDA bo'lsin.\n" + "\n".join(rows)), qs
 
@@ -675,12 +691,13 @@ async def _presearch_run(client: Any, context: str, max_q: int = 3, websocket: A
     planning = plan_for is not None and kind == "photo"
     mode = _pb.design_mode(plan_for) if planning else ""
     hand = mode == "hand"
+    bare = hand and _pb.hand_plain(plan_for)
     n_slides = _slide_amount(plan_for or "") if planning else 0
     plan_block = ""
     try:
         r = await asyncio.wait_for(client.chat.completions.create(
             model="deepseek-chat", temperature=0, max_tokens=2600 if planning else 400, response_format={"type": "json_object"},
-            messages=[{"role": "system", "content": (_hand_plan_system if hand else _deck_plan_system)(min(max_q, _picture_quota(plan_for or "", n_slides)), n_slides) + (_SIMPLE_PLAN if mode == "simple" else "")},
+            messages=[{"role": "system", "content": (_hand_plan_system(min(max_q, _picture_quota(plan_for or "", n_slides)), n_slides, bare) if hand else _deck_plan_system(min(max_q, _picture_quota(plan_for or "", n_slides)), n_slides)) + (_SIMPLE_PLAN if mode == "simple" else "")},
                       {"role": "user", "content": context[:3000]}] if planning else
                      [{"role": "system", "content": f"You write {'animated GIF' if kind == 'gif' else ('short video clip' if kind == 'video' else 'photo')} search queries for slides. Return only JSON (json): {{\"queries\": [\"2-4 word ENGLISH query\", ...]}}. "
                                                     f"Cover EVERY topic, sub-topic and slide the user mentions (one query each, in slide order) — do not skip any. "
@@ -689,7 +706,7 @@ async def _presearch_run(client: Any, context: str, max_q: int = 3, websocket: A
         _pj = json.loads(r.choices[0].message.content or "{}")
         qs = _pj.get("queries") or []
         if planning and _pj.get("slides"):
-            plan_block, qs = _hand_plan_block(_pj["slides"], min(max_q, _picture_quota(plan_for or "", n_slides))) if hand else _deck_plan_block((_easy_layouts if mode == "simple" else list)(_vary_layouts(_pj["slides"] if isinstance(_pj["slides"], list) else [])), theme=_pj.get("theme"), quota=min(max_q, _picture_quota(plan_for or "", n_slides)))
+            plan_block, qs = _hand_plan_block(_pj["slides"], min(max_q, _picture_quota(plan_for or "", n_slides)), _pj.get("theme"), bare) if hand else _deck_plan_block((_easy_layouts if mode == "simple" else list)(_vary_layouts(_pj["slides"] if isinstance(_pj["slides"], list) else [])), theme=_pj.get("theme"), quota=min(max_q, _picture_quota(plan_for or "", n_slides)))
     except Exception as e:
         print(f"[DEEP-IMG] so'rov yozilmadi: {type(e).__name__}")
         return ""

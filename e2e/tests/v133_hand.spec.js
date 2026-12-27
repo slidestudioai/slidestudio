@@ -6,7 +6,7 @@ const PIC = "(() => { const c = document.createElement('canvas'); c.width = 600;
 
 async function build(page) {
   await page.evaluate(async (picCode) => {
-    const src = eval(picCode), K = (item, d) => Object.assign({ type: 'kit', item, left: 0, top: 0, width: 960, height: 540 }, d);
+    const src = eval(picCode), K = (item, d) => Object.assign({ type: 'kit', item, plain: true, left: 0, top: 0, width: 960, height: 540 }, d);
     const S = [
       [K('hand_cover', { title: 'Inson yuragi va qon aylanish tizimi', text: 'Tibbiyot talabalari uchun', author: 'Bajardi: Talaba' })],
       [K('hand_blocks', { title: 'Yurakning 4 kamerasi', items: [{ title: "O'ng bo'lmacha", text: "Tanadan kelgan venoz qonni yuqori va pastki kovak venalar orqali qabul qiladi. Devori yupqa bo'ladi." }, { title: "O'ng qorincha", text: "Venoz qonni o'pka arteriyasi orqali o'pkaga haydaydi. Kichik qon aylanish doirasi shu yerdan boshlanadi." }, { title: "Chap bo'lmacha", text: "O'pkadan kelgan arterial qonni o'pka venalari orqali qabul qiladi. Kichik doira shu yerda tugaydi." }, { title: 'Chap qorincha', text: "Arterial qonni aorta orqali butun tanaga haydaydi. Uning devori eng qalin, chunki bosim yuqori." }] })],

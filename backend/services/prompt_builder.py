@@ -119,9 +119,22 @@ def design_mode(text: Any) -> str:
     return "hand" if _HAND_RE.search(t) else "simple" if _SIMPLE_RE.search(t) else ""
 
 
+# v136: «qo'lda yasalgandek» is not «poor»: a person takes a ready PowerPoint template and colours. Only these words ask for a bare white page.
+_BARE_RE = _re.compile(
+    r"\b(?:dizayn|bezak|rang|shablon)(?:i|lar)?siz\b|\b(?:oq|oppoq)\s+(?:fon|sahifa|varaq|qog)|\bбез\s+(?:дизайна|украшений|оформления|шаблона)"
+    r"|\bбел(?:ый|ом|ая)\s+(?:фон|лист|страниц)|\bplain\b|\bno\s+design\b|\bwhite\s+(?:page|background|slides?)", _re.I)
+
+
+def hand_plain(text: Any) -> bool:
+    """A handmade deck without any colour: white page, black letters."""
+    return bool(_BARE_RE.search(str(text or "")))
+
+
 _MODE_NOTES = {
-    "hand": "[DESIGN MODE = HANDMADE — section 0E5]\nWhite page, black Arial text in BIG letters, much text, tidy; only hand_cover, hand_text, hand_blocks, "
-            "hand_photo and a plain table. No theme, cards, icons or coloured blocks.\n",
+    "hand": "[DESIGN MODE = HANDMADE — section 0E5]\nA tidy deck a person made from a ready PowerPoint template: one tidy_… template with its colours, big letters, much text; "
+            "hand_… items, a table, at most two timeline / flow / compare slides. No PRO theme, icons, stickers, animations.\n",
+    "bare": "[DESIGN MODE = HANDMADE, PLAIN — section 0E5]\nWhite page, black Arial text in BIG letters, much text, tidy; only hand_cover, hand_text, hand_blocks, "
+            "hand_photo with \"plain\":true and a grey table. No template, theme or colours.\n",
     "simple": "[DESIGN MODE = SIMPLE — section 0E6]\nFew and easy words, one idea per slide. The design stays (a calm theme), it is not a white page.\n",
 }
 
@@ -740,7 +753,8 @@ def build_turn_messages(*, base_prompt: str, data: Dict[str, Any], usage: dict, 
             user_content = " ".join(tags) + "\n" + user_content
     if hint:
         user_content = wrap_untrusted("client_action_report", hint) + "\n\n" + user_content
-    mode_note = _MODE_NOTES.get(design_mode(prompt))
+    _mode = design_mode(prompt)
+    mode_note = _MODE_NOTES.get("bare" if _mode == "hand" and hand_plain(prompt) else _mode)
     if mode_note:
         user_content = mode_note + "\n" + user_content
     messages.append({"role": "user", "content": user_content})
