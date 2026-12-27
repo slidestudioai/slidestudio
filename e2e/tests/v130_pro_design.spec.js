@@ -27,7 +27,7 @@ test('every Pro theme draws its art: strong on the cover, faint on a content sli
   expect(errors).toEqual([]);
 });
 
-test("the AI's background photo stays when set_theme comes last, with a sheet of colour over it", async ({ page }) => {
+test("the AI's background photo stays when set_theme comes last, with a thin sheet and a panel under the text", async ({ page }) => {
   await openEditor(page);
   const r = await page.evaluate(async (png) => {
     const bg = () => slides.map((s) => { const j = JSON.parse(s.json); return { photo: !!j.backgroundImage, veil: (j.objects || []).filter((o) => o.ssRole === 'bgdecor').map((o) => o.opacity), fill: j.background }; });
@@ -43,9 +43,10 @@ test("the AI's background photo stays when set_theme comes last, with a sheet of
     return { last, after, hand: bg() };
   }, PNG);
   expect(r.last.map((x) => x.photo)).toEqual([true, true]);
-  for (const x of r.last) { expect(x.veil.length).toBe(1); expect(x.veil[0]).toBeGreaterThan(0.6); }
+  expect(r.last[0].veil.length).toBe(1); expect(r.last[0].veil[0]).toBeGreaterThan(0.6);       // the cover: a colour that melts away
+  expect(r.last[1].veil).toEqual([0.18, 0.86]);          // v137: a thin sheet and a panel under the text only
   expect(r.after[2].photo).toBe(true);
-  expect(r.after[2].veil.length).toBe(1);
+  expect(r.after[2].veil).toEqual([0.18, 0.86]);
   expect(r.hand.every((x) => !x.photo)).toBe(true);
 });
 

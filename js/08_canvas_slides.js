@@ -335,6 +335,7 @@
       const l = window.SSI18n && window.SSI18n.lang;
       return l === 'ru' ? '/ru' : l === 'en' ? '/en' : '/about.html';
     }
+    window.ssAboutHref = _ssAboutHref;               // v137: the link is in the settings window (js/39)
 
     function renderSidebarUserProfile(sidebar) {
       if (!sidebar) return;
@@ -364,11 +365,6 @@
           <span class="material-symbols-outlined" style="font-size:12px;color:#9ca3af;">gavel</span>
           <span>Terms of Service</span>
         </a>
-        <a href="${_ssAboutHref()}" target="_blank" rel="noopener" id="sidebarAboutLink"
-          style="display:inline-flex;align-items:center;gap:3px;font-size:10px;color:#9ca3af;text-decoration:none;padding:3px 0 0;margin-top:2px;">
-          <span class="material-symbols-outlined" style="font-size:12px;color:#9ca3af;">info</span>
-          <span>Sayt haqida</span>
-        </a>
       `;
       sidebar.appendChild(section);
       const gear = section.querySelector('#sidebarSettingsBtn');
@@ -387,13 +383,6 @@
       const termsLink = section.querySelector('#sidebarTermsLink');
       if (termsLink) {
         termsLink.addEventListener('click', function (e) { e.stopPropagation(); });
-      }
-      const aboutLink = section.querySelector('#sidebarAboutLink');
-      if (aboutLink) {
-        aboutLink.addEventListener('click', function (e) {
-          e.stopPropagation();
-          aboutLink.href = _ssAboutHref();      // the language may have changed after the sidebar was drawn
-        });
       }
     }
 

@@ -101,6 +101,8 @@
   function closeSettings() { var o = $('ssSet'); if (o) o.remove(); document.removeEventListener('keydown', onKey); }
   function onKey(e) { if (e.key === 'Escape') closeSettings(); }
 
+  // v137: «Sayt haqida» moved here from the bottom of the sidebar; it opens the page of the interface language
+  function aboutBtn() { return '<a class="ssset-btn" id="ssAbout" target="_blank" rel="noopener" style="text-decoration:none;box-sizing:border-box" href="' + (window.ssAboutHref ? window.ssAboutHref() : '/about.html') + '">🌐 Sayt haqida</a>'; }
   function openSettingsV47() {
     if ($('ssSet')) return;                       // ikki marta bosilsa (touch + click) — bitta oyna
     var s = st(), li = logged();
@@ -118,6 +120,7 @@
       if (tgw && window.ssGoogleLink) html += '<button type="button" class="ssset-btn" id="ssGg" data-google-link>🔗 Google akkauntni ulash</button>';   // v61: Mini App
       html += '<button type="button" class="ssset-btn" id="ssSupport">💬 Yordam (Support)<span class="ss-sup-badge" style="display:none">0</span></button>';            // v70: adminga shaxsiy xabar (js/55_support.js)
       html += '<button type="button" class="ssset-btn" id="ssHelp">ℹ️ Yordam / Imkoniyatlar</button>';            // v83: qo'llanma (imkoniyatlar, 3 kun saqlash, yo'riqnoma)
+      html += aboutBtn();
       html += '<button type="button" class="ssset-btn" id="ssTools">🛠 Asboblar va tozalash</button>';
       html += '<button type="button" class="ssset-btn adm" id="ssAdmin" style="display:none">🛡 Admin panel</button>';
       if (!tgw) html += '<button type="button" class="ssset-btn" id="ssOut">Chiqish</button>';
@@ -126,7 +129,7 @@
         '<small>Kirsangiz AI, balans va loyihalarni saqlash ishlaydi.</small>' +
         (tgw ? '' : '<button type="button" class="ssset-btn pri" id="ssIn">Google bilan kirish</button>') +
         '<button type="button" class="ssset-btn" id="ssSupport">💬 Yordam (Support)<span class="ss-sup-badge" style="display:none">0</span></button>' +
-        '<button type="button" class="ssset-btn" id="ssHelp">ℹ️ Yordam / Imkoniyatlar</button>' +
+        '<button type="button" class="ssset-btn" id="ssHelp">ℹ️ Yordam / Imkoniyatlar</button>' + aboutBtn() +
         '<button type="button" class="ssset-btn" id="ssTools">🛠 Asboblar</button>';
     }
     html += '</div>';

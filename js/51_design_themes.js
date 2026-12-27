@@ -173,7 +173,42 @@
   /* ------------------------------------------------------------------ 4) bezakni elementlarga aylantirish */
   var seq = 0;
   /** cover = true: the title slide — Pro art is bright there and faint on the other slides */
-  function decorParts(T, decorKey, cover) {
+  /** v137: where letters stand on the bare page (not on a card or a band): their real boxes, near ones joined. */
+  function textAreas(objs) {
+    var out = [], pad = 18;
+    (objs || []).forEach(function (o, i) {
+      if (!o || !isText(o) || o.ssRole === 'bgdecor' || o.visible === false || !String(o.text || '').trim()) return;
+      var b = jbox(o), cx = b.left + b.width / 2, cy = b.top + b.height / 2, w = b.width;
+      for (var k = i - 1; k >= 0; k--) {
+        if (!jHasFill(objs[k]) || objs[k].ssRole === 'fade' || (objs[k].opacity != null && objs[k].opacity < 0.6)) continue;
+        var r = jbox(objs[k]);
+        if (r.width >= 24 && r.height >= 16 && cx >= r.left && cx <= r.left + r.width && cy >= r.top && cy <= r.top + r.height) return;
+      }
+      try {                                                // a short line in a wide box needs a short panel
+        var t = o.getLineWidth ? o : new fabric.Textbox(String(o.text), { width: o.width, fontSize: o.fontSize, fontFamily: o.fontFamily, fontWeight: o.fontWeight, charSpacing: o.charSpacing || 0 }), m = 0;
+        for (var q = 0; q < t._textLines.length; q++) m = Math.max(m, t.getLineWidth(q));
+        w = Math.min(b.width, m * (o.scaleX || 1) + 6);
+      } catch (e) {}
+      var l = o.textAlign === 'center' ? cx - w / 2 : o.textAlign === 'right' ? b.left + b.width - w : b.left;
+      out.push({ l: l - pad, t: b.top - pad + 4, r: l + w + pad, b: b.top + b.height + pad - 4 });
+    });
+    for (var again = true; again;) {
+      again = false;
+      for (var x = 0; x < out.length && !again; x++) for (var y = x + 1; y < out.length; y++) {
+        var A = out[x], B = out[y];
+        if (A.l < B.r + 12 && B.l < A.r + 12 && A.t < B.b + 12 && B.t < A.b + 12) {
+          out[x] = { l: Math.min(A.l, B.l), t: Math.min(A.t, B.t), r: Math.max(A.r, B.r), b: Math.max(A.b, B.b) }; out.splice(y, 1); again = true; break;
+        }
+      }
+    }
+    return out.map(function (a) { return { l: Math.max(10, a.l), t: Math.max(10, a.t), r: Math.min(SW - 10, a.r), b: Math.min(SH - 10, a.b) }; }).filter(function (a) { return a.r - a.l > 20 && a.b - a.t > 16; });
+  }
+  function panelPath(a) {
+    var c = Math.min(14, (a.b - a.t) / 2), f = function (v) { return Math.round(v * 10) / 10; };
+    return ['M', f(a.l + c), f(a.t), 'L', f(a.r - c), f(a.t), 'Q', f(a.r), f(a.t), f(a.r), f(a.t + c), 'L', f(a.r), f(a.b - c), 'Q', f(a.r), f(a.b), f(a.r - c), f(a.b),
+      'L', f(a.l + c), f(a.b), 'Q', f(a.l), f(a.b), f(a.l), f(a.b - c), 'L', f(a.l), f(a.t + c), 'Q', f(a.l), f(a.t), f(a.l + c), f(a.t), 'Z'].join(' ');
+  }
+  function decorParts(T, decorKey, cover, objs) {
     // v131: on the cover the photo is seen: strong colour under the title at the left, almost clear at the right
     if (decorKey === 'veil' && cover && window.SS_PHOTO) {
       var v = SS_PHOTO.fade(0, 0, SW, SH, T.bg, 'right', [[0, 0.94], [0.45, 0.82], [0.78, 0.38], [1, 0.22]]);
@@ -181,8 +216,9 @@
       return [v];
     }
     var d = DECOR[decorKey || T.decor] || DECOR.plain;
-    // 'veil': the slide has a photo behind — a sheet of the theme colour lies on it, so the letters stay readable
-    var parts = decorKey === 'veil' ? [{ d: 'M 0 0 L 960 0 L 960 540 L 0 540 Z', fill: T.bg, opacity: cover ? 0.7 : 0.82 }] : (d.build(T, !!cover) || []);
+    // 'veil': the slide has a photo behind. v137: the photo stays clear (a thin sheet), a soft panel of the theme colour lies only
+    // under the letters; before, an 82% sheet covered the whole photo and it was almost white
+    var parts = decorKey === 'veil' ? [{ d: 'M 0 0 L 960 0 L 960 540 L 0 540 Z', fill: T.bg, opacity: 0.18 }].concat(textAreas(objs).map(function (a) { return { d: panelPath(a), fill: T.bg, opacity: 0.86 }; })) : (d.build(T, !!cover) || []);
     var gid = 'theme_' + Date.now().toString(36) + '_' + (seq++);
     parts.forEach(function (p) { p.ssRole = 'bgdecor'; p.ssKit = gid; p.ssKitItem = 'theme_' + T.id; });
     return parts;
@@ -379,7 +415,7 @@
       } catch (e) {}
     }
     recolorCards(c.getObjects(), T); readable(c.getObjects(), T);
-    var objs = await toObjects(decorParts(T, media ? 'veil' : null, isCover(idx, c.getObjects(), T)));
+    var objs = await toObjects(decorParts(T, media ? 'veil' : null, isCover(idx, c.getObjects(), T), c.getObjects()));
     for (var i = objs.length - 1; i >= 0; i--) {
       try { if (typeof ensureObjectId === 'function') ensureObjectId(objs[i]); } catch (e) {}
       lockDecor(objs[i]);
@@ -413,8 +449,8 @@
     if (typeof f === 'string' && /rgba\([^)]*,\s*0(\.0+)?\s*\)$/.test(f)) return false;
     return true;
   }
-  async function decorJson(T, cover, key) {
-    var objs = await toObjects(decorParts(T, key || null, cover)), out = [];
+  async function decorJson(T, cover, key, on) {
+    var objs = await toObjects(decorParts(T, key || null, cover, on)), out = [];
     var props = (typeof SERIALIZE_PROPS !== 'undefined') ? SERIALIZE_PROPS : ['ssKit', 'ssRole', 'ssKitItem'];
     objs.forEach(function (o) { try { if (typeof ensureObjectId === 'function') ensureObjectId(o); } catch (e) {} out.push(o.toObject(props)); });
     return out;
@@ -444,7 +480,7 @@
       o.fill = accentOf(T, o.fill) || (isTitle ? T.title : T.body); o.fontFamily = isTitle ? T.fontTitle : T.fontBody;
     });
     try { if (window.SS_CROSSWORD) SS_CROSSWORD.recolorJson(objs, T); } catch (e) {}   // v71
-    j.objects = (await decorJson(T, isCover(idx, objs, T), media ? 'veil' : null)).concat(objs);
+    j.objects = (await decorJson(T, isCover(idx, objs, T), media ? 'veil' : null, objs)).concat(objs);
     s.json = JSON.stringify(j);
     try { if (typeof refreshSlideThumb === 'function') refreshSlideThumb(idx); } catch (e) {}
     return true;

@@ -1157,6 +1157,8 @@ window.SS_I18N = {
     "Tabiat (yashil)": ["Природа (зелёный)", "Nature (green)"],
     "Oltin (elegant)": ["Золото (элегантный)", "Gold (elegant)"],
     // v70: Yordam (Support)
+    "🌐 Sayt haqida": ["🌐 О сервисе", "🌐 About"],
+    "ℹ️ Yordam / Imkoniyatlar": ["ℹ️ Помощь / Возможности", "ℹ️ Help / Features"],
     "💬 Yordam (Support)": ["💬 Поддержка", "💬 Support"],
     "💬 Yordam": ["💬 Поддержка", "💬 Support"],
     "Yordam": ["Поддержка", "Support"],

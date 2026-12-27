@@ -596,7 +596,7 @@ def _hand_plan_block(slides: Any, quota: int, theme: Any = "", plain: bool = Fal
         return (f"\n\n[TAQDIMOT REJASI — QO'LDA REJIM (section 0E5)]\nShablon: \"{theme}\" (foydalanuvchi boshqa rang yoki shablon aytmagan bo'lsa). Slayd | maket | rasm. Shu tartib bilan yozing. "
                 f"Har slayd = BITTA hand_… kit element, \"style\":\"{theme}\" bilan; maket table / timeline / flow / compare bo'lsa: faqat sarlavhali hand_text va o'sha element, unga ham "
                 f"\"style\":\"{theme}\". Rasm URL hand_photo ning \"image\" maydonida. OXIRGI buyruq: {{\"action\":\"set_theme\",\"theme\":\"{theme}\",\"target\":\"all\"}}. "
-                "PRO mavzu, ikonka, stiker YO'Q. PART A foydalanuvchi YOZGAN TILDA bo'lsin.\n" + "\n".join(rows)), qs
+                "PRO mavzu, ikonka, stiker YO'Q; rasm orqa fonga EMAS (set_background_url faqat foydalanuvchi fon so'rasa). PART A foydalanuvchi YOZGAN TILDA bo'lsin.\n" + "\n".join(rows)), qs
     return ("\n\n[TAQDIMOT REJASI — QO'LDA REJIM (section 0E5), OQ SAHIFA]\nSlayd | maket | rasm. Shu tartib bilan yozing. Har slayd = BITTA hand_… kit element, \"plain\":true bilan "
             "(maket «table» bo'lsa: faqat sarlavhali hand_text va jadval), \"background\":\"#FFFFFF\". Rasm URL hand_photo ning \"image\" maydonida. set_theme, PRO mavzu, "
             "kartochka, ikonka, rangli blok YO'Q. PART A foydalanuvchi YOZGAN TILDA bo'lsin.\n" + "\n".join(rows)), qs
