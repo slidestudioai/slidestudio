@@ -6,7 +6,7 @@ const PIC = "(() => { const c = document.createElement('canvas'); c.width = 600;
 
 async function build(page) {
   await page.evaluate(async (picCode) => {
-    const src = eval(picCode), K = (item, d) => Object.assign({ type: 'kit', item, left: 0, top: 0, width: 960, height: 540 }, d);
+    const src = eval(picCode), K = (item, d) => Object.assign({ type: 'kit', item, plain: true, left: 0, top: 0, width: 960, height: 540 }, d);
     const S = [
       [K('hand_cover', { title: 'Inson yuragi va qon aylanish tizimi', text: 'Tibbiyot talabalari uchun', author: 'Bajardi: Talaba' })],
       [K('hand_blocks', { title: 'Yurakning 4 kamerasi', items: [{ title: "O'ng bo'lmacha", text: "Tanadan kelgan venoz qonni yuqori va pastki kovak venalar orqali qabul qiladi. Devori yupqa bo'ladi." }, { title: "O'ng qorincha", text: "Venoz qonni o'pka arteriyasi orqali o'pkaga haydaydi. Kichik qon aylanish doirasi shu yerdan boshlanadi." }, { title: "Chap bo'lmacha", text: "O'pkadan kelgan arterial qonni o'pka venalari orqali qabul qiladi. Kichik doira shu yerda tugaydi." }, { title: 'Chap qorincha', text: "Arterial qonni aorta orqali butun tanaga haydaydi. Uning devori eng qalin, chunki bosim yuqori." }] })],
@@ -136,6 +136,7 @@ test('the example of the AI prompt is drawn in big letters; one word of a block 
   const txt = require('fs').readFileSync(require('path').join(__dirname, '../../default_system_prompt.txt'), 'utf8');
   const sec = txt.slice(txt.indexOf('### 0E5.'), txt.indexOf('### 0F.')), i = sec.indexOf('{"action":"insert_slide"');
   const cmd = JSON.parse(sec.slice(i, sec.indexOf('\n', i)));
+  delete cmd.elements[0].style; cmd.elements[0].plain = true;            // the example names no template: «<id>»
   await openEditor(page);
   const look = () => page.evaluate(() => (JSON.parse(slides[1].json).objects || []).map((o) => ({ id: o._oid, text: o.text, fs: o.fontSize, role: o.ssRole })));
   await page.evaluate(async (c) => { await executeAiCommands([Object.assign({}, c, { after: 1 })]); await new Promise((k) => setTimeout(k, 600)); }, cmd);

@@ -252,13 +252,16 @@
   function lum(h) { var c = [1, 3, 5].map(function (i) { var v = parseInt(String(h).slice(i, i + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
   function mix(a, b, t) { return '#' + [1, 3, 5].map(function (i) { var x = parseInt(a.slice(i, i + 2), 16), y = parseInt(b.slice(i, i + 2), 16); return ('0' + Math.round(x + (y - x) * t).toString(16)).slice(-2); }).join('').toUpperCase(); }
   var ids = [];
-  function addTheme(r) {
-    if (PRO.indexOf(r) < 0) PRO.push(r);
+  /** tpl = 0..2 : a plain PowerPoint-like template (js/79), not one of the Pro designs; the number is the look of its heading */
+  function addTheme(r, i, a, tpl) {
+    var simple = tpl != null;
+    if (!simple && PRO.indexOf(r) < 0) PRO.push(r);
     var dark = lum(r[2]) < 0.2;
-    var T = { id: r[0], label: r[1], bg: r[2], title: r[3], body: r[4], a1: r[5], a2: r[6], a3: r[7], card: r[8], fontTitle: r[9], fontBody: r[10], decor: 'art_' + r[11], kit: r[0], pro: true };
-    TH.THEMES[T.id] = T; TH.ORDER.splice(ids.length, 0, T.id); ids.push(T.id);
+    var T = { id: r[0], label: r[1], bg: r[2], title: r[3], body: r[4], a1: r[5], a2: r[6], a3: r[7], card: r[8], fontTitle: r[9], fontBody: r[10], decor: 'art_' + r[11], kit: r[0], pro: !simple };
+    if (simple) T.tpl = tpl;
+    TH.THEMES[T.id] = T; TH.ORDER.splice(ids.length, 0, T.id); if (!simple) ids.push(T.id);
     KIT.STYLES[T.id] = {
-      label: T.label, hint: 'Pro', bg: T.bg, bgs: [T.bg, T.card, mix(T.bg, T.a1, 0.12), mix(T.bg, T.a2, 0.12)],
+      label: T.label, hint: simple ? 'Shablon' : 'Pro', bg: T.bg, bgs: [T.bg, T.card, mix(T.bg, T.a1, 0.12), mix(T.bg, T.a2, 0.12)],
       card: T.card, ink: T.title, muted: T.body, onAccent: lum(T.a1) > 0.32 ? '#101418' : '#FFFFFF',
       accent: T.a1, accent2: T.a2, accent3: T.a3, bar: mix(T.card, T.a1, 0.16), highlight: mix(T.card, T.a1, 0.14), tag: mix(T.card, T.a1, 0.18),
       border: mix(T.card, T.title, dark ? 0.12 : 0.1), borderW: 1, radius: 10, pad: 22,
@@ -549,7 +552,7 @@
       var St = el && (el.type === 'chart' || el.type === 'table') && KIT.STYLES[KIT.styleKey(el.style)];
       if (St && TH.THEMES[KIT.styleKey(el.style)]) {
         el = Object.assign(el.type === 'chart' ? { colors: [St.accent, St.accent2, St.accent3, St.muted], textColor: St.ink } :
-          { headerFill: St.accent, headerColor: St.onAccent, bodyFill: St.card, stripeColor: St.bar, bodyColor: St.ink, borderColor: St.border }, el);
+          { headerFill: St.accent, headerColor: St.onAccent, bodyFill: St.card, stripeColor: St.bar, bodyColor: St.ink, borderColor: St.border, roomy: TH.THEMES[KIT.styleKey(el.style)].tpl != null }, el);
         return prev.call(this, el);
       }
       return prev.apply(this, arguments);

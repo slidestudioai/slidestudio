@@ -37,13 +37,13 @@ def test_simple_keeps_the_design():
     assert lays == ["cover", "open_columns", "open_list", "flow", "open_list"]
     txt, _qs = main._deck_plan_block(main._easy_layouts(plan), 2, "labor")
     assert "labor" in txt and "hand_" not in txt
-    assert "not a white page" in pb._MODE_NOTES["simple"] and "White page" in pb._MODE_NOTES["hand"]
+    assert "not a white page" in pb._MODE_NOTES["simple"] and "White page" in pb._MODE_NOTES["bare"]
 
 
 def test_hand_plan():
     plan = [{"title": "Yurak", "layout": "cover", "picture": "x"}, {"title": "Anatomiya", "layout": "photo_side", "picture": "human heart anatomy", "kind": "diagram"},
             {"title": "Farqlar", "layout": "table"}, {"title": "Kameralar", "layout": "hand_blocks"}, {"title": "Garvey", "layout": "flow", "picture": "William Harvey portrait"}, {"title": "Xulosa", "layout": "conclusion", "backdrop": "sea"}]
-    txt, qs = main._hand_plan_block(plan, 1)
+    txt, qs = main._hand_plan_block(plan, 1, plain=True)
     assert qs == ["human heart anatomy"] and "QO'LDA REJIM" in txt and "sea" not in txt
     rows = re.findall(r"^\d+\. .*$", txt, re.M)
     assert [r.split(" | ")[1] for r in rows] == ["hand_cover", "hand_photo", "table", "hand_blocks", "hand_text", "hand_text"]
