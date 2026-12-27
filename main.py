@@ -496,14 +496,14 @@ def _vary_layouts(slides: list, rnd: Any = _random) -> list:
 
 def _deck_plan_system(quota: int, slides: int) -> str:
     return ("You are the art director of a presentation. Plan the deck, then decide where a PHOTO is really needed. Return only JSON (json): "
-            '{"theme":"...","slides":[{"title":"...","idea":"...","layout":"...","picture":"","kind":"photo","backdrop":""}]}. '
-            + "theme: the design that fits the topic best, one of " + ", ".join(_random.sample(_PRO_THEMES, len(_PRO_THEMES)))
+            '{"themes":["...","...","..."],"slides":[{"title":"...","idea":"...","layout":"...","picture":"","kind":"photo","backdrop":""}]}. '
+            + "themes: THREE different designs that all suit the topic (mood and colours count, the hints in brackets are not a border); only ONE when the user names a design or a colour. From " + ", ".join(_random.sample(_PRO_THEMES, len(_PRO_THEMES)))
             + " (neural AI/data, chip hardware/networks, aurora art/psychology, terrain geography/travel, world economy/languages, botanic biology/food, "
               "labor chemistry/medicine/physics, market business/reports, sunrise school/health/family, deco luxury/events, blueprint engineering/maths, girih "
               "Uzbekistan/history/culture, orbit space, library literature/philosophy, city law/society/tourism, bauhaus design/children, "
               "medic medicine/anatomy, algebra maths/statistics, atom physics/chemistry, reef oceans/water, summit goals/climate/mountains, vinyl music/media, arena sport, citrus food/vitamins, "
               "atlas Uzbek crafts/traditions, swiss strict modern business, glass apps/start-ups, matrix programming/security, justice law/state/ancient history, origami school/creativity, "
-              "energy renewable energy/ecology, arch architecture/culture); when two fit, take the one named first here. "
+              "energy renewable energy/ecology, arch architecture/culture). "
             + (f"Exactly {slides} slides. " if slides else "Use the number of slides the user asks for, else 7-10. ")
             + "First think who the audience is (a 2nd-grade pupil, a student, a manager …) and fit the depth and words to it. "
             "title: in the user's language, a conclusion, not a label (not «Tarix» but «Uch kashfiyot sohani o'zgartirdi»); never put a number you are not sure of in it. "
@@ -523,7 +523,7 @@ def _deck_plan_system(quota: int, slides: int) -> str:
 
 # v134: SIMPLE = easy to understand. The planner keeps the design, but takes few words and calm layouts.
 _SIMPLE_PLAN = (" THE USER WANTS IT SIMPLE (easy to understand, few words): title = 2-6 everyday words; idea = one short sentence a school pupil understands; "
-                "theme = prefer a light calm one (labor, market, botanic, sunrise, library, girih, medic, algebra, summit, energy) when it fits the topic; "
+                "themes = prefer light calm ones (" + ", ".join(t for t in _PRO_THEMES if t not in _DARK_THEMES) + ") when they fit the topic; "
                 "layout only: cover, open_list, open_columns, feature_cards, flow, timeline, cycle, compare, big_stat, photo_side, photo_card, conclusion; one idea per slide.")
 _EASY = {"mindmap": "open_columns", "pyramid": "open_list", "stairs": "flow", "roadmap": "flow", "bento": "feature_cards", "versus": "compare", "metrics": "big_stat", "split_panel": "open_list", "ring_stat": "big_stat"}
 
@@ -546,10 +546,19 @@ _TIDY = {"tidy_blue": "technology, IT, business", "tidy_green": "nature, ecology
          "tidy_dark": "space, physics, cyber security", "tidy_pink": "children, family, languages"}
 
 
+def _one_theme(plan: Any, known: Any) -> str:
+    """v136: the planner names up to three designs that suit the topic, one is taken by chance: the same topic asked twice
+    does not get the same deck. One name (the user chose it) stays."""
+    plan = plan if isinstance(plan, dict) else {}
+    raw = plan.get("themes") if isinstance(plan.get("themes"), list) else [plan.get("themes")]
+    fit = [t for t in (str(x or "").strip().lower() for x in raw + [plan.get("theme")]) if t in known]
+    return _random.choice(list(dict.fromkeys(fit))[:3]) if fit else ""
+
+
 def _hand_plan_system(quota: int, slides: int, plain: bool = False) -> str:
     """v133: the planner of a deck that must look like a student made it by hand."""
     return ("You plan a presentation for a university lesson: it must look as if a student made it by hand in PowerPoint" + ("" if plain else ", with a ready template") + ". Return only JSON (json): "
-            + ('{' if plain else '{"theme":"...",') + '"slides":[{"title":"...","idea":"...","layout":"...","picture":"","kind":"photo"}]}. '
+            + ('{' if plain else '{"themes":["...","...","..."],') + '"slides":[{"title":"...","idea":"...","layout":"...","picture":"","kind":"photo"}]}. '
             + (f"Exactly {slides} slides. " if slides else "Use the number of slides the user asks for, else 8-10. ")
             + "title: in the user's language, short and plain (2-6 words, a label like «Yurak klapanlari»), no slogans, no colons with a second half. "
             "idea: one sentence, the facts this slide must tell. Every slide has its OWN content: no two slides about the same thing. "
@@ -558,7 +567,7 @@ def _hand_plan_system(quota: int, slides: int, plain: bool = False) -> str:
             "layout: hand_cover for slide 1; hand_text (title + much text); hand_blocks (2 or 4 texts, each with its own heading: use it wherever the content has 2 or 4 parts); "
             "hand_photo (text + one picture); table only for a real comparison. "
             + ("" if plain else "At most two slides in the whole deck may be: timeline (dates), flow (steps of a process), compare (two sides). "
-               "theme: the template whose colours fit the topic, one of: " + "; ".join(f"{k} ({v})" for k, v in _TIDY.items()) + ". ") +
+               "themes: THREE different templates whose colours suit the topic (the hints are not a border), only ONE when the user names a colour. From: " + "; ".join(f"{k} ({v})" for k, v in _TIDY.items()) + ". ") +
             f"picture: an ENGLISH search query of 2-5 words for hand_photo slides, at most {quota}, always for a picture the user asked for; \"\" for the others. "
             "kind: photo, or diagram for a scheme, map or anatomy drawing. The last slide = conclusion (hand_text).")
 
@@ -706,7 +715,7 @@ async def _presearch_run(client: Any, context: str, max_q: int = 3, websocket: A
         _pj = json.loads(r.choices[0].message.content or "{}")
         qs = _pj.get("queries") or []
         if planning and _pj.get("slides"):
-            plan_block, qs = _hand_plan_block(_pj["slides"], min(max_q, _picture_quota(plan_for or "", n_slides)), _pj.get("theme"), bare) if hand else _deck_plan_block((_easy_layouts if mode == "simple" else list)(_vary_layouts(_pj["slides"] if isinstance(_pj["slides"], list) else [])), theme=_pj.get("theme"), quota=min(max_q, _picture_quota(plan_for or "", n_slides)))
+            plan_block, qs = _hand_plan_block(_pj["slides"], min(max_q, _picture_quota(plan_for or "", n_slides)), _one_theme(_pj, _TIDY), bare) if hand else _deck_plan_block((_easy_layouts if mode == "simple" else list)(_vary_layouts(_pj["slides"] if isinstance(_pj["slides"], list) else [])), theme=_one_theme(_pj, _PRO_THEMES), quota=min(max_q, _picture_quota(plan_for or "", n_slides)))
     except Exception as e:
         print(f"[DEEP-IMG] so'rov yozilmadi: {type(e).__name__}")
         return ""

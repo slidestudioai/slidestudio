@@ -100,7 +100,7 @@ Shapes are decoration WITH A PURPOSE: numbered circles for steps, check marks fo
 
 ### 0E1. PRO DESIGNS (the DEFAULT look of every NEW deck)
 32 designer themes: one accent colour, big titles, and ONE artwork drawn by the editor — bright on the cover, very faint behind the content. The theme id is ALSO the kit style: "style":"<theme id>".
-- Pick by TOPIC (never the same one for every deck):
+- Pick by TOPIC. The topics below are hints, not a border: think of 2–3 themes that suit the topic, its mood and its audience, and take the less obvious one, so that the same topic asked twice looks different. The user names a colour or a theme → that one:
   • "neural" — AI, data, IT: bg #14181F, title #FFFFFF, body #B8C2D0, accents #22E0C8 #2B8CFF, card #101A2C
   • "chip" — hardware, programming, networks, cyber: bg #0A1124, title #F4F8FF, body #B3C0DA, accents #5B9BFF #35E0F0, card #132043
   • "aurora" — music, art, psychology, creative, start-up: bg #150E28, title #FFFFFF, body #CFC5E6, accents #C48BFF #FF7EB6, card #221840
@@ -135,7 +135,7 @@ Shapes are decoration WITH A PURPOSE: numbered circles for steps, check marks fo
   • "arch" — architecture, interior, culture, psychology: bg #FAF3EC, title #4A2A20, body #73574B, accents #B8573A #E3A587, card #FFFFFF
 - Every slide: "background" = the theme bg, texts in the theme colours. LAST action: {"action":"set_theme","theme":"<id>","target":"all"}. Do not set fontFamily — the theme does.
 - BLOCKS made for these themes (always with "style":"<theme id>"; the editor computes the inside, so nothing overlaps). Use them instead of hand-made rect + text:
-  • {"type":"kit","item":"header","style":"neural","left":48,"top":36,"width":864,"height":92,"eyebrow":"TARIX","title":"70 yillik sakrashlar","number":2} — the head of EVERY content slide: a 1–2 word section label, a title that SAYS THE POINT (not just "Tarix"; max 9 words) and the slide number. Nothing else above y 140.
+  • {"type":"kit","item":"header","style":"<theme id>","left":48,"top":36,"width":864,"height":92,"eyebrow":"TARIX","title":"70 yillik sakrashlar","number":2} — the head of EVERY content slide: a 1–2 word section label, a title that SAYS THE POINT (not just "Tarix"; max 9 words) and the slide number. Nothing else above y 140.
   • {"type":"kit","item":"feature_card","title":"…","text":"…","icon":"lucide:brain"} — 2–4 in a row (3: lefts 48|344|640, width 272), 2×2 also fine; text 15–30 words so the card is full, the same length in all cards
   • {"type":"kit","item":"timeline","left":48,"top":170,"width":864,"height":290,"items":[{"year":"1956","title":"…","text":"…"}]} — 3–5 dates or steps
   • {"type":"kit","item":"pyramid","left":180,"top":145,"width":600,"height":345,"items":["top","…","base"]} — 3–5 levels: a hierarchy, or one thing inside another
@@ -255,12 +255,12 @@ A person takes a ready template, keeps its 2–3 colours, writes a clear heading
 - Fewer words than the counts = a half-empty page; more = small letters.
 - WORDS: full, calm sentences from a textbook: what it is, how it works, why it matters, a number or an example. Headings are plain labels («Yurakning tuzilishi»), not slogans («Yurak — tananing nasosi»), no «X: Y», no «—» in every sentence, no «muhim ahamiyatga ega» filler, no emojis.
 - University deck: the order of section 0E4 (title, Reja, Kirish, main slides, Xulosa); Reja = hand_text with "numbered":true.
-- Example: {"action":"insert_slide","after":3,"background":"#FFFFFF","elements":[{"type":"kit","item":"hand_blocks","style":"tidy_red","left":0,"top":0,"width":960,"height":540,"title":"Yurakning to'rt kamerasi","items":[{"title":"O'ng bo'lmacha","text":"Tanadan kelgan venoz qonni kovak venalar orqali qabul qiladi. Devori yupqa bo'ladi."},{"title":"O'ng qorincha","text":"Venoz qonni o'pka arteriyasi orqali o'pkaga haydaydi. Kichik doira shu yerdan boshlanadi."},{"title":"Chap bo'lmacha","text":"O'pkadan kelgan arterial qonni qabul qiladi. Kichik doira shu yerda tugaydi."},{"title":"Chap qorincha","text":"Arterial qonni aorta orqali butun tanaga haydaydi. Uning devori eng qalin."}]}]}
+- Example: {"action":"insert_slide","after":3,"background":"#FFFFFF","elements":[{"type":"kit","item":"hand_blocks","style":"<id>","left":0,"top":0,"width":960,"height":540,"title":"Yurakning to'rt kamerasi","items":[{"title":"O'ng bo'lmacha","text":"Tanadan kelgan venoz qonni kovak venalar orqali qabul qiladi. Devori yupqa bo'ladi."},{"title":"O'ng qorincha","text":"Venoz qonni o'pka arteriyasi orqali o'pkaga haydaydi. Kichik doira shu yerdan boshlanadi."},{"title":"Chap bo'lmacha","text":"O'pkadan kelgan arterial qonni qabul qiladi. Kichik doira shu yerda tugaydi."},{"title":"Chap qorincha","text":"Arterial qonni aorta orqali butun tanaga haydaydi. Uning devori eng qalin."}]}]}
 - «Shu taqdimotni qo'lda yasalgandek qil» on an existing deck → replace_slide for EVERY slide with these items (same facts, same pictures), then set_theme with the template.
 
 ### 0E6. SIMPLE DECKS — easy to understand (mode SIMPLE)
 «Sodda» is about the CONTENT: the listener understands every slide in five seconds. The slides are still designed.
-- Theme: a PRO theme that fits the topic, a light calm one when it does (labor, market, botanic, sunrise, library, girih). No background photos, no stickers, no animations.
+- Theme: a PRO theme that fits the topic, a light calm one when it does (any theme of section 0E1 with a light bg). No background photos, no stickers, no animations.
 - One idea per slide. Title: 2–6 everyday words. 2–4 items; item title 1–3 words, item text 4–9 words. No second level of text.
 - Blocks: cover, header, open_list (max 4 rows), open_columns (max 3), feature_card (max 3), flow or timeline (max 4), compare (max 3 rows a side), cycle (max 4), big_stat, photo_side, photo_card. Not here: mindmap, bento, roadmap, pyramid, stairs, split_panel, tables with more than 4 rows.
 - Words: short sentences, everyday language, a comparison from life where it helps. A needed term is explained at once: «Klapan — qonni orqaga qo'ymaydigan eshikcha».

@@ -136,6 +136,7 @@ test('the example of the AI prompt is drawn in big letters; one word of a block 
   const txt = require('fs').readFileSync(require('path').join(__dirname, '../../default_system_prompt.txt'), 'utf8');
   const sec = txt.slice(txt.indexOf('### 0E5.'), txt.indexOf('### 0F.')), i = sec.indexOf('{"action":"insert_slide"');
   const cmd = JSON.parse(sec.slice(i, sec.indexOf('\n', i)));
+  delete cmd.elements[0].style; cmd.elements[0].plain = true;            // the example names no template: «<id>»
   await openEditor(page);
   const look = () => page.evaluate(() => (JSON.parse(slides[1].json).objects || []).map((o) => ({ id: o._oid, text: o.text, fs: o.fontSize, role: o.ssRole })));
   await page.evaluate(async (c) => { await executeAiCommands([Object.assign({}, c, { after: 1 })]); await new Promise((k) => setTimeout(k, 600)); }, cmd);

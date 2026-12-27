@@ -40,3 +40,17 @@ def test_templates_are_the_same_everywhere():
     assert ids == set(main._TIDY) and len(ids) == 10
     sec = p[p.index("### 0E5."):p.index("### 0E6.")]
     assert ids <= set(re.findall(r"tidy_\w+", sec))
+
+
+def test_the_same_topic_does_not_always_get_the_same_design():
+    got = {main._one_theme({"themes": ["orbit", "atom", "chip"]}, main._PRO_THEMES) for _ in range(80)}
+    assert got == {"orbit", "atom", "chip"}
+    assert main._one_theme({"themes": ["tidy_red"]}, main._TIDY) == "tidy_red" == main._one_theme({"theme": "Tidy_Red"}, main._TIDY)
+    assert main._one_theme({"themes": ["none", None, 5]}, main._TIDY) == "" == main._one_theme(None, main._TIDY)
+    assert '"themes"' in main._deck_plan_system(3, 8) and '"themes"' in main._hand_plan_system(3, 8)
+
+
+def test_no_example_of_the_prompt_is_tied_to_one_design():
+    p = (ROOT / "default_system_prompt.txt").read_text(encoding="utf-8")
+    named = set(re.findall(r'"(?:style|theme)":"([a-z_]+)"', p))
+    assert not named & (set(main._PRO_THEMES) | set(main._TIDY)), named
