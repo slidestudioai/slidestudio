@@ -222,11 +222,13 @@
       return [F(a, T.a1, 0.95, 0.06), F(b, T.a2, 0.95, 0.08), F(c, T.a3, 0.95, 0.08)];
     }]
   };
-  Object.keys(ART).forEach(function (k) {
+  function addArt(k, a) {
+    ART[k] = a;
     TH.DECOR['art_' + k] = { label: ART[k][0], build: function (T, cover) {
       return ART[k][1](T, !!cover).map(function (y) { return { d: y.d, fill: y.fill || '', stroke: y.stroke || null, strokeWidth: y.sw || 0, opacity: cover ? y.hi : y.lo }; });
     } };
-  });
+  }
+  Object.keys(ART).forEach(function (k) { addArt(k, ART[k]); });
 
   /* ---------------------------------------------------------------- 3) themes: id, name, bg, title, body, a1, a2, a3, card, title font, body font, art */
   var PRO = [
@@ -250,10 +252,11 @@
   function lum(h) { var c = [1, 3, 5].map(function (i) { var v = parseInt(String(h).slice(i, i + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
   function mix(a, b, t) { return '#' + [1, 3, 5].map(function (i) { var x = parseInt(a.slice(i, i + 2), 16), y = parseInt(b.slice(i, i + 2), 16); return ('0' + Math.round(x + (y - x) * t).toString(16)).slice(-2); }).join('').toUpperCase(); }
   var ids = [];
-  PRO.forEach(function (r) {
+  function addTheme(r) {
+    if (PRO.indexOf(r) < 0) PRO.push(r);
     var dark = lum(r[2]) < 0.2;
     var T = { id: r[0], label: r[1], bg: r[2], title: r[3], body: r[4], a1: r[5], a2: r[6], a3: r[7], card: r[8], fontTitle: r[9], fontBody: r[10], decor: 'art_' + r[11], kit: r[0], pro: true };
-    TH.THEMES[T.id] = T; ids.push(T.id);
+    TH.THEMES[T.id] = T; TH.ORDER.splice(ids.length, 0, T.id); ids.push(T.id);
     KIT.STYLES[T.id] = {
       label: T.label, hint: 'Pro', bg: T.bg, bgs: [T.bg, T.card, mix(T.bg, T.a1, 0.12), mix(T.bg, T.a2, 0.12)],
       card: T.card, ink: T.title, muted: T.body, onAccent: lum(T.a1) > 0.32 ? '#101418' : '#FFFFFF',
@@ -262,8 +265,8 @@
       shadow: dark ? null : { color: 'rgba(20,30,50,0.10)', blur: 18, offsetX: 0, offsetY: 6 }, stickerShadow: null,
       dots: [T.a1, T.a2, T.a3], dotStroke: null, fontTitle: T.fontTitle, fontBody: T.fontBody, stickerStroke: false
     };
-  });
-  TH.ORDER.unshift.apply(TH.ORDER, ids);
+  }
+  PRO.slice().forEach(addTheme);
 
   /* ---------------------------------------------------------------- 4) new blocks */
   var p = KIT.parts, T = p.T, R = p.R, C = p.C;
@@ -670,13 +673,16 @@
   function html() {
     return '<div class="kcap kpro">Shu slaydni o\'zgartirish (AI)</div><div class="kmorph">' + MORPH.map(function (m) {
       return '<button type="button" data-morph="' + m[0] + '"><span class="material-symbols-outlined" aria-hidden="true">' + m[2] + '</span><span>' + m[1] + '</span></button>';
-    }).join('') + '</div><div class="kcap kpro">Tayyor slaydlar</div><div class="kgrid kthemes">' + LAYOUTS.map(function (l) {
+    }).join('') + '</div>' + (window.SS_PRO.layoutGroups || [['Tayyor slaydlar', LAYOUTS.map(function (l) { return l[0]; })]]).map(function (g) {
+      return '<div class="kcap kpro">' + g[0] + '</div><div class="kgrid kthemes">' + LAYOUTS.filter(function (l) { return g[1].indexOf(l[0]) >= 0; }).sort(function (a, b) { return g[1].indexOf(a[0]) - g[1].indexOf(b[0]); }).map(card).join('') + '</div>';
+    }).join('');
+    function card(l) {
       return '<button type="button" class="kit" data-layout="' + l[0] + '" title="' + l[1].replace(/"/g, '&quot;') + '"><img alt="" data-lay="' + l[0] + '"><span>' + l[1] + '</span></button>';
-    }).join('') + '</div>';
+    }
   }
   async function bind(m) {
     var T = deckTheme(), im = m.querySelectorAll('img[data-lay]');
     for (var i = 0; i < im.length; i++) { if (!im[i].isConnected) return; var u = await preview(im[i].getAttribute('data-lay'), T); if (u) im[i].src = u; }
   }
-  window.SS_PRO = { u: { str: str, obj: obj, list: list, row2: row2, pathEl: pathEl, poly: poly, mix: mix, lum: lum, lookOf: lookOf, fitCards: fitCards }, ids: ids, ART: ART, LAYOUTS: LAYOUTS, morph: morph, html: html, bind: bind, insertSlide: insertSlide, layoutParts: layoutParts };
+  window.SS_PRO = { addArt: addArt, addTheme: addTheme, draw: { rng: rng, n: n, M: M, L: L, poly: poly, ell: ell, smooth: smooth, regular: regular, S: S, F: F }, u: { str: str, obj: obj, list: list, row2: row2, pathEl: pathEl, poly: poly, mix: mix, lum: lum, lookOf: lookOf, fitCards: fitCards }, ids: ids, ART: ART, LAYOUTS: LAYOUTS, morph: morph, html: html, bind: bind, insertSlide: insertSlide, layoutParts: layoutParts };
 })();

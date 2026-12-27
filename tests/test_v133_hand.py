@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 @pytest.mark.parametrize("t", [
     "unversetet uchun soddaroq bolsn qolda yaslgandek", "qolda yaslgandek bolsn", "qo'lda qilingandek", "qo‘lda yasalganga o‘xshasin", "dizaynsiz qil",
-    "talaba o'zi qilgandek bo'lsin", "как будто сам студент делал", "make plain slides", "handmade look", "AI yasaganga o'xshamasin"])
+    "talaba o'zi qilgandek bo'lsin", "как будто сам студент делал", "make plain slides", "handmade look", "AI yasaganga o'xshamasin",
+    "ai haqida unverstet uchun ai qilagni bilnb qolmasn", "AI qilgani bilinmasin", "ai yozgani bilinib qolmasin", "чтобы не было видно, что это сделал ИИ"])
 def test_handmade_is_heard(t):
     assert pb.design_mode(t) == "hand", t
 
@@ -25,7 +26,7 @@ def test_simple_is_not_handmade(t):
 
 
 @pytest.mark.parametrize("t", [
-    "Oddiy kasrlar haqida 8 ta slayd", "Sodda gaplar mavzusida slayd", "Простые числа, 10 слайдов", "simple machines physics", "Kosmos haqida 10 ta slayd", "qo'lda yozilgan kitoblar tarixi"])
+    "Oddiy kasrlar haqida 8 ta slayd", "Sodda gaplar mavzusida slayd", "Простые числа, 10 слайдов", "simple machines physics", "Kosmos haqida 10 ta slayd", "qo'lda yozilgan kitoblar tarixi", "AI qilgan xatolar haqida slayd", "AI qilgan ishlar bilan tanishtir"])
 def test_a_topic_is_not_a_mode(t):
     assert pb.design_mode(t) == "", t
 
